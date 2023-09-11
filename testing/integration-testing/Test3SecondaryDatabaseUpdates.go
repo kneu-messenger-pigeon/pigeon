@@ -1,7 +1,6 @@
 package main
 
 import (
-	"database/sql"
 	"fmt"
 	_ "github.com/nakagami/firebirdsql"
 	"github.com/stretchr/testify/assert"
@@ -14,7 +13,7 @@ import (
 )
 
 func createScoresForTest3(
-	t *testing.T, secondaryDekanatDb *sql.DB, fakeUser *FakeUser,
+	t *testing.T, fakeUser *FakeUser,
 	disciplineId int, lessonDate time.Time,
 	score1Value int, score2Value int,
 ) (score1Id int, score2Id int) {
@@ -26,31 +25,32 @@ func createScoresForTest3(
 		LessonDate:   lessonDate,
 		TeachId:      6479,
 		TeachUserId:  2715,
+		RegDate:      lessonDate,
 	}
 
-	lesson.LessonId = AddLesson(t, secondaryDekanatDb, *lesson)
+	lesson.LessonId = AddLesson(t, mocks.SecondaryDB, *lesson)
 
-	score1 := Score{
+	score1 := &Score{
 		Lesson:     lesson,
 		StudentId:  fakeUser.StudentId,
 		LessonPart: 1,
 		Score:      score1Value,
 	}
 
-	score1Id = AddScore(t, secondaryDekanatDb, score1)
+	score1Id = AddScore(t, mocks.SecondaryDB, score1)
 
-	score2 := Score{
+	score2 := &Score{
 		Lesson:     lesson,
 		StudentId:  fakeUser.StudentId,
 		LessonPart: 2,
 		Score:      score2Value,
 	}
 
-	score2Id = AddScore(t, secondaryDekanatDb, score2)
+	score2Id = AddScore(t, mocks.SecondaryDB, score2)
 
 	fmt.Printf("Create lesson %d with two scores: %d and %d\n", lesson.LessonId, score1Id, score2Id)
 
-	UpdateDbDatetimeAndWait(t, secondaryDekanatDb, lessonDate.Add(time.Hour*1))
+	UpdateDbDatetimeAndWait(t, mocks.SecondaryDB, lessonDate.Add(time.Hour*1))
 
 	return
 }
@@ -63,7 +63,7 @@ func Test3SecondaryDatabaseUpdates(t *testing.T) {
 		fmt.Println("Warning! Too small repeatScoreChangesTimeframeSeconds < 30 seconds")
 	}
 
-	UpdateDbDatetime(t, secondaryDekanatDb, time.Date(2023, 7, 6, 0, 0, 0, 0, time.UTC))
+	UpdateDbDatetime(t, mocks.SecondaryDB, time.Date(2023, 7, 6, 0, 0, 0, 0, time.UTC))
 
 	userId := test3SecondaryDatabaseUserId
 	fakeUser := &FakeUser{
@@ -117,10 +117,7 @@ func Test3SecondaryDatabaseUpdates(t *testing.T) {
 	score1Value := 3
 	score2Value := 4
 	// 3. Update the database timestamp and wait X seconds
-	score1Id, score2Id := createScoresForTest3(
-		t, secondaryDekanatDb, fakeUser, expectDisciplineId,
-		lessonDate, score1Value, score2Value,
-	)
+	score1Id, score2Id := createScoresForTest3(t, fakeUser, expectDisciplineId, lessonDate, score1Value, score2Value)
 
 	expectedText := fmt.Sprintf(
 		"Новий запис: %s, заняття %s _Зан.в дистанц.реж._: %d та %d",
@@ -138,7 +135,7 @@ func Test3SecondaryDatabaseUpdates(t *testing.T) {
 	expectNewScoreMessageScope.Clean()
 	fmt.Println("Receive new score message in ", actualWaitingTime)
 
-	if catchMessage.Text == expectedText && expectEditScoreMessageScope.IsPending() {
+	if catchMessage.Text == expectedText {
 		fmt.Println("Receive send message with expected text")
 	} else {
 		// if in first iteration we not receive expected message, we should wait for edit message
@@ -172,9 +169,9 @@ func Test3SecondaryDatabaseUpdates(t *testing.T) {
 	catchMessage.Reset()
 	newRegTime := lessonDate.Add(time.Hour * 2)
 	editedScore1Value := 5
-	UpdateScore(t, secondaryDekanatDb, score1Id, editedScore1Value, false, newRegTime)
+	UpdateScore(t, mocks.SecondaryDB, score1Id, editedScore1Value, false, newRegTime)
 	// 6. Update the database timestamp and wait X seconds
-	UpdateDbDatetimeAndWait(t, secondaryDekanatDb, newRegTime)
+	UpdateDbDatetimeAndWait(t, mocks.SecondaryDB, newRegTime)
 
 	fmt.Println("score1Id, score2Id", score1Id, score2Id)
 
@@ -210,10 +207,10 @@ func Test3SecondaryDatabaseUpdates(t *testing.T) {
 	defer expectDeleteMessageScope.Clean()
 
 	newRegTime = newRegTime.Add(time.Hour * 3)
-	DeleteScore(t, secondaryDekanatDb, score1Id, newRegTime)
-	DeleteScore(t, secondaryDekanatDb, score2Id, newRegTime)
+	DeleteScore(t, mocks.SecondaryDB, score1Id, newRegTime)
+	DeleteScore(t, mocks.SecondaryDB, score2Id, newRegTime)
 	// 9. Update the database timestamp and wait X seconds
-	UpdateDbDatetimeAndWait(t, secondaryDekanatDb, newRegTime)
+	UpdateDbDatetimeAndWait(t, mocks.SecondaryDB, newRegTime)
 
 	// 10. Expect to delete the message.
 	waitUntilCalled(expectDeleteMessageScope, 15*time.Second)
