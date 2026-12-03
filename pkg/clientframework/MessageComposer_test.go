@@ -1,12 +1,15 @@
 package framework
 
 import (
+	"bytes"
+	"errors"
 	"github.com/kneu-messenger-pigeon/client-framework/models"
 	scoreApi "github.com/kneu-messenger-pigeon/score-api"
 	"github.com/stretchr/testify/assert"
 	"strconv"
 	"strings"
 	"testing"
+	"text/template"
 	"time"
 )
 
@@ -340,6 +343,132 @@ func TestNewMessageComposer_PostFilter(t *testing.T) {
 
 	assert.NoError(t, err)
 	assert.Equal(t, replacedString, actualMessage)
+}
+
+func TestMessageComposer_ValueEscaper(t *testing.T) {
+	staticTextEscaper := strings.NewReplacer(".", `\.`, "(", `\(`, ")", `\)`)
+	valueEscaper := strings.NewReplacer("|", `\|`, "_", `\_`, ".", `\.`, "(", `\(`, ")", `\)`)
+
+	t.Run("values_escaped_once_and_separately_from_static_text", func(t *testing.T) {
+		composer := NewMessageComposer(MessageComposerConfig{})
+		composer.SetPostFilter(staticTextEscaper.Replace)
+		composer.SetValueEscaper(valueEscaper.Replace)
+
+		messageData := models.ScoreChangedMessageData{
+			Discipline: scoreApi.Discipline{
+				Id:   110,
+				Name: "Іноземна мова | English (B2)",
+			},
+			Score: scoreApi.Score{
+				Lesson: scoreApi.Lesson{
+					Id:   456,
+					Date: time.Date(2023, 5, 12, 0, 0, 0, 0, time.Local),
+					Type: scoreApi.LessonType{
+						Id:       28,
+						LongName: "Практ._заняття",
+					},
+				},
+				FirstScore: floatPointer(5.5),
+			},
+			Previous: scoreApi.Score{
+				FirstScore: floatPointer(2.5),
+			},
+		}
+
+		err, message := composer.ComposeScoreChanged(messageData)
+
+		assert.NoError(t, err)
+		assert.Equal(
+			t,
+			`Змінено запис: Іноземна мова \| English \(B2\), заняття 12\.05\.2023 _Практ\.\_заняття_: 5\.5 \(було ~2\.5~\)`,
+			message,
+		)
+	})
+
+	t.Run("post_filter_does_not_receive_values", func(t *testing.T) {
+		authUrl := "https://example.com/auth?a=b_c"
+		var postFilterInput string
+
+		composer := NewMessageComposer(MessageComposerConfig{})
+		composer.SetPostFilter(func(text string) string {
+			postFilterInput = text
+			return staticTextEscaper.Replace(text)
+		})
+		composer.SetValueEscaper(valueEscaper.Replace)
+
+		err, message := composer.ComposeWelcomeAnonymousMessage(models.WelcomeAnonymousMessageData{
+			AuthUrl:  authUrl,
+			ExpireAt: time.Date(2024, 5, 15, 16, 25, 0, 0, time.Local),
+		})
+
+		assert.NoError(t, err)
+		assert.NotContains(t, postFilterInput, authUrl)
+		assert.NotContains(t, postFilterInput, "16:25")
+		assert.Contains(t, message, `[пройти авторизацію на сайті КНЕУ]\(https://example\.com/auth?a=b\_c\)`)
+		assert.Contains(t, message, "до 16:25")
+		assert.NotContains(t, message, valueStartMarker)
+		assert.NotContains(t, message, valueEndMarker)
+	})
+
+	t.Run("invalid_placeholders_from_post_filter_are_dropped", func(t *testing.T) {
+		composer := NewMessageComposer(MessageComposerConfig{})
+		composer.SetPostFilter(func(text string) string {
+			return text + "|" + valueStartMarker + "99" + valueEndMarker + "|" + valueStartMarker + "x" + valueEndMarker
+		})
+
+		err, message := composer.ComposeWelcomeAuthorizedMessage(models.UserAuthorizedMessageData{
+			StudentMessageData: composeTestStudentData,
+		})
+
+		assert.NoError(t, err)
+		assert.True(t, strings.HasSuffix(message, "||"), "message: %q", message)
+		assert.Contains(t, message, composeTestStudentData.Name)
+		assert.NotContains(t, message, valueStartMarker)
+		assert.NotContains(t, message, valueEndMarker)
+	})
+}
+
+func TestMarkTemplateActions(t *testing.T) {
+	visibleMarkers := strings.NewReplacer(valueStartMarker, "<", valueEndMarker, ">")
+
+	tpl := template.Must(
+		template.New("test").
+			Funcs(template.FuncMap{markValueFuncName: markTemplateValue}).
+			Parse(
+				`{{$name := .Name}}{{$name}}|{{if .Flag}}{{.Name}}{{else}}no{{end}}|` +
+					`{{range .List}}{{.}}{{else}}empty{{end}}|{{with .Ptr}}{{.}}{{end}}|{{.Ptr}}|{{.Nil}}|static`,
+			),
+	)
+	markTemplateActions(tpl.Tree.Root)
+
+	data := struct {
+		Name string
+		Flag bool
+		List []int
+		Ptr  *float32
+		Nil  *int
+	}{
+		Name: "Bob",
+		Flag: true,
+		List: []int{1, 2},
+		Ptr:  floatPointer(1.5),
+	}
+
+	output := strings.Builder{}
+	err := tpl.Execute(&output, data)
+
+	assert.NoError(t, err)
+	assert.Equal(t, "<Bob>|<Bob>|<1><2>|<1.5>|<1.5>|<>|static", visibleMarkers.Replace(output.String()))
+}
+
+func TestMarkTemplateValue(t *testing.T) {
+	assert.Equal(t, valueStartMarker+"ab"+valueEndMarker, markTemplateValue("a"+valueStartMarker+"b"+valueEndMarker))
+	assert.Equal(t, valueStartMarker+"7"+valueEndMarker, markTemplateValue(7))
+	assert.Equal(t, valueStartMarker+valueEndMarker, markTemplateValue(nil))
+
+	// pointer with String() / Error() method on pointer receiver is printed by the method, not dereferenced
+	assert.Equal(t, valueStartMarker+"buffer"+valueEndMarker, markTemplateValue(bytes.NewBufferString("buffer")))
+	assert.Equal(t, valueStartMarker+"some error"+valueEndMarker, markTemplateValue(errors.New("some error")))
 }
 
 func _formatFloat(v float32) string {
