@@ -1,6 +1,8 @@
 package framework
 
 import (
+	"bytes"
+	"errors"
 	"github.com/kneu-messenger-pigeon/client-framework/models"
 	scoreApi "github.com/kneu-messenger-pigeon/score-api"
 	"github.com/stretchr/testify/assert"
@@ -407,6 +409,23 @@ func TestMessageComposer_ValueEscaper(t *testing.T) {
 		assert.NotContains(t, message, valueStartMarker)
 		assert.NotContains(t, message, valueEndMarker)
 	})
+
+	t.Run("invalid_placeholders_from_post_filter_are_dropped", func(t *testing.T) {
+		composer := NewMessageComposer(MessageComposerConfig{})
+		composer.SetPostFilter(func(text string) string {
+			return text + "|" + valueStartMarker + "99" + valueEndMarker + "|" + valueStartMarker + "x" + valueEndMarker
+		})
+
+		err, message := composer.ComposeWelcomeAuthorizedMessage(models.UserAuthorizedMessageData{
+			StudentMessageData: composeTestStudentData,
+		})
+
+		assert.NoError(t, err)
+		assert.True(t, strings.HasSuffix(message, "||"), "message: %q", message)
+		assert.Contains(t, message, composeTestStudentData.Name)
+		assert.NotContains(t, message, valueStartMarker)
+		assert.NotContains(t, message, valueEndMarker)
+	})
 }
 
 func TestMarkTemplateActions(t *testing.T) {
@@ -446,6 +465,10 @@ func TestMarkTemplateValue(t *testing.T) {
 	assert.Equal(t, valueStartMarker+"ab"+valueEndMarker, markTemplateValue("a"+valueStartMarker+"b"+valueEndMarker))
 	assert.Equal(t, valueStartMarker+"7"+valueEndMarker, markTemplateValue(7))
 	assert.Equal(t, valueStartMarker+valueEndMarker, markTemplateValue(nil))
+
+	// pointer with String() / Error() method on pointer receiver is printed by the method, not dereferenced
+	assert.Equal(t, valueStartMarker+"buffer"+valueEndMarker, markTemplateValue(bytes.NewBufferString("buffer")))
+	assert.Equal(t, valueStartMarker+"some error"+valueEndMarker, markTemplateValue(errors.New("some error")))
 }
 
 func _formatFloat(v float32) string {
