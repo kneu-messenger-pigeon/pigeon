@@ -305,8 +305,9 @@ func TestImportLessonsType(t *testing.T) {
 			LongName:  "Лекція",
 		}
 
+		// dirty names from DB, expected to be cleaned
 		rows := sqlmock.NewRows(columns).AddRow(
-			expectedLessonType.Id, expectedLessonType.ShortName, expectedLessonType.LongName,
+			expectedLessonType.Id, " Лек| ", "| Лекція  ",
 		)
 
 		dbMock.ExpectQuery(regexp.QuoteMeta(LessonTypesQuery)).WillReturnRows(rows)
@@ -334,4 +335,19 @@ func TestImportLessonsType(t *testing.T) {
 		assert.Error(t, actualErr)
 		assert.Equal(t, expectedError, actualErr)
 	})
+}
+
+func TestCleanName(t *testing.T) {
+	testCases := map[string]string{
+		"Лекція":                     "Лекція",
+		" Лекція  ":                  "Лекція",
+		"Практичне | заняття":        "Практичне заняття",
+		"Практичне|заняття":          "Практичне заняття",
+		"| Практичне  \t|| заняття|": "Практичне заняття",
+		"|": "",
+	}
+
+	for input, expected := range testCases {
+		assert.Equal(t, expected, cleanName(input), "input: %q", input)
+	}
 }
