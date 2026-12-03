@@ -161,6 +161,11 @@ func (_m *MessageComposerInterface) SetPostFilter(filter func(string) string) {
 	_m.Called(filter)
 }
 
+// SetValueEscaper provides a mock function with given fields: escaper
+func (_m *MessageComposerInterface) SetValueEscaper(escaper func(string) string) {
+	_m.Called(escaper)
+}
+
 type mockConstructorTestingTNewMessageComposerInterface interface {
 	mock.TestingT
 	Cleanup(func())

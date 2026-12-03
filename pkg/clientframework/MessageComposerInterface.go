@@ -4,6 +4,7 @@ import "github.com/kneu-messenger-pigeon/client-framework/models"
 
 type MessageComposerInterface interface {
 	SetPostFilter(filter func(string) string)
+	SetValueEscaper(escaper func(string) string)
 	ComposeWelcomeAnonymousMessage(messageData models.WelcomeAnonymousMessageData) (error, string)
 	ComposeWelcomeAuthorizedMessage(messageData models.UserAuthorizedMessageData) (error, string)
 	ComposeDisciplinesListMessage(messageData models.DisciplinesListMessageData) (error, string)
