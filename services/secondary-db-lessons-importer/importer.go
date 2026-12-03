@@ -8,6 +8,7 @@ import (
 	"github.com/kneu-messenger-pigeon/events"
 	"github.com/segmentio/kafka-go"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -100,7 +101,14 @@ func (importer *LessonsImporter) importLessonTypes() (list []events.LessonType, 
 	var lessonType events.LessonType
 	for err == nil && rows.Next() {
 		err = rows.Scan(&lessonType.Id, &lessonType.ShortName, &lessonType.LongName)
+		lessonType.ShortName = cleanName(lessonType.ShortName)
+		lessonType.LongName = cleanName(lessonType.LongName)
 		list = append(list, lessonType)
 	}
 	return
+}
+
+// cleanName removes "|" (it is not expected in names and breaks messages markup) and normalizes spaces
+func cleanName(name string) string {
+	return strings.Join(strings.Fields(strings.ReplaceAll(name, "|", " ")), " ")
 }
