@@ -4,35 +4,69 @@ import (
 	"bytes"
 	"context"
 	"github.com/go-redis/redismock/v9"
-	"github.com/kneu-messenger-pigeon/client-framework/mocks"
-	"github.com/stretchr/testify/mock"
+	"github.com/kneu-messenger-pigeon/client-framework/delayedDeleter/contracts"
+	"github.com/stretchr/testify/assert"
+	"os"
+	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
 )
 
+// executorComponentStub stands in for the components started by Executor.Execute.
+// Generated testify mocks are not used here on purpose: on every call they format all arguments with fmt,
+// which reads the shared *sync.WaitGroup while Executor and other components concurrently call wg.Add / wg.Done
+// (reported as a data race by -race).
+type executorComponentStub struct {
+	// nil embedded interfaces only complete the method sets: Executor calls nothing but Execute.
+	ClientControllerInterface
+	KafkaConsumerProcessorInterface
+	contracts.DeleterInterface
+
+	executeCount atomic.Int32
+	onExecute    func(ctx context.Context)
+}
+
+func (stub *executorComponentStub) Execute(ctx context.Context, wg *sync.WaitGroup) {
+	defer wg.Done()
+	stub.executeCount.Add(1)
+	if stub.onExecute != nil {
+		stub.onExecute(ctx)
+	}
+}
+
 func TestEventLoopExecute(t *testing.T) {
 	t.Run("Executor Execute", func(t *testing.T) {
-		matchContext := mock.MatchedBy(func(ctx context.Context) bool { return true })
-		matchWaitGroup := mock.MatchedBy(func(wg *sync.WaitGroup) bool { wg.Done(); return true })
+		// Keep SIGINT handled by the test for its whole duration, so the signal sent below can never
+		// fall back to the default action and kill the test binary, even if Executor stops handling it.
+		testSignals := make(chan os.Signal, 1)
+		signal.Notify(testSignals, syscall.SIGINT)
+		defer signal.Stop(testSignals)
 
-		processor := mocks.NewKafkaConsumerProcessorInterface(t)
+		processor := &executorComponentStub{}
 		processorPool := [ScoreChangedEventProcessorCount]KafkaConsumerProcessorInterface{}
 		for i := 0; i < len(processorPool); i++ {
 			processorPool[i] = processor
 		}
 
-		processor.On("Execute", matchContext, matchWaitGroup).Return().Times(1 + len(processorPool))
+		clientController := &executorComponentStub{
+			onExecute: func(ctx context.Context) {
+				// Components are started only after Executor has registered its signal handler, and Executor
+				// cannot unregister it before this component returns, so this SIGINT always reaches it.
+				assert.NoError(t, syscall.Kill(syscall.Getpid(), syscall.SIGINT))
 
-		clientController := mocks.NewClientControllerInterface(t)
-		clientController.On("Execute", matchContext, matchWaitGroup).Return().Times(1)
+				select {
+				case <-ctx.Done():
+				case <-time.After(10 * time.Second):
+					t.Error("Executor did not cancel the context after SIGINT")
+				}
+			},
+		}
 
-		userCountMetricsSyncer := mocks.NewUserCountMetricsSyncerInterface(t)
-		userCountMetricsSyncer.On("Execute", matchContext, matchWaitGroup).Return().Times(1)
-
-		deleter := mocks.NewDeleterInterface(t)
-		deleter.On("Execute", matchContext, matchWaitGroup).Return().Times(1)
+		userCountMetricsSyncer := &executorComponentStub{}
+		deleter := &executorComponentStub{}
 
 		redisClient, redisMock := redismock.NewClientMock()
 		redisMock.MatchExpectationsInOrder(true)
@@ -56,13 +90,12 @@ func TestEventLoopExecute(t *testing.T) {
 			},
 		}
 
-		go func() {
-			time.Sleep(time.Nanosecond * 200)
-			_ = syscall.Kill(syscall.Getpid(), syscall.SIGINT)
-		}()
 		executor.Execute()
 
-		processor.AssertExpectations(t)
-		clientController.AssertExpectations(t)
+		assert.Equal(t, int32(1+len(processorPool)), processor.executeCount.Load())
+		assert.Equal(t, int32(1), clientController.executeCount.Load())
+		assert.Equal(t, int32(1), userCountMetricsSyncer.executeCount.Load())
+		assert.Equal(t, int32(1), deleter.executeCount.Load())
+		assert.NoError(t, redisMock.ExpectationsWereMet())
 	})
 }
