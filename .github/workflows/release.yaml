@@ -63,7 +63,7 @@ jobs:
 
              mv Dockerfile Dockerfile.bak
              USER_STRING_REGEXP='^USER .*$'
-             USER_STRING=$(grep "$USER_STRING_REGEXP" Append.dockerfile || grep "$USER_STRING_REGEXP" Dockerfile.bak || true) 
+             USER_STRING=$(grep "$USER_STRING_REGEXP" Append.dockerfile || grep "$USER_STRING_REGEXP" Dockerfile.bak || true)
              grep -vE "$USER_STRING_REGEXP" Dockerfile.bak > Dockerfile
              rm Dockerfile.bak
 
