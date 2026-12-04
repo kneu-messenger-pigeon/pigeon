@@ -12,7 +12,7 @@ jobs:
     outputs:
       imageid: ${{ steps.docker_build.outputs.imageid }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Test container
         run: ./test-docker.sh
 
@@ -22,7 +22,7 @@ jobs:
     outputs:
       imageid: ${{ steps.docker_build.outputs.imageid }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
