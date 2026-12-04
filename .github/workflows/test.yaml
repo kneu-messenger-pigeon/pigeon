@@ -4,10 +4,10 @@ on:
   workflow_call:
     inputs:
       go-version:
-        description: 'Go version to use'
+        description: 'Go version to use. Empty (default) = the version declared in go.mod'
         required: false
         type: string
-        default: '1.25'
+        default: ''
 
       test-coverage-threshold:
         description: 'Test coverage threshold'
@@ -28,7 +28,11 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
+          # go.mod is the single source of truth; the input is only an explicit override
           go-version: ${{ inputs.go-version }}
+          go-version-file: ${{ inputs.go-version == '' && 'go.mod' || '' }}
+          # take the latest patch release of the declared minor version
+          check-latest: true
 
       - name: Set timezone
         run: sudo timedatectl set-timezone "Europe/Kyiv"
