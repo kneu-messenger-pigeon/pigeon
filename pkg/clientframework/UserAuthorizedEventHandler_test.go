@@ -28,7 +28,7 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 		clientController := mocks.NewClientControllerInterface(t)
 		userRepository := mocks.NewUserRepositoryInterface(t)
 
-		out := &bytes.Buffer{}
+		out := newChanWriter()
 		handler := UserAuthorizedEventHandler{
 			out:        out,
 			clientName: testClientName,
@@ -61,11 +61,10 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 		WelcomeAuthorizedActionError := errors.New("expected error")
 		clientController.On("WelcomeAuthorizedAction", event).Return(WelcomeAuthorizedActionError)
 		err := handler.Handle(event)
+		assert.NoError(t, err)
 
 		// wait for async coroutine call
-		time.Sleep(time.Millisecond * 40)
-
-		assert.NoError(t, err)
+		assert.Contains(t, out.next(t), WelcomeAuthorizedActionError.Error())
 		clientController.AssertNotCalled(t, "LogoutFinishedAction")
 	})
 
@@ -73,7 +72,7 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 		clientController := mocks.NewClientControllerInterface(t)
 		userRepository := mocks.NewUserRepositoryInterface(t)
 
-		out := &bytes.Buffer{}
+		out := newChanWriter()
 		handler := UserAuthorizedEventHandler{
 			out:        out,
 			clientName: testClientName,
@@ -106,14 +105,11 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 		expectedError := errors.New("expected error")
 		clientController.On("LogoutFinishedAction", event).Return(expectedError)
 		err := handler.Handle(event)
+		assert.NoError(t, err)
 
 		// wait for async coroutine call
-		time.Sleep(time.Millisecond * 40)
-
-		assert.NoError(t, err)
+		assert.Contains(t, out.next(t), expectedError.Error())
 		clientController.AssertNotCalled(t, "WelcomeAuthorizedAction")
-
-		assert.Contains(t, out.String(), expectedError.Error())
 	})
 
 	t.Run("error", func(t *testing.T) {

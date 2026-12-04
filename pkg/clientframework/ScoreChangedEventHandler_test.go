@@ -423,9 +423,12 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		scoreChangeEventComposer.On("BothPreviousScoresSaved", &event).Return(false)
 		scoreChangeEventComposer.On("Compose", &event, &disciplineScore.Score).Return(previousScore)
 
+		// state Set is the last call of the handler goroutine: once it is made, all errors are written to out
+		handlerDone := make(chan struct{})
 		stateStorage := mocks.NewScoreChangedStateStorageInterface(t)
 		stateStorage.On("Get", event.StudentId, event.LessonId).Once().Return("123")
-		stateStorage.On("Set", event.StudentId, event.LessonId, mock.Anything).Once().Return()
+		stateStorage.On("Set", event.StudentId, event.LessonId, mock.Anything).Once().
+			Run(func(mock.Arguments) { close(handlerDone) }).Return()
 
 		messageIdStorage := mocks.NewScoreChangedMessageIdStorageInterface(t)
 		messageIdStorage.On("GetAll", event.StudentId, event.LessonId).Return(models.ScoreChangedMessageMap{})
@@ -454,15 +457,13 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			waitingForAnotherScoreTime: time.Millisecond * 500,
 		}
 
-		timeToCall := time.After(time.Millisecond * 550)
+		handleStartedAt := time.Now()
 		err := handler.Handle(&event)
 		assert.NoError(t, err)
 		// wait for async coroutine call
-		time.Sleep(time.Millisecond * 200)
-		runtime.Gosched()
-		clientController.AssertNotCalled(t, chatIds[0], "", &disciplineScore, previousScore)
-		<-timeToCall
-		runtime.Gosched()
+		waitClosed(t, handlerDone)
+		// the handler waits waitingForAnotherScoreTime before calling the controller
+		assert.GreaterOrEqual(t, time.Since(handleStartedAt), handler.waitingForAnotherScoreTime)
 
 		assert.Contains(t, out.String(), expectedError.Error())
 		assert.Equal(t, 2, strings.Count(out.String(), expectedError.Error()))
@@ -496,7 +497,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		scoreChangeEventComposer.On("SavePreviousScore", event).Return()
 		scoreChangeEventComposer.On("BothPreviousScoresSaved", event).Return(false)
 
-		out := &bytes.Buffer{}
+		out := newChanWriter()
 
 		handler := ScoreChangedEventHandler{
 			out:                       out,
@@ -510,9 +511,8 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		}
 		actualErr := handler.Handle(event)
 		assert.NoError(t, actualErr)
-		runtime.Gosched()
-		time.Sleep(time.Millisecond * 40)
-		assert.Contains(t, out.String(), "GetStudentScore return error: "+expectedError.Error())
+		// wait for async coroutine call
+		assert.Contains(t, out.next(t), "GetStudentScore return error: "+expectedError.Error())
 	})
 
 	t.Run("success_no_chat_ids", func(t *testing.T) {
