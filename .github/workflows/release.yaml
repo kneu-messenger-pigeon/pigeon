@@ -4,10 +4,10 @@ on:
   workflow_call:
     inputs:
       go-version:
-        description: 'Go version to use'
+        description: 'Go version to use. Empty (default) = the version declared in go.mod'
         type: string
         required: false
-        default: '1.27'
+        default: ''
 
       docker-root-user:
         description: 'Use `root` in docker image (not nobody)'
@@ -68,6 +68,19 @@ jobs:
           sed -i "s/\"\/app\"/\"\/${{ github.event.repository.name }}\"/g" Dockerfile
           cat Dockerfile
         # replace all `"/app"` to `/{REPO_NAME}` to have understandable process name in `ps aux`
+      - name: Resolve Go version
+        id: go_version
+        env:
+          GO_VERSION_INPUT: ${{ inputs.go-version }}
+        run: |
+          # golang:<major>.<minor>-alpine always points to the latest patch release
+          version="${GO_VERSION_INPUT:-$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)}"
+          if [ -z "$version" ]; then
+            echo "::error::Cannot determine Go version: no go-version input and no go directive in go.mod"
+            exit 1
+          fi
+          echo "Go version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Choose docker user
         id: docker_user
         run: if ${{ inputs.docker-root-user }}; then echo "USER=root"; else echo "USER=nobody"; fi >> $GITHUB_OUTPUT
@@ -103,7 +116,7 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           build-args: |
-            GO_VERSION=${{ inputs.go-version }}
+            GO_VERSION=${{ steps.go_version.outputs.version }}
             USER=${{ steps.docker_user.outputs.USER }}
 
   dispatch-pigeon:
