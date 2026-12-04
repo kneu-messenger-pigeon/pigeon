@@ -1,4 +1,4 @@
-ARG GO_VERSION=${GO_VERSION:-1.23}
+ARG GO_VERSION=${GO_VERSION:-1.27}
 
 FROM --platform=${BUILDPLATFORM:-linux/amd64}  golang:${GO_VERSION}-alpine AS builder
 ARG USER=nobody
