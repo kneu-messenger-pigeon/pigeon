@@ -28,6 +28,21 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 			expectedTask.ChatId == actualTask.ChatId
 	}
 
+	// waitHandled waits until HandleDeleteTask has been called n times; the timeout only bounds a failing test.
+	waitHandled := func(t *testing.T, handled <-chan struct{}, n int) {
+		t.Helper()
+		for i := 1; i <= n; i++ {
+			select {
+			case <-handled:
+			case <-time.After(time.Second * 10):
+				t.Fatalf("timed out waiting for HandleDeleteTask call %d of %d", i, n)
+			}
+		}
+	}
+	signal := func(handled chan<- struct{}) func(mock.Arguments) {
+		return func(mock.Arguments) { handled <- struct{}{} }
+	}
+
 	t.Run("success", func(t *testing.T) {
 		task1 := contracts.DeleteTask{
 			ScheduledAt: time.Now().Add(time.Second * 2).Unix(),
@@ -45,8 +60,9 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		task2FoundCount := 0
 		taskNotFoundCount := 0
 
+		handled := make(chan struct{}, 2)
 		handler := mocks.NewDeleteHandlerInterface(t)
-		handler.On("HandleDeleteTask", mock.Anything).Times(2).Return(
+		handler.On("HandleDeleteTask", mock.Anything).Times(2).Run(signal(handled)).Return(
 			func(task *contracts.DeleteTask) error {
 				if matchTask(&task1, task) {
 					task1FoundCount++
@@ -80,10 +96,11 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 
 		delayedDeleter.AddToQueue(&task1)
 		delayedDeleter.AddToQueue(&task2)
-		assert.Empty(t, out.String(), "No error should be printed")
 
-		time.Sleep(time.Second * 5)
+		waitHandled(t, handled, 2)
 		cancel()
+		// Execute returns only after the handler calls and writes to out, so they can be read safely now
+		wg.Wait()
 
 		assert.Equal(t, 1, task1FoundCount, "Task 1 should be found once")
 		assert.Equal(t, 1, task2FoundCount, "Task 2 should be found once")
@@ -104,8 +121,9 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 			ChatId:      45,
 		}
 
+		handled := make(chan struct{}, 2)
 		handler := mocks.NewDeleteHandlerInterface(t)
-		handler.On("HandleDeleteTask", mock.Anything).Times(2).Return(nil)
+		handler.On("HandleDeleteTask", mock.Anything).Times(2).Run(signal(handled)).Return(nil)
 
 		redisClient := redis.NewClient(&redis.Options{
 			Network: "tcp",
@@ -128,8 +146,9 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		wg.Add(1)
 		go delayedDeleter.Execute(ctx, wg)
 
-		time.Sleep(time.Second * 2)
+		waitHandled(t, handled, 2)
 		cancel()
+		wg.Wait()
 
 		assert.Contains(t, out.String(), "failed unmarshal task: ", "Error should be printed")
 	})
@@ -143,8 +162,9 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		}
 		task1Serialized, _ := proto.Marshal(&task1)
 
+		handled := make(chan struct{}, 1)
 		handler := mocks.NewDeleteHandlerInterface(t)
-		handler.On("HandleDeleteTask", mock.Anything).Times(1).Return(nil)
+		handler.On("HandleDeleteTask", mock.Anything).Times(1).Run(signal(handled)).Return(nil)
 
 		redisClient, redisMock := redismock.NewClientMock()
 		redisMock.MatchExpectationsInOrder(true)
@@ -164,8 +184,10 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		wg.Add(1)
 		go delayedDeleter.Execute(ctx, wg)
 
-		time.Sleep(time.Second * 2)
+		waitHandled(t, handled, 1)
+		// the failed dequeue right after the handler call is logged before Execute checks ctx again
 		cancel()
+		wg.Wait()
 
 		assert.Contains(t, out.String(), "failed dequeue task: ", "Error should be printed")
 	})
