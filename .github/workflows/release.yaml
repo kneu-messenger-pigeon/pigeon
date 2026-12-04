@@ -21,6 +21,12 @@ on:
         type: number
         default: 100
 
+      go-vet:
+        description: 'Run `go vet -tags test ./...` before the tests'
+        required: false
+        type: boolean
+        default: true
+
     secrets:
       CODECOV_TOKEN:
         required: true
@@ -35,6 +41,7 @@ jobs:
     with:
       go-version: ${{ inputs.go-version }}
       test-coverage-threshold: ${{ inputs.test-coverage-threshold }}
+      go-vet: ${{ inputs.go-vet }}
 
   build:
     needs: test
@@ -56,7 +63,7 @@ jobs:
 
              mv Dockerfile Dockerfile.bak
              USER_STRING_REGEXP='^USER .*$'
-             USER_STRING=$(grep "$USER_STRING_REGEXP" Append.dockerfile || grep "$USER_STRING_REGEXP" Dockerfile.bak || true) 
+             USER_STRING=$(grep "$USER_STRING_REGEXP" Append.dockerfile || grep "$USER_STRING_REGEXP" Dockerfile.bak || true)
              grep -vE "$USER_STRING_REGEXP" Dockerfile.bak > Dockerfile
              rm Dockerfile.bak
 
