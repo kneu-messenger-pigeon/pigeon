@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     outputs:
       imageid: ${{ steps.docker_build.outputs.imageid }}
     steps:
@@ -18,7 +18,7 @@ jobs:
 
   build:
     needs: test
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     outputs:
       imageid: ${{ steps.docker_build.outputs.imageid }}
     steps:
@@ -57,7 +57,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   dispatch-pigeon:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     needs: build
     steps:
       - name: Pigeon App Repository Dispatch
