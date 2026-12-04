@@ -15,6 +15,12 @@ on:
         type: number
         default: 100
 
+      go-vet:
+        description: 'Run `go vet -tags test ./...` before the tests'
+        required: false
+        type: boolean
+        default: true
+
     secrets:
       CODECOV_TOKEN:
         required: true
@@ -39,6 +45,10 @@ jobs:
 
       - name: Go module download
         run: go mod download
+
+      - name: Vet
+        if: inputs.go-vet
+        run: go vet -tags test ./...
 
       - name: Test
         run: |
