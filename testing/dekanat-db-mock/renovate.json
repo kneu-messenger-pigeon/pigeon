@@ -2,14 +2,5 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "config:recommended"
-  ],
-  "packageRules": [
-    {
-      "description": "Keep the Firebird major version of the mock in line with the real Dekanat DB: with Firebird 5 the mock containers are unhealthy in the pigeon-app integration test",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["jacobalberty/firebird"],
-      "matchUpdateTypes": ["major"],
-      "enabled": false
-    }
   ]
 }
