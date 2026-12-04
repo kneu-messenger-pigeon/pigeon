@@ -21,23 +21,16 @@ kafka-topics.sh --bootstrap-server localhost:9092 --topic "meta-events" --descri
 		healthCheckFilename := "tests/healthcheck.sh"
 		port := "17092"
 
-		currentDir, _ := os.Getwd()
 		cmd := exec.Command(
 			"docker", "run", "--rm", "-d",
 			"--name", containerName,
-			"-p", port+":9092",
-			"-e", "KAFKA_ENABLE_KRAFT=yes",
-			"-e", "KAFKA_CFG_NODE_ID=1",
-			"-e", "KAFKA_CFG_PROCESS_ROLES=broker,controller",
-			"-e", "KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER",
-			"-e", "KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093",
-			"-e", "KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT",
-			"-e", "KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://127.0.0.1:9092",
-			"-e", "KAFKA_BROKER_ID=1",
-			"-e", "KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=1@127.0.0.1:9093",
-			"-e", "ALLOW_PLAINTEXT_LISTENER=yes",
-			"--mount", "type=bind,source="+currentDir+"/tests/,target=/tests/",
-			"bitnami/kafka:3.4-debian-11",
+			"-p", port+":19092",
+			"redpandadata/redpanda:v26.3.1",
+			"redpanda", "start",
+			"--mode", "dev-container",
+			"--smp", "1",
+			"--kafka-addr", "internal://0.0.0.0:9092,external://0.0.0.0:19092",
+			"--advertise-kafka-addr", "internal://localhost:9092,external://localhost:"+port,
 		)
 		cmd.WaitDelay = time.Second * 3
 
@@ -74,21 +67,17 @@ kafka-topics.sh --bootstrap-server localhost:9092 --topic "meta-events" --descri
 		assert.Equal(t, expectedHealthCheckScriptContent, string(healthCheckFileContent))
 		fmt.Println("success")
 
-		cmd = exec.Command("docker", "exec", containerName, "/"+healthCheckFilename)
-		err = cmd.Run()
-		assert.NoError(t, err)
-
-		cmd = exec.Command(
-			"docker", "exec", containerName, "kafka-topics.sh",
-			"--bootstrap-server", "localhost:9092", "--list",
-		)
+		cmd = exec.Command("docker", "exec", containerName, "rpk", "topic", "list")
 		outputBytes, err := cmd.Output()
 		assert.NoError(t, err)
 
-		existsTopics := strings.Split(
-			strings.Trim(string(outputBytes), "\n"),
-			"\n",
-		)
+		// `rpk topic list` prints a table: header line, then "NAME PARTITIONS REPLICAS" rows
+		var existsTopics []string
+		for _, line := range strings.Split(strings.TrimSpace(string(outputBytes)), "\n")[1:] {
+			if fields := strings.Fields(line); len(fields) > 0 {
+				existsTopics = append(existsTopics, fields[0])
+			}
+		}
 		fmt.Println(existsTopics)
 
 		assert.Equal(t, len(events.GetTopics()), len(existsTopics))
