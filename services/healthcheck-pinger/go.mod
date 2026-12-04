@@ -3,7 +3,7 @@ module healthcheck-pinger
 go 1.23
 
 require (
-	github.com/docker/docker v27.3.1+incompatible
+	github.com/docker/docker v27.5.1+incompatible
 	github.com/h2non/gock v1.2.0
 	github.com/stretchr/testify v1.9.0
 )
