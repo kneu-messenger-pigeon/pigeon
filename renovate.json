@@ -6,6 +6,7 @@
   "labels": ["dependencies"],
   "prHourlyLimit": 0,
   "platformAutomerge": false,
+  "automergeSchedule": ["* 10-15 * * 1-5"],
   "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
   "packageRules": [
     {
