@@ -15,7 +15,7 @@ until nc -z 127.0.0.1 3050; do
 done
 
 for file in schema/*.sql; do
-  "${PREFIX}/bin/isql" -u sysdba -p "$ISC_PASSWORD" "$FIREBIRD_DATABASE" -i "$file"
+  "${PREFIX}/bin/isql" -bail -u sysdba -p "$ISC_PASSWORD" "$FIREBIRD_DATABASE" -i "$file"
   echo "Done $file - exit code: $?"
 done
 
