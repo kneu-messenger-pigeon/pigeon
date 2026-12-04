@@ -1,3 +1,3 @@
 module github.com/kneu-messenger-pigeon/score-api
 
-go 1.23
+go 1.27
