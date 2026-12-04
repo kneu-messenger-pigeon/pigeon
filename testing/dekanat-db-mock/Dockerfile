@@ -1,4 +1,4 @@
-FROM --platform=${BUILDPLATFORM:-linux/amd64} jacobalberty/firebird:v5.0
+FROM --platform=${BUILDPLATFORM:-linux/amd64} jacobalberty/firebird:v4.0
 
 COPY make-db /workspace/make-db
 COPY schema /workspace/schema
