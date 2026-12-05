@@ -4,7 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"github.com/kneu-messenger-pigeon/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	_ "github.com/nakagami/firebirdsql"
 	"github.com/segmentio/kafka-go"
 	"io"

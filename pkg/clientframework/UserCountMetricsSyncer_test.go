@@ -3,7 +3,7 @@ package framework
 import (
 	"bytes"
 	"context"
-	"github.com/kneu-messenger-pigeon/client-framework/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"runtime"

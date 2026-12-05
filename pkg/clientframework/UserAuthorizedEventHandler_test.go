@@ -3,9 +3,9 @@ package framework
 import (
 	"bytes"
 	"errors"
-	"github.com/kneu-messenger-pigeon/client-framework/mocks"
-	"github.com/kneu-messenger-pigeon/client-framework/models"
-	"github.com/kneu-messenger-pigeon/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"

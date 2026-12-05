@@ -5,7 +5,7 @@ import (
 	"errors"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/go-redis/redismock/v9"
-	"github.com/kneu-messenger-pigeon/client-framework/models"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"testing"

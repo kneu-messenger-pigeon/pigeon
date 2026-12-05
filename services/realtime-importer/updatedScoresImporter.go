@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	dekanatEvents "github.com/kneu-messenger-pigeon/dekanat-events"
-	"github.com/kneu-messenger-pigeon/events"
-	"github.com/kneu-messenger-pigeon/fileStorage"
+	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
 	"github.com/segmentio/kafka-go"
 )
 

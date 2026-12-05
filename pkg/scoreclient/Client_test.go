@@ -2,7 +2,7 @@ package score
 
 import (
 	"github.com/h2non/gock"
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"

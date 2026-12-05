@@ -5,12 +5,12 @@ package mocks
 import (
 	context "context"
 
-	contracts "github.com/kneu-messenger-pigeon/client-framework/delayedDeleter/contracts"
-	events "github.com/kneu-messenger-pigeon/events"
+	contracts "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
+	events "github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 
 	mock "github.com/stretchr/testify/mock"
 
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 
 	sync "sync"
 )

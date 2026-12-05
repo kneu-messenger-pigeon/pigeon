@@ -2,8 +2,8 @@ package authorizer
 
 import (
 	"github.com/h2non/gock"
-	"github.com/kneu-messenger-pigeon/authorizer-client/mocks"
-	"github.com/kneu-messenger-pigeon/authorizer/dto"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerclient/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/services/authorizer/dto"
 	"github.com/stretchr/testify/assert"
 	"net/url"
 	"testing"

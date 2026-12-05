@@ -1,9 +1,9 @@
 package framework
 
 import (
-	delayedDeleterContracts "github.com/kneu-messenger-pigeon/client-framework/delayedDeleter/contracts"
-	"github.com/kneu-messenger-pigeon/events"
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	delayedDeleterContracts "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 )
 
 type ClientControllerInterface interface {

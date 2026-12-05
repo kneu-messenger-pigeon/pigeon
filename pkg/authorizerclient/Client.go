@@ -3,7 +3,7 @@ package authorizer
 import (
 	"encoding/json"
 	"errors"
-	"github.com/kneu-messenger-pigeon/authorizer/dto"
+	"github.com/kneu-messenger-pigeon/pigeon/services/authorizer/dto"
 	"net/http"
 	"net/url"
 	"strings"

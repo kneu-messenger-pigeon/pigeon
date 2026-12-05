@@ -6,10 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
-	dekanatEvents "github.com/kneu-messenger-pigeon/dekanat-events"
+	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
-	"realtime-importer/mocks"
 	"testing"
 )
 

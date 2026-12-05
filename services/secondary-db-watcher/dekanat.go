@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/kneu-messenger-pigeon/fileStorage"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
 	"regexp"
 	"strings"
 	"time"

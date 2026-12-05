@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/kneu-messenger-pigeon/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/redis/go-redis/v9"
 	"time"
 )

@@ -3,11 +3,11 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/kneu-messenger-pigeon/pigeon/testing/integration-testing/expectjson"
 	"github.com/stretchr/testify/assert"
 	"github.com/vitorsalgado/mocha/v3"
 	"github.com/vitorsalgado/mocha/v3/expect"
 	"github.com/vitorsalgado/mocha/v3/reply"
-	"integration-testing/expectjson"
 	"mvdan.cc/xurls/v2"
 	"net/url"
 	"regexp"

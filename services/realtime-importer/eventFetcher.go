@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
-	dekanatEvents "github.com/kneu-messenger-pigeon/dekanat-events"
+	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"io"
 )
 

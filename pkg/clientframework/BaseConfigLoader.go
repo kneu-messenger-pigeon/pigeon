@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/joho/godotenv"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/victoria-metrics-init"
+	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/redis/go-redis/v9"
 	"os"
 	"strconv"

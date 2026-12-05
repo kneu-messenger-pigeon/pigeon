@@ -2,7 +2,7 @@ package main
 
 import (
 	"errors"
-	framework "github.com/kneu-messenger-pigeon/client-framework"
+	framework "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	"os"
 	"strings"
 )

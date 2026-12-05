@@ -3,8 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/kneu-messenger-pigeon/events"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/victoria-metrics-init"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"io"

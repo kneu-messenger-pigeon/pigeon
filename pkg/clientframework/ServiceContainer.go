@@ -1,11 +1,11 @@
 package framework
 
 import (
-	"github.com/kneu-messenger-pigeon/authorizer-client"
-	"github.com/kneu-messenger-pigeon/client-framework/delayedDeleter"
-	"github.com/kneu-messenger-pigeon/client-framework/delayedDeleter/contracts"
-	"github.com/kneu-messenger-pigeon/events"
-	"github.com/kneu-messenger-pigeon/score-client"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerclient"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"io"

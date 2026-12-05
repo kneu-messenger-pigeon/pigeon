@@ -6,7 +6,7 @@ import (
 	"errors"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/aws/aws-sdk-go-v2/aws"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/victoria-metrics-init"
+	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/assert"
 	"os"

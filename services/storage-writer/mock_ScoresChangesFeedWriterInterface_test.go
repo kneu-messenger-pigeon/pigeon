@@ -5,7 +5,7 @@ package main
 import (
 	context "context"
 
-	events "github.com/kneu-messenger-pigeon/events"
+	events "github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	mock "github.com/stretchr/testify/mock"
 )
 

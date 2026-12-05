@@ -2,8 +2,8 @@ package framework
 
 import (
 	"bytes"
-	"github.com/kneu-messenger-pigeon/client-framework/delayedDeleter"
-	"github.com/kneu-messenger-pigeon/client-framework/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"testing"

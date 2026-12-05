@@ -2,9 +2,9 @@ package framework
 
 import (
 	"fmt"
-	"github.com/kneu-messenger-pigeon/events"
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
-	"github.com/kneu-messenger-pigeon/score-client"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient"
 	"io"
 	"time"
 )

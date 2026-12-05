@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"integration-testing/expectjson"
+	"github.com/kneu-messenger-pigeon/pigeon/testing/integration-testing/expectjson"
 	"strings"
 	"testing"
 	"time"

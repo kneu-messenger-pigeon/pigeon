@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/chromedp/chromedp"
-	dekanatEvents "github.com/kneu-messenger-pigeon/dekanat-events"
+	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"

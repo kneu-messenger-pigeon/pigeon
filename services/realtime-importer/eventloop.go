@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	dekanatEvents "github.com/kneu-messenger-pigeon/dekanat-events"
+	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"io"
 	"os/signal"
 	"syscall"

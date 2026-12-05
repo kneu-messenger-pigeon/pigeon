@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/go-redis/redismock/v9"
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"strconv"
 	"testing"

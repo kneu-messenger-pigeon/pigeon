@@ -1,7 +1,7 @@
 package main
 
 import (
-	"realtime-importer/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"testing"
 )
 

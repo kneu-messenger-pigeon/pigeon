@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/gin-gonic/gin"
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"net/http"
 	"net/http/httptest"

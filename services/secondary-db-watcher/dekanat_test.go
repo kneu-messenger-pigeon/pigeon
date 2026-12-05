@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/DATA-DOG/go-sqlmock"
-	fileStorageMocks "github.com/kneu-messenger-pigeon/fileStorage/mocks"
+	fileStorageMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage/mocks"
 	"github.com/stretchr/testify/assert"
 	"log"
 	"testing"

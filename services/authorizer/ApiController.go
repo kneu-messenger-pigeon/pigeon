@@ -16,8 +16,8 @@ import (
 	"github.com/berejant/go-kneu"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/kneu-messenger-pigeon/authorizer/dto"
-	"github.com/kneu-messenger-pigeon/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/services/authorizer/dto"
 	"github.com/segmentio/kafka-go"
 )
 

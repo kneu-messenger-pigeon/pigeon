@@ -3,7 +3,7 @@
 package mocks
 
 import (
-	models "github.com/kneu-messenger-pigeon/client-framework/models"
+	models "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	mock "github.com/stretchr/testify/mock"
 )
 

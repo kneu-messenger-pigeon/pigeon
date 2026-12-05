@@ -3,8 +3,8 @@ package framework
 import (
 	"context"
 	"fmt"
-	"github.com/kneu-messenger-pigeon/events"
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/redis/go-redis/v9"
 	"io"
 	"strconv"

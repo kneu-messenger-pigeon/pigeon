@@ -1,7 +1,7 @@
 package models
 
 import (
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"time"
 )
 

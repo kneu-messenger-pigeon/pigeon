@@ -3,7 +3,7 @@
 package main
 
 import (
-	events "github.com/kneu-messenger-pigeon/events"
+	events "github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	mock "github.com/stretchr/testify/mock"
 
 	time "time"

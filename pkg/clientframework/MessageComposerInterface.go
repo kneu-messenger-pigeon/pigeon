@@ -1,6 +1,6 @@
 package framework
 
-import "github.com/kneu-messenger-pigeon/client-framework/models"
+import "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 
 type MessageComposerInterface interface {
 	SetPostFilter(filter func(string) string)

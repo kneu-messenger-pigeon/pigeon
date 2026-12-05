@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/redis/go-redis/v9"
 	"strconv"
 )

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"github.com/go-redis/redismock/v9"
-	"github.com/kneu-messenger-pigeon/client-framework/delayedDeleter/contracts"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
 	"github.com/stretchr/testify/assert"
 	"os"
 	"os/signal"

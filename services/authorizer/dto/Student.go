@@ -1,6 +1,6 @@
 package dto
 
-import "github.com/kneu-messenger-pigeon/events"
+import "github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 
 type Student struct {
 	Id         uint

@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	framework "github.com/kneu-messenger-pigeon/client-framework"
+	framework "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	tele "gopkg.in/telebot.v4"
 	"io"
 	"log"

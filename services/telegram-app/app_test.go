@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"github.com/kneu-messenger-pigeon/client-framework/models"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/stretchr/testify/assert"
 	tele "gopkg.in/telebot.v4"
 	"io"

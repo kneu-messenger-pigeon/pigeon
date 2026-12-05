@@ -2,8 +2,8 @@ package framework
 
 import (
 	"fmt"
-	"github.com/kneu-messenger-pigeon/client-framework/models"
-	"github.com/kneu-messenger-pigeon/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"io"
 )
 

@@ -2,7 +2,7 @@ package framework
 
 import (
 	"context"
-	"github.com/kneu-messenger-pigeon/client-framework/models"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
 	"io"

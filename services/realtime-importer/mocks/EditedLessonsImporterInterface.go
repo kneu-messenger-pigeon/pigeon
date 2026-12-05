@@ -5,7 +5,7 @@ package mocks
 import (
 	context "context"
 
-	dekanatEvents "github.com/kneu-messenger-pigeon/dekanat-events"
+	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	mock "github.com/stretchr/testify/mock"
 )
 

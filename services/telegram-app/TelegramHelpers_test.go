@@ -1,9 +1,9 @@
 package main
 
 import (
-	framework "github.com/kneu-messenger-pigeon/client-framework"
-	"github.com/kneu-messenger-pigeon/client-framework/models"
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	framework "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"

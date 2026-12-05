@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/victoria-metrics-init"
+	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/stretchr/testify/assert"
 	"os"
 	"strconv"

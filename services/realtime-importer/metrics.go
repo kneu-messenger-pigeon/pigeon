@@ -2,7 +2,7 @@ package main
 
 import (
 	"github.com/VictoriaMetrics/metrics"
-	dekanatEvents "github.com/kneu-messenger-pigeon/dekanat-events"
+	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 )
 
 var (

@@ -3,7 +3,7 @@ package main
 import (
 	"errors"
 	"github.com/go-redis/redismock/v9"
-	"github.com/kneu-messenger-pigeon/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/stretchr/testify/assert"
 	"strconv"
 	"testing"

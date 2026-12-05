@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/victoria-metrics-init"
+	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/stretchr/testify/assert"
 	"net/http"
 	"os"

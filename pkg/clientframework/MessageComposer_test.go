@@ -3,8 +3,8 @@ package framework
 import (
 	"bytes"
 	"errors"
-	"github.com/kneu-messenger-pigeon/client-framework/models"
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"strconv"
 	"strings"

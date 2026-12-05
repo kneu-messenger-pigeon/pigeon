@@ -2,7 +2,7 @@ package framework
 
 import (
 	"encoding/binary"
-	scoreApi "github.com/kneu-messenger-pigeon/score-api"
+	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"math"
 	"strconv"
 )

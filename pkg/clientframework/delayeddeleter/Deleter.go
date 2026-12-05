@@ -3,7 +3,7 @@ package delayedDeleter
 import (
 	"context"
 	"fmt"
-	"github.com/kneu-messenger-pigeon/client-framework/delayedDeleter/contracts"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
 	"io"

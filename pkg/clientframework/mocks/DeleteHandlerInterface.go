@@ -3,7 +3,7 @@
 package mocks
 
 import (
-	contracts "github.com/kneu-messenger-pigeon/client-framework/delayedDeleter/contracts"
+	contracts "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
 	mock "github.com/stretchr/testify/mock"
 )
 
