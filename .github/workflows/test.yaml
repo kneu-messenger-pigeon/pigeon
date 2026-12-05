@@ -1,42 +1,27 @@
 name: Test
 
+# Vets and tests the whole module on pull requests (incl. Renovate ones, which are merged
+# automatically only when checks pass) and, through release.yaml, on push to main.
+
 on:
+  pull_request:
+  workflow_dispatch:
   workflow_call:
-    inputs:
-      go-version:
-        description: 'Go version to use. Empty (default) = the version declared in go.mod'
-        required: false
-        type: string
-        default: ''
 
-      test-coverage-threshold:
-        description: 'Test coverage threshold'
-        required: false
-        type: number
-        default: 100
-
-      go-vet:
-        description: 'Run `go vet -tags test ./...` before the tests'
-        required: false
-        type: boolean
-        default: true
-
-    secrets:
-      CODECOV_TOKEN:
-        required: true
+permissions:
+  contents: read
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          # go.mod is the single source of truth; the input is only an explicit override
-          go-version: ${{ inputs.go-version }}
-          go-version-file: ${{ inputs.go-version == '' && 'go.mod' || '' }}
+          # go.mod is the single source of the Go version
+          go-version-file: go.mod
           # take the latest patch release of the declared minor version
           check-latest: true
 
@@ -47,30 +32,15 @@ jobs:
         run: go mod download
 
       - name: Vet
-        if: inputs.go-vet
         run: go vet -tags test ./...
 
       - name: Test
-        run: |
-          go test .  -tags test -coverprofile coverage.out -covermode atomic
-          go tool cover -func coverage.out
+        run: go test -tags test -coverprofile coverage.out -covermode atomic ./...
 
       - uses: codecov/codecov-action@v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.out
 
-      - name: Quality Gate - Test coverage shall be above threshold
-        env:
-          TEST_COVERAGE_THRESHOLD: ${{ inputs.test-coverage-threshold }}
-        run: |
-          echo "Quality Gate: checking test coverage is above threshold ..."
-          echo "Threshold             : $TEST_COVERAGE_THRESHOLD %"
-          totalCoverage=`go tool cover -func=coverage.out | grep total | grep -Eo '[0-9]+\.[0-9]+'`
-          echo "Current test coverage : $totalCoverage %"
-          if (( $(echo "$totalCoverage $TEST_COVERAGE_THRESHOLD" | awk '{print ($1 >= $2)}') )); then
-              echo "OK"
-          else
-              echo "Current test coverage is below threshold. Please add more unit tests or adjust threshold to a lower value."
-              echo "Failed"
-              exit 1
-          fi
+      - name: Quality Gate - test coverage of each unit shall be above its threshold
+        run: build/coverage-gate.sh coverage.out
