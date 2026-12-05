@@ -74,6 +74,11 @@ func NewReverseProxy(remoteOrigin string, rewriteBody RewriteBodyFunc) *DekanatR
 	proxy.ReverseProxy.Director = func(req *http.Request) {
 		director(req)
 		req.Host = remote.Host
+
+		// Cloudflare compresses the response (zstd, br, gzip) with whatever the browser accepts,
+		// but rewriteBody replaces URLs in plain bytes. Without the browser's Accept-Encoding
+		// the Transport asks for gzip itself and decompresses the response transparently.
+		req.Header.Del("Accept-Encoding")
 	}
 
 	proxy.ReverseProxy.ModifyResponse = proxy.rewriteBody
