@@ -1,0 +1,10 @@
+# One upload covers the whole module (test.yaml). The coverage thresholds are enforced per unit
+# by build/coverage-gate.sh, so the Codecov statuses only inform and never block a merge.
+coverage:
+  status:
+    project:
+      default:
+        informational: true
+    patch:
+      default:
+        informational: true

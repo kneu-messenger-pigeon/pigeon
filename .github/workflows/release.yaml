@@ -1,104 +1,118 @@
-name: Test and release
+name: Release
+
+# On push to main: tests the module, then builds and pushes the images of build/images whose
+# build inputs the push changed (see build/images.sh).
+#
+# Until the cutover, the old repositories release the production images: the images built
+# here are tagged mono-test, which nothing deploys. Setting the repository variable
+# RELEASE_TO_PRODUCTION to true makes this repository their source: the images are tagged
+# main, pigeon-app is dispatched image-built to test and deploy them, and the browser tests
+# run when their image changed.
 
 on:
-  workflow_call:
+  push:
+    branches: ['main']
+  workflow_dispatch:
     inputs:
-      go-version:
-        description: 'Go version to use. Empty (default) = the version declared in go.mod'
+      images:
+        description: 'Images to build: names from build/images, space-separated, or "all"'
         type: string
-        required: false
-        default: ''
+        default: all
 
-      docker-root-user:
-        description: 'Use `root` in docker image (not nobody)'
-        type: boolean
-        default: false
-        required: false
+permissions:
+  contents: read
 
-      test-coverage-threshold:
-        description: 'Test coverage threshold'
-        required: false
-        type: number
-        default: 100
-
-      go-vet:
-        description: 'Run `go vet -tags test ./...` before the tests'
-        required: false
-        type: boolean
-        default: true
-
-    secrets:
-      CODECOV_TOKEN:
-        required: true
-      TOKEN_TO_RUN_GITHUB_ACTION:
-        required: true
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   test:
     uses: ./.github/workflows/test.yaml
-    secrets:
-      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
-    with:
-      go-version: ${{ inputs.go-version }}
-      test-coverage-threshold: ${{ inputs.test-coverage-threshold }}
-      go-vet: ${{ inputs.go-vet }}
+    secrets: inherit
 
-  build:
-    needs: test
+  images:
+    name: Find the images to build
     runs-on: ubuntu-latest
     outputs:
-      imageid: ${{ steps.docker_build.outputs.imageid }}
+      names: ${{ steps.images.outputs.names }}
+      matrix: ${{ steps.images.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
-      - name: Checkout github-workflows
-        uses: actions/checkout@v7
         with:
-          repository: kneu-messenger-pigeon/github-workflows
-          path: github-workflows
+          # build/images.sh compares the push with the commit before it
+          fetch-depth: 0
 
-      - name: Make Dockerfile
-        run: |
-          [ -f Dockerfile ] || cp ./github-workflows/Dockerfile Dockerfile
-          if  [ -f Append.dockerfile ]; then
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true
 
-             mv Dockerfile Dockerfile.bak
-             USER_STRING_REGEXP='^USER .*$'
-             USER_STRING=$(grep "$USER_STRING_REGEXP" Append.dockerfile || grep "$USER_STRING_REGEXP" Dockerfile.bak || true)
-             grep -vE "$USER_STRING_REGEXP" Dockerfile.bak > Dockerfile
-             rm Dockerfile.bak
-
-             echo "" >> Dockerfile
-             cat Append.dockerfile >> Dockerfile
-             echo "" >> Dockerfile
-          fi
-          echo "" >> .dockerignore && cat ./github-workflows/.dockerignore >> .dockerignore
-          sed -i "s/\"\/app\"/\"\/${{ github.event.repository.name }}\"/g" Dockerfile
-          cat Dockerfile
-        # replace all `"/app"` to `/{REPO_NAME}` to have understandable process name in `ps aux`
-      - name: Resolve Go version
-        id: go_version
+      - name: Find the images
+        id: images
         env:
-          GO_VERSION_INPUT: ${{ inputs.go-version }}
+          IMAGES: ${{ inputs.images }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          # golang:<major>.<minor>-alpine always points to the latest patch release
-          version="${GO_VERSION_INPUT:-$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)}"
-          if [ -z "$version" ]; then
-            echo "::error::Cannot determine Go version: no go-version input and no go directive in go.mod"
-            exit 1
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            names=$(build/images.sh changed "$BEFORE")
+          elif [ "$IMAGES" = all ]; then
+            names=$(build/images.sh list)
+          else
+            names=$IMAGES
           fi
-          echo "Go version: $version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Choose docker user
-        id: docker_user
-        run: if ${{ inputs.docker-root-user }}; then echo "USER=root"; else echo "USER=nobody"; fi >> $GITHUB_OUTPUT
+          names=$(echo $names)
+          matrix=$(build/images.sh matrix $names)
+          echo "Images to build: ${names:-none}"
+          echo "names=$names" >> "$GITHUB_OUTPUT"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.image.name }}
+    needs: [test, images]
+    if: needs.images.outputs.matrix != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      # as with one repository per image: an image that fails does not hold back the others
+      fail-fast: false
+      matrix:
+        image: ${{ fromJSON(needs.images.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test the container
+        if: hashFiles(format('{0}/test-docker.sh', matrix.image.dir)) != ''
+        working-directory: ${{ matrix.image.dir }}
+        run: ./test-docker.sh
+
+      - name: Make the Dockerfile
+        id: dockerfile
+        env:
+          NAME: ${{ matrix.image.name }}
+          DOCKERFILE: ${{ matrix.image.dockerfile }}
+        run: |
+          if [ -z "$DOCKERFILE" ]; then
+            DOCKERFILE=$RUNNER_TEMP/Dockerfile
+            build/images.sh dockerfile "$NAME" > "$DOCKERFILE"
+          fi
+          cat "$DOCKERFILE"
+          echo "file=$DOCKERFILE" >> "$GITHUB_OUTPUT"
+          # golang:<major>.<minor>-alpine always points to the latest patch release
+          echo "go-version=$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)" >> "$GITHUB_OUTPUT"
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
         with:
           platforms: linux/amd64,linux/arm64
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Log in to Docker Hub
+      - name: Log in to the GitHub Container Registry
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
@@ -109,26 +123,36 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image.name }}
+          # before the cutover, only the trial tag; after it, the default tags (the branch name)
+          tags: ${{ vars.RELEASE_TO_PRODUCTION != 'true' && 'type=raw,value=mono-test' || '' }}
+          flavor: ${{ vars.RELEASE_TO_PRODUCTION != 'true' && 'latest=false' || '' }}
+          labels: org.opencontainers.image.title=${{ matrix.image.name }}
 
       - name: Build and push Docker image
-        id: docker_build
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: ${{ matrix.image.context }}
+          file: ${{ steps.dockerfile.outputs.file }}
           push: true
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.image.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image.name }}
           build-args: |
-            GO_VERSION=${{ steps.go_version.outputs.version }}
-            USER=${{ steps.docker_user.outputs.USER }}
+            GO_VERSION=${{ steps.dockerfile.outputs.go-version }}
+            USER=${{ matrix.image.user }}
+            SERVICE_PATH=${{ matrix.image.dir }}
 
-  dispatch-pigeon:
-    runs-on: ubuntu-22.04
-    needs: build
+  dispatch-pigeon-app:
+    name: Dispatch image-built to pigeon-app
+    needs: [images, build]
+    # pigeon-app takes the digests of all the images, so one dispatch covers every image built
+    if: >-
+      ${{ !cancelled() && needs.build.result != 'skipped' &&
+      vars.RELEASE_TO_PRODUCTION == 'true' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
     steps:
       - name: Pigeon App Repository Dispatch
         uses: peter-evans/repository-dispatch@v4
@@ -136,4 +160,17 @@ jobs:
           token: ${{ secrets.TOKEN_TO_RUN_GITHUB_ACTION }}
           repository: kneu-messenger-pigeon/pigeon-app
           event-type: image-built
-          client-payload: '{"image": "${{ github.event.repository.name }}", "digest": "${{ needs.build.outputs.imageid }}"}'
+          client-payload: '{"images": "${{ needs.images.outputs.names }}", "sha": "${{ github.sha }}"}'
+
+  browser-tests:
+    name: Browser tests
+    needs: [images, build]
+    if: >-
+      ${{ needs.build.result == 'success' &&
+      vars.RELEASE_TO_PRODUCTION == 'true' && github.ref == 'refs/heads/main' &&
+      contains(format(' {0} ', needs.images.outputs.names), ' realtime-capture-browser-integration-tests ') }}
+    permissions:
+      contents: read
+      packages: read
+    uses: ./.github/workflows/run-browser-integration-tests.yaml
+    secrets: inherit

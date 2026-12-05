@@ -2,6 +2,8 @@ ARG GO_VERSION=${GO_VERSION:-1.27}
 
 FROM --platform=${BUILDPLATFORM:-linux/amd64}  golang:${GO_VERSION}-alpine AS builder
 ARG USER=nobody
+# directory of the service's main package, relative to the repository root (the build context)
+ARG SERVICE_PATH=.
 
 RUN apk update && apk add --no-cache git
 
@@ -19,7 +21,7 @@ RUN --mount=type=bind,target=. \
     --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -ldflags="-w -s" -tags=nomsgpack -o "/app" .
+    go build -ldflags="-w -s" -tags=nomsgpack -o "/app" "./${SERVICE_PATH}"
 
 
 # build a small image

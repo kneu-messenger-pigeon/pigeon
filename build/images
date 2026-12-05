@@ -1,0 +1,24 @@
+# The Docker images this repository releases to ghcr.io/kneu-messenger-pigeon/<name>.
+#
+#   <name>  <directory>  [<user>]
+#
+# A directory with a Dockerfile of its own is built from it, the directory being the build context.
+# Any other directory is a Go service: built from build/Dockerfile with the repository root as the
+# context, with its Append.dockerfile appended, and run as <user> (nobody by default).
+# build/images.sh reads this file; see it for how the images to build are chosen.
+
+authorizer                                  services/authorizer
+gateway                                     services/gateway
+healthcheck-pinger                          services/healthcheck-pinger                     root
+init-kafka                                  services/init-kafka                             root
+realtime-importer                           services/realtime-importer
+score-storage-api                           services/score-storage-api
+secondary-db-disciplines-importer           services/secondary-db-disciplines-importer
+secondary-db-lessons-importer               services/secondary-db-lessons-importer
+secondary-db-scores-importer                services/secondary-db-scores-importer
+secondary-db-watcher                        services/secondary-db-watcher
+storage-writer                              services/storage-writer
+telegram-app                                services/telegram-app
+dekanat-db-mock                             testing/dekanat-db-mock
+integration-testing                         testing/integration-testing
+realtime-capture-browser-integration-tests  testing/realtime-capture-browser-integration-tests
