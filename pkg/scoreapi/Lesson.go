@@ -1,4 +1,4 @@
-package scoreApi
+package scoreapi
 
 import "time"
 

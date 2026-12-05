@@ -1,4 +1,4 @@
-package delayedDeleter
+package delayeddeleter
 
 import (
 	"bytes"

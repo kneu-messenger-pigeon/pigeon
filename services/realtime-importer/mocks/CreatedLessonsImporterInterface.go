@@ -5,7 +5,7 @@ package mocks
 import (
 	context "context"
 
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -15,7 +15,7 @@ type CreatedLessonsImporterInterface struct {
 }
 
 // AddEvent provides a mock function with given fields: event
-func (_m *CreatedLessonsImporterInterface) AddEvent(event dekanatEvents.LessonCreateEvent) {
+func (_m *CreatedLessonsImporterInterface) AddEvent(event dekanatevents.LessonCreateEvent) {
 	_m.Called(event)
 }
 
@@ -25,15 +25,15 @@ func (_m *CreatedLessonsImporterInterface) Execute(_a0 context.Context) {
 }
 
 // GetConfirmed provides a mock function with given fields:
-func (_m *CreatedLessonsImporterInterface) GetConfirmed() <-chan dekanatEvents.LessonCreateEvent {
+func (_m *CreatedLessonsImporterInterface) GetConfirmed() <-chan dekanatevents.LessonCreateEvent {
 	ret := _m.Called()
 
-	var r0 <-chan dekanatEvents.LessonCreateEvent
-	if rf, ok := ret.Get(0).(func() <-chan dekanatEvents.LessonCreateEvent); ok {
+	var r0 <-chan dekanatevents.LessonCreateEvent
+	if rf, ok := ret.Get(0).(func() <-chan dekanatevents.LessonCreateEvent); ok {
 		r0 = rf()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(<-chan dekanatEvents.LessonCreateEvent)
+			r0 = ret.Get(0).(<-chan dekanatevents.LessonCreateEvent)
 		}
 	}
 

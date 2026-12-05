@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/chromedp/chromedp"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -68,9 +68,9 @@ func Test1CreateLesson(t *testing.T) {
 	event := realtimeQueue.Fetch(time.Second * 15)
 
 	assert.NotNil(t, event, "Event not found")
-	assert.IsType(t, dekanatEvents.LessonCreateEvent{}, event, "Wrong event type")
+	assert.IsType(t, dekanatevents.LessonCreateEvent{}, event, "Wrong event type")
 
-	lessonCreateEvent, ok := event.(dekanatEvents.LessonCreateEvent)
+	lessonCreateEvent, ok := event.(dekanatevents.LessonCreateEvent)
 	if !ok {
 		return
 	}

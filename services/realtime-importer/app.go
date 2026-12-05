@@ -10,7 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	_ "github.com/nakagami/firebirdsql"
 	"github.com/segmentio/kafka-go"
 	"io"
@@ -33,7 +33,7 @@ func runApp(out io.Writer) error {
 	}
 	appConfig, err := loadConfig(envFilename)
 
-	victoriaMetricsInit.InitMetrics("realtime-importer")
+	victoriametricsinit.InitMetrics("realtime-importer")
 
 	if err == nil {
 		awsCfg, err = awsConfig.LoadDefaultConfig(context.Background())
@@ -99,7 +99,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 				},
 			},
 		),
-		storage: &fileStorage.Storage{
+		storage: &filestorage.Storage{
 			File: appConfig.storageDir + "current-year.bin",
 		},
 	}
@@ -110,7 +110,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 		out:   out,
 		db:    dbPool[0],
 		cache: NewTimeCache(1),
-		storage: &fileStorage.Storage{
+		storage: &filestorage.Storage{
 			File: appConfig.storageDir + "created-lessons-state.bin",
 		},
 		writer:                lessonsWriter,
@@ -130,7 +130,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 		out:   out,
 		db:    dbPool[2],
 		cache: NewTimeCache(1),
-		storage: &fileStorage.Storage{
+		storage: &filestorage.Storage{
 			File: appConfig.storageDir + "update-scores-state.bin",
 		},
 		writer:      scoresWriter,

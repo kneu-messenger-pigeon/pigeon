@@ -1,4 +1,4 @@
-package authorizer
+package authorizerclient
 
 import (
 	"encoding/json"

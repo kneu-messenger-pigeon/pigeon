@@ -12,11 +12,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerclient"
-	framework "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient"
 	"golang.org/x/time/rate"
 	tele "gopkg.in/telebot.v4"
@@ -40,13 +40,13 @@ const SupportInfo = "Підтримка та ідеї: @KneuJournalSupportBot"
 
 type TelegramController struct {
 	out                            io.Writer
-	debugLogger                    *framework.DebugLogger
+	debugLogger                    *clientframework.DebugLogger
 	bot                            *tele.Bot
-	composer                       framework.MessageComposerInterface
-	userRepository                 framework.UserRepositoryInterface
-	userLogoutHandler              framework.UserLogoutHandlerInterface
-	authorizerClient               authorizer.ClientInterface
-	scoreClient                    score.ClientInterface
+	composer                       clientframework.MessageComposerInterface
+	userRepository                 clientframework.UserRepositoryInterface
+	userLogoutHandler              clientframework.UserLogoutHandlerInterface
+	authorizerClient               authorizerclient.ClientInterface
+	scoreClient                    scoreclient.ClientInterface
 	welcomeAnonymousDelayedDeleter contracts.DeleterInterface
 
 	rateLimiter     *rate.Limiter
@@ -64,12 +64,12 @@ type TelegramController struct {
 	}
 }
 
-func NewTelegramController(serviceContainer *framework.ServiceContainer, bot *tele.Bot, out io.Writer) *TelegramController {
+func NewTelegramController(serviceContainer *clientframework.ServiceContainer, bot *tele.Bot, out io.Writer) *TelegramController {
 	return &TelegramController{
 		out:                            out,
 		debugLogger:                    serviceContainer.DebugLogger,
 		bot:                            bot,
-		composer:                       framework.NewMessageComposer(framework.MessageComposerConfig{}),
+		composer:                       clientframework.NewMessageComposer(clientframework.MessageComposerConfig{}),
 		userRepository:                 serviceContainer.UserRepository,
 		userLogoutHandler:              serviceContainer.UserLogoutHandler,
 		authorizerClient:               serviceContainer.AuthorizerClient,
@@ -338,7 +338,7 @@ func (controller *TelegramController) DisciplineScoresAction(c tele.Context) err
 
 func (controller *TelegramController) ScoreChangedAction(
 	chatId string, previousMessageId string,
-	disciplineScore *scoreApi.DisciplineScore, previousScore *scoreApi.Score,
+	disciplineScore *scoreapi.DisciplineScore, previousScore *scoreapi.Score,
 ) (err error, messageId string) {
 	messageData := models.ScoreChangedMessageData{
 		Discipline: disciplineScore.Discipline,

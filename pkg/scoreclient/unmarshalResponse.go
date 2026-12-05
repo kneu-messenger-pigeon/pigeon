@@ -1,4 +1,4 @@
-package score
+package scoreclient
 
 import (
 	"encoding/json"

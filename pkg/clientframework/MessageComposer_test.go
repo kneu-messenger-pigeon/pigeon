@@ -1,10 +1,10 @@
-package framework
+package clientframework
 
 import (
 	"bytes"
 	"errors"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"strconv"
 	"strings"
@@ -55,34 +55,34 @@ func TestMessageComposer_ComposeWelcomeAuthorizedMessage(t *testing.T) {
 
 func TestMessageComposer_ComposeDisciplinesListMessage(t *testing.T) {
 	t.Run("simple", func(t *testing.T) {
-		disciplines := scoreApi.DisciplineScoreResults{
+		disciplines := scoreapi.DisciplineScoreResults{
 			{
-				Discipline: scoreApi.Discipline{
+				Discipline: scoreapi.Discipline{
 					Id:   110,
 					Name: "Наноекономіка",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         30,
 					MinTotal:      20,
 					MaxTotal:      40,
 					Rating:        7,
 					StudentsCount: 12,
 				},
-				Scores: []scoreApi.Score{},
+				Scores: []scoreapi.Score{},
 			},
 			{
-				Discipline: scoreApi.Discipline{
+				Discipline: scoreapi.Discipline{
 					Id:   220,
 					Name: "Культура кави у бізнесі",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         18,
 					MinTotal:      16,
 					MaxTotal:      19,
 					Rating:        1,
 					StudentsCount: 8,
 				},
-				Scores: []scoreApi.Score{},
+				Scores: []scoreapi.Score{},
 			},
 		}
 
@@ -113,24 +113,24 @@ func TestMessageComposer_ComposeDisciplinesListMessage(t *testing.T) {
 
 func TestMessageComposer_ComposeDisciplineScoresMessage(t *testing.T) {
 	t.Run("simple", func(t *testing.T) {
-		discipline := scoreApi.DisciplineScoreResult{
-			Discipline: scoreApi.Discipline{
+		discipline := scoreapi.DisciplineScoreResult{
+			Discipline: scoreapi.Discipline{
 				Id:   110,
 				Name: "Наноекономіка",
 			},
-			ScoreRating: scoreApi.ScoreRating{
+			ScoreRating: scoreapi.ScoreRating{
 				Total:         41,
 				MinTotal:      8,
 				MaxTotal:      48,
 				Rating:        7,
 				StudentsCount: 12,
 			},
-			Scores: []scoreApi.Score{
+			Scores: []scoreapi.Score{
 				{
-					Lesson: scoreApi.Lesson{
+					Lesson: scoreapi.Lesson{
 						Id:   451,
 						Date: time.Date(2023, 5, 15, 0, 0, 0, 0, time.Local),
-						Type: scoreApi.LessonType{
+						Type: scoreapi.LessonType{
 							Id:        20,
 							ShortName: "Лек",
 							LongName:  "Лекція",
@@ -141,10 +141,10 @@ func TestMessageComposer_ComposeDisciplineScoresMessage(t *testing.T) {
 					IsAbsent:    false,
 				},
 				{
-					Lesson: scoreApi.Lesson{
+					Lesson: scoreapi.Lesson{
 						Id:   453,
 						Date: time.Date(2023, 5, 18, 0, 0, 0, 0, time.Local),
-						Type: scoreApi.LessonType{
+						Type: scoreapi.LessonType{
 							Id:        25,
 							ShortName: "Сем",
 							LongName:  "Семінар",
@@ -155,10 +155,10 @@ func TestMessageComposer_ComposeDisciplineScoresMessage(t *testing.T) {
 					IsAbsent:    true,
 				},
 				{
-					Lesson: scoreApi.Lesson{
+					Lesson: scoreapi.Lesson{
 						Id:   453,
 						Date: time.Date(2023, 5, 18, 0, 0, 0, 0, time.Local),
-						Type: scoreApi.LessonType{
+						Type: scoreapi.LessonType{
 							Id:        25,
 							ShortName: "Сем",
 							LongName:  "Семінар",
@@ -169,10 +169,10 @@ func TestMessageComposer_ComposeDisciplineScoresMessage(t *testing.T) {
 					IsAbsent:    true,
 				},
 				{
-					Lesson: scoreApi.Lesson{
+					Lesson: scoreapi.Lesson{
 						Id:   453,
 						Date: time.Date(2023, 5, 19, 0, 0, 0, 0, time.Local),
-						Type: scoreApi.LessonType{
+						Type: scoreapi.LessonType{
 							Id:        25,
 							ShortName: "Лаб",
 							LongName:  "Лабороторна робота",
@@ -183,10 +183,10 @@ func TestMessageComposer_ComposeDisciplineScoresMessage(t *testing.T) {
 					IsAbsent:    false,
 				},
 				{
-					Lesson: scoreApi.Lesson{
+					Lesson: scoreapi.Lesson{
 						Id:   456,
 						Date: time.Date(2023, 5, 20, 0, 0, 0, 0, time.Local),
-						Type: scoreApi.LessonType{
+						Type: scoreapi.LessonType{
 							Id:        28,
 							ShortName: "Реф",
 							LongName:  "Реферат",
@@ -230,7 +230,7 @@ func TestMessageComposer_ComposeDisciplineScoresMessage(t *testing.T) {
 }
 
 func TestMessageComposer_ComposeScoreChanged(t *testing.T) {
-	discipline := scoreApi.Discipline{
+	discipline := scoreapi.Discipline{
 		Id:   110,
 		Name: "Наноекономіка",
 	}
@@ -240,11 +240,11 @@ func TestMessageComposer_ComposeScoreChanged(t *testing.T) {
 
 		messageData := models.ScoreChangedMessageData{
 			Discipline: discipline,
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   456,
 					Date: time.Date(2023, 5, 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        28,
 						ShortName: "Реф",
 						LongName:  "Реферат",
@@ -254,7 +254,7 @@ func TestMessageComposer_ComposeScoreChanged(t *testing.T) {
 				SecondScore: floatPointer(1),
 				IsAbsent:    false,
 			},
-			Previous: scoreApi.Score{},
+			Previous: scoreapi.Score{},
 		}
 
 		err, message := composer.ComposeScoreChanged(messageData)
@@ -268,18 +268,18 @@ func TestMessageComposer_ComposeScoreChanged(t *testing.T) {
 
 		messageData := models.ScoreChangedMessageData{
 			Discipline: discipline,
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   456,
 					Date: time.Date(2023, 5, 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        28,
 						ShortName: "Реф",
 						LongName:  "Реферат",
 					},
 				},
 			},
-			Previous: scoreApi.Score{
+			Previous: scoreapi.Score{
 				FirstScore: floatPointer(1.5),
 				IsAbsent:   false,
 			},
@@ -295,11 +295,11 @@ func TestMessageComposer_ComposeScoreChanged(t *testing.T) {
 
 		messageData := models.ScoreChangedMessageData{
 			Discipline: discipline,
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   456,
 					Date: time.Date(2023, 5, 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        28,
 						ShortName: "Реф",
 						LongName:  "Реферат",
@@ -309,7 +309,7 @@ func TestMessageComposer_ComposeScoreChanged(t *testing.T) {
 				SecondScore: floatPointer(1),
 				IsAbsent:    false,
 			},
-			Previous: scoreApi.Score{
+			Previous: scoreapi.Score{
 				FirstScore:  floatPointer(2.5),
 				SecondScore: floatPointer(2.0),
 			},
@@ -355,22 +355,22 @@ func TestMessageComposer_ValueEscaper(t *testing.T) {
 		composer.SetValueEscaper(valueEscaper.Replace)
 
 		messageData := models.ScoreChangedMessageData{
-			Discipline: scoreApi.Discipline{
+			Discipline: scoreapi.Discipline{
 				Id:   110,
 				Name: "Іноземна мова | English (B2)",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   456,
 					Date: time.Date(2023, 5, 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:       28,
 						LongName: "Практ._заняття",
 					},
 				},
 				FirstScore: floatPointer(5.5),
 			},
-			Previous: scoreApi.Score{
+			Previous: scoreapi.Score{
 				FirstScore: floatPointer(2.5),
 			},
 		}

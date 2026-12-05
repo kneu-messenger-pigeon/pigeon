@@ -25,7 +25,7 @@ func runApp(out io.Writer, listenAndServe func(string, http.Handler) error) erro
 		return err
 	}
 
-	victoriaMetricsInit.InitMetrics("authorizer")
+	victoriametricsinit.InitMetrics("authorizer")
 
 	gin.SetMode(gin.ReleaseMode)
 

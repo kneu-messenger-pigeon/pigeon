@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/go-redis/redismock/v9"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"strconv"
 	"testing"
@@ -15,7 +15,7 @@ func TestNewStorage(t *testing.T) {
 	t.Run("testPeriodicallyUpdateGeneralDataRun", func(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Millisecond*100)
 		expectedYear := 2025
-		expectedLessonTypes := map[int]scoreApi.LessonType{
+		expectedLessonTypes := map[int]scoreapi.LessonType{
 			1: {
 				Id:        1,
 				ShortName: "Тст",
@@ -62,7 +62,7 @@ func TestNewStorage(t *testing.T) {
 		defer cancel()
 
 		expectedYear := 2025
-		expectedLessonTypes := map[int]scoreApi.LessonType{
+		expectedLessonTypes := map[int]scoreapi.LessonType{
 			1: {
 				Id:        1,
 				ShortName: "Тст",
@@ -117,13 +117,13 @@ func TestStorageGetDisciplineScoreResultsByStudentId(t *testing.T) {
 
 		lessonTypes := GetTestLessonTypes()
 
-		expectedResults := scoreApi.DisciplineScoreResults{
-			scoreApi.DisciplineScoreResult{
-				Discipline: scoreApi.Discipline{
+		expectedResults := scoreapi.DisciplineScoreResults{
+			scoreapi.DisciplineScoreResult{
+				Discipline: scoreapi.Discipline{
 					Id:   100,
 					Name: "Капітал!",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         17,
 					StudentsCount: 25,
 					Rating:        8,
@@ -131,12 +131,12 @@ func TestStorageGetDisciplineScoreResultsByStudentId(t *testing.T) {
 					MaxTotal:      20,
 				},
 			},
-			scoreApi.DisciplineScoreResult{
-				Discipline: scoreApi.Discipline{
+			scoreapi.DisciplineScoreResult{
+				Discipline: scoreapi.Discipline{
 					Id:   200,
 					Name: "Гроші та лихварство",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         12,
 					StudentsCount: 25,
 					Rating:        12,
@@ -198,13 +198,13 @@ func TestStorageGetDisciplineScoreResultsByStudentId(t *testing.T) {
 
 		lessonTypes := GetTestLessonTypes()
 
-		expectedResults := scoreApi.DisciplineScoreResults{
-			scoreApi.DisciplineScoreResult{
-				Discipline: scoreApi.Discipline{
+		expectedResults := scoreapi.DisciplineScoreResults{
+			scoreapi.DisciplineScoreResult{
+				Discipline: scoreapi.Discipline{
 					Id:   200,
 					Name: "Капітал!",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         17,
 					StudentsCount: 25,
 					Rating:        8,
@@ -212,12 +212,12 @@ func TestStorageGetDisciplineScoreResultsByStudentId(t *testing.T) {
 					MaxTotal:      20,
 				},
 			},
-			scoreApi.DisciplineScoreResult{
-				Discipline: scoreApi.Discipline{
+			scoreapi.DisciplineScoreResult{
+				Discipline: scoreapi.Discipline{
 					Id:   204,
 					Name: "Гроші та лихварство",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         12,
 					StudentsCount: 25,
 					Rating:        12,
@@ -226,12 +226,12 @@ func TestStorageGetDisciplineScoreResultsByStudentId(t *testing.T) {
 				},
 			},
 
-			scoreApi.DisciplineScoreResult{
-				Discipline: scoreApi.Discipline{
+			scoreapi.DisciplineScoreResult{
+				Discipline: scoreapi.Discipline{
 					Id:   210,
 					Name: "Іноваційно-інвестиційний менеджмент",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         12,
 					StudentsCount: 25,
 					Rating:        12,
@@ -299,7 +299,7 @@ func TestStorageGetDisciplineScoreResultsByStudentId(t *testing.T) {
 
 		actualResults, err := storage.getDisciplineScoreResultsByStudentId(1100)
 
-		assert.Equal(t, scoreApi.DisciplineScoreResults{}, actualResults)
+		assert.Equal(t, scoreapi.DisciplineScoreResults{}, actualResults)
 		assert.NoError(t, err)
 		assert.NoError(t, redisMock.ExpectationsWereMet())
 	})
@@ -411,21 +411,21 @@ func TestGetDisciplineScoreResultByStudentId(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		lessonTypes := GetTestLessonTypes()
 
-		expectedResult := scoreApi.DisciplineScoreResult{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScoreResult{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			ScoreRating: scoreApi.ScoreRating{
+			ScoreRating: scoreapi.ScoreRating{
 				Total:         17,
 				StudentsCount: 25,
 				Rating:        8,
 				MinTotal:      10,
 				MaxTotal:      20,
 			},
-			Scores: []scoreApi.Score{
+			Scores: []scoreapi.Score{
 				{
-					Lesson: scoreApi.Lesson{
+					Lesson: scoreapi.Lesson{
 						Id:   245,
 						Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
 						Type: lessonTypes[1],
@@ -435,7 +435,7 @@ func TestGetDisciplineScoreResultByStudentId(t *testing.T) {
 					IsAbsent:    false,
 				},
 				{
-					Lesson: scoreApi.Lesson{
+					Lesson: scoreapi.Lesson{
 						Id:   247,
 						Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
 						Type: lessonTypes[1],
@@ -444,7 +444,7 @@ func TestGetDisciplineScoreResultByStudentId(t *testing.T) {
 					IsAbsent:   false,
 				},
 				{
-					Lesson: scoreApi.Lesson{
+					Lesson: scoreapi.Lesson{
 						Id:   255,
 						Date: time.Date(2023, time.Month(2), 14, 0, 0, 0, 0, time.Local),
 						Type: lessonTypes[15],
@@ -499,19 +499,19 @@ func TestGetDisciplineScoreResultByStudentId(t *testing.T) {
 	t.Run("noScores", func(t *testing.T) {
 		lessonTypes := GetTestLessonTypes()
 
-		expectedResult := scoreApi.DisciplineScoreResult{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScoreResult{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			ScoreRating: scoreApi.ScoreRating{
+			ScoreRating: scoreapi.ScoreRating{
 				Total:         17,
 				StudentsCount: 25,
 				Rating:        8,
 				MinTotal:      10,
 				MaxTotal:      20,
 			},
-			Scores: []scoreApi.Score{},
+			Scores: []scoreapi.Score{},
 		}
 
 		redisClient, redisMock := redismock.NewClientMock()
@@ -564,7 +564,7 @@ func TestGetDisciplineScoreResultByStudentId(t *testing.T) {
 		actualResult, err := storage.getDisciplineScoreResultByStudentId(1200, disciplineId)
 
 		assert.NoError(t, err)
-		assert.Equal(t, scoreApi.DisciplineScoreResult{}, actualResult)
+		assert.Equal(t, scoreapi.DisciplineScoreResult{}, actualResult)
 		assert.NoError(t, redisMock.ExpectationsWereMet())
 	})
 
@@ -592,7 +592,7 @@ func TestGetDisciplineScoreResultByStudentId(t *testing.T) {
 
 		assert.Error(t, actualErr)
 		assert.Equal(t, expectedError, actualErr)
-		assert.Equal(t, scoreApi.DisciplineScoreResult{}, actualResult)
+		assert.Equal(t, scoreapi.DisciplineScoreResult{}, actualResult)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
 	})
@@ -603,13 +603,13 @@ func TestGetDisciplineScore(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		lessonTypes := GetTestLessonTypes()
 
-		expectedResult := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   245,
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
 					Type: lessonTypes[1],
@@ -657,13 +657,13 @@ func TestGetDisciplineScore(t *testing.T) {
 	t.Run("absent", func(t *testing.T) {
 		lessonTypes := GetTestLessonTypes()
 
-		expectedResult := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   245,
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
 					Type: lessonTypes[1],
@@ -711,12 +711,12 @@ func TestGetDisciplineScore(t *testing.T) {
 	t.Run("deleted_lesson", func(t *testing.T) {
 		lessonTypes := GetTestLessonTypes()
 
-		expectedResult := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{},
+			Score: scoreapi.Score{},
 		}
 
 		redisClient, redisMock := redismock.NewClientMock()
@@ -752,13 +752,13 @@ func TestGetDisciplineScore(t *testing.T) {
 	t.Run("deleted_score", func(t *testing.T) {
 		lessonTypes := GetTestLessonTypes()
 
-		expectedResult := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   245,
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
 					Type: lessonTypes[1],
@@ -803,12 +803,12 @@ func TestGetDisciplineScore(t *testing.T) {
 	t.Run("discipline_never_updated", func(t *testing.T) {
 		lessonTypes := GetTestLessonTypes()
 
-		expectedResult := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{},
+			Score: scoreapi.Score{},
 		}
 
 		redisClient, redisMock := redismock.NewClientMock()
@@ -828,7 +828,7 @@ func TestGetDisciplineScore(t *testing.T) {
 		)
 
 		assert.NoError(t, err)
-		assert.Equal(t, scoreApi.DisciplineScore{}, actualResult)
+		assert.Equal(t, scoreapi.DisciplineScore{}, actualResult)
 		assert.NoError(t, redisMock.ExpectationsWereMet())
 	})
 
@@ -856,14 +856,14 @@ func TestGetDisciplineScore(t *testing.T) {
 
 		assert.Error(t, actualErr)
 		assert.Equal(t, expectedError, actualErr)
-		assert.Equal(t, scoreApi.DisciplineScore{}, actualResult)
+		assert.Equal(t, scoreapi.DisciplineScore{}, actualResult)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
 	})
 }
 
-func GetTestLessonTypes() map[int]scoreApi.LessonType {
-	return map[int]scoreApi.LessonType{
+func GetTestLessonTypes() map[int]scoreapi.LessonType {
+	return map[int]scoreapi.LessonType{
 		1: {
 			Id:        1,
 			ShortName: "ПрЗн",

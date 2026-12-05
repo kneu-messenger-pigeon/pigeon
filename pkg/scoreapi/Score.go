@@ -1,4 +1,4 @@
-package scoreApi
+package scoreapi
 
 type Score struct {
 	Lesson      Lesson   `json:"lesson,omitempty"`

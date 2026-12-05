@@ -1,7 +1,7 @@
 package models
 
 import (
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"time"
 )
 
@@ -21,19 +21,19 @@ type UserAuthorizedMessageData struct {
 
 type DisciplinesListMessageData struct {
 	StudentMessageData
-	Disciplines scoreApi.DisciplineScoreResults
+	Disciplines scoreapi.DisciplineScoreResults
 	SupportInfo string
 }
 
 type DisciplinesScoresMessageData struct {
 	StudentMessageData
-	Discipline scoreApi.DisciplineScoreResult
+	Discipline scoreapi.DisciplineScoreResult
 }
 
 type ScoreChangedMessageData struct {
-	scoreApi.Discipline
-	scoreApi.Score
-	Previous scoreApi.Score
+	scoreapi.Discipline
+	scoreapi.Score
+	Previous scoreapi.Score
 }
 
 var studentNamePrefixMap = map[Student_GenderType]string{

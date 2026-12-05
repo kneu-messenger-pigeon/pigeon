@@ -5,7 +5,7 @@ import (
 	"fmt"
 	awsConfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/stretchr/testify/assert"
 	"os"
 	"strconv"
@@ -57,7 +57,7 @@ func CreateRealtimeQueue(t *testing.T) *RealtimeQueue {
 	}
 }
 
-func (queue *RealtimeQueue) sendMessage(message *dekanatEvents.Message) {
+func (queue *RealtimeQueue) sendMessage(message *dekanatevents.Message) {
 	message.Timestamp = time.Now().Unix()
 	message.Ip = "127.0.0.1"
 	message.Referer = "http://example.com"
@@ -75,10 +75,10 @@ func (queue *RealtimeQueue) sendMessage(message *dekanatEvents.Message) {
 }
 
 func (queue *RealtimeQueue) SendLessonCreateEvent(lesson *Lesson) {
-	event := dekanatEvents.LessonCreateEvent{
+	event := dekanatevents.LessonCreateEvent{
 		CommonEventData: queue.MakeCommonEventData(lesson),
 		TypeId:          strconv.Itoa(lesson.LessonTypeId),
-		Date:            lesson.LessonDate.Format(dekanatEvents.DekanatFormDateFormat),
+		Date:            lesson.LessonDate.Format(dekanatevents.DekanatFormDateFormat),
 		TeacherId:       strconv.Itoa(lesson.TeachId),
 	}
 
@@ -88,18 +88,18 @@ func (queue *RealtimeQueue) SendLessonCreateEvent(lesson *Lesson) {
 }
 
 func (queue *RealtimeQueue) SendLessonEditEvent(lesson *Lesson) {
-	event := dekanatEvents.LessonEditEvent{
+	event := dekanatevents.LessonEditEvent{
 		CommonEventData: queue.MakeCommonEventData(lesson),
 		TypeId:          strconv.Itoa(lesson.LessonTypeId),
 		TeacherId:       strconv.Itoa(lesson.TeachId),
-		Date:            lesson.LessonDate.Format(dekanatEvents.DekanatFormDateFormat),
+		Date:            lesson.LessonDate.Format(dekanatevents.DekanatFormDateFormat),
 	}
 
 	queue.sendMessage(event.ToMessage())
 }
 
 func (queue *RealtimeQueue) SendLessonDeletedEvent(lesson *Lesson) {
-	event := dekanatEvents.LessonDeletedEvent{
+	event := dekanatevents.LessonDeletedEvent{
 		CommonEventData: queue.MakeCommonEventData(lesson),
 	}
 
@@ -107,9 +107,9 @@ func (queue *RealtimeQueue) SendLessonDeletedEvent(lesson *Lesson) {
 }
 
 func (queue *RealtimeQueue) SendScoreEditEvent(lesson *Lesson, scores []*Score) {
-	event := dekanatEvents.ScoreEditEvent{
+	event := dekanatevents.ScoreEditEvent{
 		CommonEventData: queue.MakeCommonEventData(lesson),
-		Date:            lesson.LessonDate.Format(dekanatEvents.DekanatFormDateFormat),
+		Date:            lesson.LessonDate.Format(dekanatevents.DekanatFormDateFormat),
 		Scores:          map[int]map[uint8]string{},
 	}
 
@@ -130,8 +130,8 @@ func (queue *RealtimeQueue) SendScoreEditEvent(lesson *Lesson, scores []*Score) 
 	queue.sendMessage(event.ToMessage())
 }
 
-func (queue *RealtimeQueue) MakeCommonEventData(lesson *Lesson) dekanatEvents.CommonEventData {
-	event := dekanatEvents.CommonEventData{
+func (queue *RealtimeQueue) MakeCommonEventData(lesson *Lesson) dekanatevents.CommonEventData {
+	event := dekanatevents.CommonEventData{
 		HasChanges: true,
 		Semester:   strconv.Itoa(lesson.Semester),
 	}

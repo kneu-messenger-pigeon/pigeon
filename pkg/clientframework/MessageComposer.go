@@ -1,4 +1,4 @@
-package framework
+package clientframework
 
 import (
 	"bytes"
@@ -6,7 +6,7 @@ import (
 	_ "embed"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"reflect"
 	"regexp"
 	"strconv"
@@ -146,7 +146,7 @@ func (composer *MessageComposer) getFunctionMap() template.FuncMap {
 	}
 }
 
-func (composer *MessageComposer) renderScore(score scoreApi.Score) string {
+func (composer *MessageComposer) renderScore(score scoreapi.Score) string {
 	if score.FirstScore != nil && score.SecondScore != nil {
 		return composer.formatScore(score.FirstScore) + " та " + composer.formatScore(score.SecondScore)
 

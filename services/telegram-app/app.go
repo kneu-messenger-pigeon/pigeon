@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	framework "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	tele "gopkg.in/telebot.v4"
 	"io"
 	"log"
@@ -45,7 +45,7 @@ func runApp(out io.Writer) error {
 		return err
 	}
 
-	serviceContainer := framework.NewServiceContainer(config.BaseConfig, out)
+	serviceContainer := clientframework.NewServiceContainer(config.BaseConfig, out)
 	telegramController := NewTelegramController(serviceContainer, bot, out)
 	serviceContainer.SetController(telegramController)
 

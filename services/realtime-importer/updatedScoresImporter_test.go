@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	eventsMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	fileStorageMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage/mocks"
@@ -85,8 +85,8 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 			ScoreSource: events.Realtime,
 		}
 
-		updatedScoreEvent := dekanatEvents.ScoreEditEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		updatedScoreEvent := dekanatevents.ScoreEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: nil,
 				Timestamp:     time.Now().Unix(),
 				Semester:      strconv.Itoa(int(expectedEvent.Semester)),
@@ -173,7 +173,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 			)
 		})
 
-		assert.Equalf(t, []dekanatEvents.ScoreEditEvent{updatedScoreEvent}, confirmed, "Expect that event will be confirmed")
+		assert.Equalf(t, []dekanatevents.ScoreEditEvent{updatedScoreEvent}, confirmed, "Expect that event will be confirmed")
 		assert.NoError(t, dbMock.ExpectationsWereMet())
 
 		writerMock.AssertExpectations(t)
@@ -204,8 +204,8 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 				ScoreSource: events.Realtime,
 			}
 
-			updateScoreEvent := dekanatEvents.ScoreEditEvent{
-				CommonEventData: dekanatEvents.CommonEventData{
+			updateScoreEvent := dekanatevents.ScoreEditEvent{
+				CommonEventData: dekanatevents.CommonEventData{
 					ReceiptHandle: nil,
 					Timestamp:     time.Now().Unix(),
 					HasChanges:    hasChanges,
@@ -250,7 +250,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 			if hasChanges {
 				assert.Empty(t, confirmed, "Expect that event will not be confirmed - changes not found in DB")
 			} else {
-				assert.Equalf(t, []dekanatEvents.ScoreEditEvent{updateScoreEvent}, confirmed, "Expect that event will be confirmed - no changes in DB os nothing to found and confirm")
+				assert.Equalf(t, []dekanatevents.ScoreEditEvent{updateScoreEvent}, confirmed, "Expect that event will be confirmed - no changes in DB os nothing to found and confirm")
 			}
 
 			err := dbMock.ExpectationsWereMet()
@@ -290,8 +290,8 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 			ScoreSource: events.Realtime,
 		}
 
-		updateScoreEvent := dekanatEvents.ScoreEditEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		updateScoreEvent := dekanatevents.ScoreEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: nil,
 				Timestamp:     time.Now().Unix(),
 				HasChanges:    true,
@@ -383,8 +383,8 @@ func TestImportUpdatedScoresLesson(t *testing.T) {
 			ScoreSource: events.Realtime,
 		}
 
-		updateScoreEvent := dekanatEvents.ScoreEditEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		updateScoreEvent := dekanatevents.ScoreEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: nil,
 				HasChanges:    true,
 				Timestamp:     time.Now().Unix(),

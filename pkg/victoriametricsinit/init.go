@@ -1,4 +1,4 @@
-package victoriaMetricsInit
+package victoriametricsinit
 
 import (
 	"fmt"

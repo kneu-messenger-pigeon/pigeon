@@ -1,4 +1,4 @@
-package scoreApi
+package scoreapi
 
 type DisciplineScore struct {
 	Discipline Discipline `json:"discipline"`

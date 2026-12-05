@@ -6,7 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
 	"github.com/segmentio/kafka-go"
@@ -23,8 +23,8 @@ const LastLessonIdStorageLength = 8
 
 type CreatedLessonsImporterInterface interface {
 	Execute(context context.Context)
-	AddEvent(event dekanatEvents.LessonCreateEvent)
-	GetConfirmed() <-chan dekanatEvents.LessonCreateEvent
+	AddEvent(event dekanatevents.LessonCreateEvent)
+	GetConfirmed() <-chan dekanatevents.LessonCreateEvent
 }
 
 type CreatedLessonsImporter struct {
@@ -32,10 +32,10 @@ type CreatedLessonsImporter struct {
 	db                    *sql.DB
 	cache                 *timeCache
 	writer                events.WriterInterface
-	storage               fileStorage.Interface
+	storage               filestorage.Interface
 	currentYear           CurrentYearWatcherInterface
-	eventQueue            syncQueue[dekanatEvents.LessonCreateEvent]
-	confirmed             chan dekanatEvents.LessonCreateEvent
+	eventQueue            syncQueue[dekanatevents.LessonCreateEvent]
+	confirmed             chan dekanatevents.LessonCreateEvent
 	confirmedOnce         sync.Once
 	lessonMaxId           uint
 	lessonMaxIdChan       chan uint
@@ -73,7 +73,7 @@ func (importer *CreatedLessonsImporter) Execute(context context.Context) {
 	}
 }
 
-func (importer *CreatedLessonsImporter) AddEvent(event dekanatEvents.LessonCreateEvent) {
+func (importer *CreatedLessonsImporter) AddEvent(event dekanatevents.LessonCreateEvent) {
 	if !importer.putIntoConfirmedIfSatisfy(&event) {
 		importer.eventQueue.add(event)
 
@@ -84,23 +84,23 @@ func (importer *CreatedLessonsImporter) AddEvent(event dekanatEvents.LessonCreat
 	}
 }
 
-func (importer *CreatedLessonsImporter) GetConfirmed() <-chan dekanatEvents.LessonCreateEvent {
+func (importer *CreatedLessonsImporter) GetConfirmed() <-chan dekanatevents.LessonCreateEvent {
 	return importer.confirmedChan()
 }
 
 // confirmedChan returns the channel for confirmed events and creates it on first use.
 // Execute runs in its own goroutine, while GetConfirmed and AddEvent are called from other ones,
 // so the channel is created exactly once under sync.Once: every caller gets the same, non-nil channel.
-func (importer *CreatedLessonsImporter) confirmedChan() chan dekanatEvents.LessonCreateEvent {
+func (importer *CreatedLessonsImporter) confirmedChan() chan dekanatevents.LessonCreateEvent {
 	importer.confirmedOnce.Do(func() {
-		importer.confirmed = make(chan dekanatEvents.LessonCreateEvent)
+		importer.confirmed = make(chan dekanatevents.LessonCreateEvent)
 	})
 	return importer.confirmed
 }
 
 // determineConfirmedEvents confirms the satisfied events of the polled snapshot and removes the snapshot
 // from the queue. Events added after the snapshot was taken stay queued for the next poll.
-func (importer *CreatedLessonsImporter) determineConfirmedEvents(queue []dekanatEvents.LessonCreateEvent) {
+func (importer *CreatedLessonsImporter) determineConfirmedEvents(queue []dekanatevents.LessonCreateEvent) {
 	for i := range queue {
 		importer.putIntoConfirmedIfSatisfy(&queue[i])
 	}
@@ -108,7 +108,7 @@ func (importer *CreatedLessonsImporter) determineConfirmedEvents(queue []dekanat
 	importer.eventQueue.removeHead(len(queue))
 }
 
-func (importer *CreatedLessonsImporter) putIntoConfirmedIfSatisfy(event *dekanatEvents.LessonCreateEvent) bool {
+func (importer *CreatedLessonsImporter) putIntoConfirmedIfSatisfy(event *dekanatevents.LessonCreateEvent) bool {
 	if event.Timestamp <= importer.cache.Get(event.GetDisciplineId(), event.IsCustomGroup()) {
 		fmt.Fprintf(
 			importer.out, "[%s] %T confirmed, discipline: %d \n",

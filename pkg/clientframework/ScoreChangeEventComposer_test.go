@@ -1,4 +1,4 @@
-package framework
+package clientframework
 
 import (
 	"bytes"
@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"testing"
@@ -50,11 +50,11 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				},
 			}
 
-			createdScore := &scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			createdScore := &scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(createdEvent.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -87,11 +87,11 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				},
 			}
 
-			deletedScore := &scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			deletedScore := &scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(createdEvent.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -143,11 +143,11 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				},
 			}
 
-			currentScore := &scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			currentScore := &scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -156,7 +156,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				FirstScore: floatPointer(2.5),
 			}
 
-			expectedPreviousScore := scoreApi.Score{
+			expectedPreviousScore := scoreapi.Score{
 				Lesson:     currentScore.Lesson,
 				FirstScore: &event.Previous.Value,
 			}
@@ -199,11 +199,11 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				},
 			}
 
-			currentScore := &scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			currentScore := &scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -212,7 +212,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				SecondScore: floatPointer(2.5),
 			}
 
-			expectedPreviousScore := scoreApi.Score{
+			expectedPreviousScore := scoreapi.Score{
 				Lesson:      currentScore.Lesson,
 				SecondScore: &event.Previous.Value,
 			}
@@ -256,11 +256,11 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				},
 			}
 
-			currentScore := &scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			currentScore := &scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -270,7 +270,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				SecondScore: floatPointer(1),
 			}
 
-			expectedPreviousScore := scoreApi.Score{
+			expectedPreviousScore := scoreapi.Score{
 				Lesson:      currentScore.Lesson,
 				FirstScore:  floatPointer(0.5),
 				SecondScore: floatPointer(1.5),
@@ -313,11 +313,11 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				},
 			}
 
-			currentScore := &scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			currentScore := &scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -326,7 +326,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				IsAbsent: true,
 			}
 
-			expectedPreviousScore := scoreApi.Score{
+			expectedPreviousScore := scoreapi.Score{
 				Lesson: currentScore.Lesson,
 			}
 
@@ -369,11 +369,11 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				},
 			}
 
-			currentScore := &scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			currentScore := &scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -383,7 +383,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				IsAbsent:   false,
 			}
 
-			expectedPreviousScore := scoreApi.Score{
+			expectedPreviousScore := scoreapi.Score{
 				Lesson:   currentScore.Lesson,
 				IsAbsent: true,
 			}
@@ -446,13 +446,13 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				},
 			}
 
-			currentScore := &scoreApi.Score{
-				Lesson:     scoreApi.Lesson{},
+			currentScore := &scoreapi.Score{
+				Lesson:     scoreapi.Lesson{},
 				FirstScore: floatPointer(2),
 				IsAbsent:   false,
 			}
 
-			expectedPreviousScore := scoreApi.Score{
+			expectedPreviousScore := scoreapi.Score{
 				Lesson:      currentScore.Lesson,
 				FirstScore:  currentScore.FirstScore,
 				SecondScore: currentScore.SecondScore,
@@ -485,22 +485,22 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				storageExpire: expectedExpire,
 			}
 
-			lesson := scoreApi.Lesson{
+			lesson := scoreapi.Lesson{
 				Id:   150,
 				Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-				Type: scoreApi.LessonType{
+				Type: scoreapi.LessonType{
 					Id:        5,
 					ShortName: "МК",
 					LongName:  "Модульний контроль.",
 				},
 			}
 
-			expectedPreviousScore := scoreApi.Score{
+			expectedPreviousScore := scoreapi.Score{
 				Lesson: lesson,
 			}
 
 			/** Start step1 */
-			step1CurrentScore := &scoreApi.Score{
+			step1CurrentScore := &scoreapi.Score{
 				Lesson:     lesson,
 				FirstScore: floatPointer(2.5),
 			}
@@ -538,7 +538,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			/** End step1 */
 
 			/** Start step2 */
-			step2CurrentScore := &scoreApi.Score{
+			step2CurrentScore := &scoreapi.Score{
 				Lesson:      lesson,
 				FirstScore:  floatPointer(2.5),
 				SecondScore: floatPointer(1.5),
@@ -576,7 +576,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			/** End step2 */
 
 			/** Start step3 */
-			step3CurrentScore := &scoreApi.Score{
+			step3CurrentScore := &scoreapi.Score{
 				Lesson: lesson,
 			}
 
@@ -612,7 +612,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			/** End step3 */
 
 			/** Start step4 */
-			step4CurrentScore := &scoreApi.Score{
+			step4CurrentScore := &scoreapi.Score{
 				Lesson: lesson,
 			}
 
@@ -656,22 +656,22 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				storageExpire: expectedExpire,
 			}
 
-			lesson := scoreApi.Lesson{
+			lesson := scoreapi.Lesson{
 				Id:   150,
 				Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-				Type: scoreApi.LessonType{
+				Type: scoreapi.LessonType{
 					Id:        5,
 					ShortName: "МК",
 					LongName:  "Модульний контроль.",
 				},
 			}
 
-			expectedPreviousScore := scoreApi.Score{
+			expectedPreviousScore := scoreapi.Score{
 				Lesson: lesson,
 			}
 
 			/** Start step1 */
-			step1CurrentScore := &scoreApi.Score{
+			step1CurrentScore := &scoreapi.Score{
 				Lesson:     lesson,
 				FirstScore: floatPointer(2.5),
 			}
@@ -708,7 +708,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			/** End step1 */
 
 			/** Start step2 */
-			step2CurrentScore := &scoreApi.Score{
+			step2CurrentScore := &scoreapi.Score{
 				Lesson:      lesson,
 				FirstScore:  floatPointer(2.5),
 				SecondScore: floatPointer(1.5),
@@ -746,7 +746,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			/** End step2 */
 
 			/** Start step3 */
-			step3CurrentScore := &scoreApi.Score{
+			step3CurrentScore := &scoreapi.Score{
 				Lesson:     lesson,
 				FirstScore: floatPointer(2.5),
 				IsAbsent:   true,
@@ -792,22 +792,22 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				storageExpire: expectedExpire,
 			}
 
-			lesson := scoreApi.Lesson{
+			lesson := scoreapi.Lesson{
 				Id:   150,
 				Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-				Type: scoreApi.LessonType{
+				Type: scoreapi.LessonType{
 					Id:        5,
 					ShortName: "МК",
 					LongName:  "Модульний контроль.",
 				},
 			}
 
-			expectedPreviousScore := scoreApi.Score{
+			expectedPreviousScore := scoreapi.Score{
 				Lesson: lesson,
 			}
 
 			/** Start step1 */
-			step1CurrentScore := &scoreApi.Score{
+			step1CurrentScore := &scoreapi.Score{
 				Lesson:   lesson,
 				IsAbsent: true,
 			}
@@ -844,7 +844,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			/** End step1 */
 
 			/** Start step2 */
-			step2CurrentScore := &scoreApi.Score{
+			step2CurrentScore := &scoreapi.Score{
 				Lesson:   lesson,
 				IsAbsent: true,
 			}
@@ -881,7 +881,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			/** End step2 */
 
 			/** Start step3 */
-			step3CurrentScore := &scoreApi.Score{
+			step3CurrentScore := &scoreapi.Score{
 				Lesson: lesson,
 			}
 
@@ -917,7 +917,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			/** End step3 */
 
 			/** Start step4 */
-			step4CurrentScore := &scoreApi.Score{
+			step4CurrentScore := &scoreapi.Score{
 				Lesson: lesson,
 			}
 
@@ -965,22 +965,22 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 				storageExpire: expectedExpire,
 			}
 
-			lesson := scoreApi.Lesson{
+			lesson := scoreapi.Lesson{
 				Id:   150,
 				Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-				Type: scoreApi.LessonType{
+				Type: scoreapi.LessonType{
 					Id:        5,
 					ShortName: "МК",
 					LongName:  "Модульний контроль.",
 				},
 			}
 
-			expectedPreviousScore := scoreApi.Score{
+			expectedPreviousScore := scoreapi.Score{
 				Lesson: lesson,
 			}
 
 			/** Start step1 */
-			step1CurrentScore := &scoreApi.Score{
+			step1CurrentScore := &scoreapi.Score{
 				Lesson:     lesson,
 				FirstScore: floatPointer(2.5),
 			}
@@ -1017,7 +1017,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			/** End step1 */
 
 			/** Start step2 */
-			step2CurrentScore := &scoreApi.Score{
+			step2CurrentScore := &scoreapi.Score{
 				Lesson:      lesson,
 				FirstScore:  floatPointer(2.5),
 				SecondScore: floatPointer(1.5),
@@ -1055,7 +1055,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			/** End step2 */
 
 			/** Start step3 */
-			step3CurrentScore := &scoreApi.Score{
+			step3CurrentScore := &scoreapi.Score{
 				Lesson: lesson,
 			}
 

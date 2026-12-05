@@ -1,4 +1,4 @@
-package authorizer
+package authorizerclient
 
 import (
 	"github.com/h2non/gock"

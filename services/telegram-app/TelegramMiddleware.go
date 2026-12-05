@@ -1,7 +1,7 @@
 package main
 
 import (
-	framework "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	tele "gopkg.in/telebot.v4"
 	"strconv"
@@ -17,7 +17,7 @@ func getStudent(c tele.Context) *models.Student {
 	return student.(*models.Student)
 }
 
-func authMiddleware(userRepository framework.UserRepositoryInterface) tele.MiddlewareFunc {
+func authMiddleware(userRepository clientframework.UserRepositoryInterface) tele.MiddlewareFunc {
 	return func(next tele.HandlerFunc) tele.HandlerFunc {
 		return func(c tele.Context) error {
 			endStage := getTrace(c).begin("redis_get_student")

@@ -36,7 +36,7 @@ func runApp(out io.Writer) error {
 		},
 	}
 
-	storage := fileStorage.Storage{
+	storage := filestorage.Storage{
 		File: config.storageFile,
 	}
 

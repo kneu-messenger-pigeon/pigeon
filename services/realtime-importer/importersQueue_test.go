@@ -6,7 +6,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/VictoriaMetrics/fastcache"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -22,18 +22,18 @@ func TestImportersPollEventAddedWhileRunning(t *testing.T) {
 		return db
 	}
 
-	commonEventData := func(lessonId string) dekanatEvents.CommonEventData {
-		return dekanatEvents.CommonEventData{LessonId: lessonId, DisciplineId: "110", Semester: "1"}
+	commonEventData := func(lessonId string) dekanatevents.CommonEventData {
+		return dekanatevents.CommonEventData{LessonId: lessonId, DisciplineId: "110", Semester: "1"}
 	}
 
 	t.Run("DeletedScoresImporter", func(t *testing.T) {
 		out := &syncBuffer{}
 		importer := &DeletedScoresImporter{out: out, db: newFailingDb(t), cache: fastcache.New(1)}
-		importer.AddEvent(dekanatEvents.LessonDeletedEvent{CommonEventData: commonEventData("101")})
+		importer.AddEvent(dekanatevents.LessonDeletedEvent{CommonEventData: commonEventData("101")})
 
 		confirmed := runExecute(importer.Execute, importer.GetConfirmed(), func() {
 			assert.True(t, out.waitFor("Failed to fetch deleted scores", 1, nil), out.String())
-			importer.AddEvent(dekanatEvents.LessonDeletedEvent{CommonEventData: commonEventData("102")})
+			importer.AddEvent(dekanatevents.LessonDeletedEvent{CommonEventData: commonEventData("102")})
 			assert.True(t, out.waitFor("Failed to fetch deleted scores", 2, nil), out.String())
 		})
 
@@ -45,11 +45,11 @@ func TestImportersPollEventAddedWhileRunning(t *testing.T) {
 	t.Run("EditedLessonsImporter", func(t *testing.T) {
 		out := &syncBuffer{}
 		importer := &EditedLessonsImporter{out: out, db: newFailingDb(t), cache: fastcache.New(1)}
-		importer.AddEvent(dekanatEvents.LessonEditEvent{CommonEventData: commonEventData("101")})
+		importer.AddEvent(dekanatevents.LessonEditEvent{CommonEventData: commonEventData("101")})
 
 		confirmed := runExecute(importer.Execute, importer.GetConfirmed(), func() {
 			assert.True(t, out.waitFor("Failed to fetch edited lessons", 1, nil), out.String())
-			importer.AddEvent(dekanatEvents.LessonEditEvent{CommonEventData: commonEventData("102")})
+			importer.AddEvent(dekanatevents.LessonEditEvent{CommonEventData: commonEventData("102")})
 			assert.True(t, out.waitFor("Failed to fetch edited lessons", 2, nil), out.String())
 		})
 

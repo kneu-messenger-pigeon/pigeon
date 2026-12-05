@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"io"
 )
 
@@ -30,7 +30,7 @@ func (fetcher eventFetcher) Fetch(context context.Context) (event interface{}) {
 	var err error
 	var msgResult *sqs.ReceiveMessageOutput
 	var sqsMessage *types.Message
-	var message *dekanatEvents.Message
+	var message *dekanatevents.Message
 	var eventReceiveCount uint8
 
 	for context.Err() == nil {
@@ -46,7 +46,7 @@ func (fetcher eventFetcher) Fetch(context context.Context) (event interface{}) {
 
 		sqsMessage = &msgResult.Messages[0]
 
-		message, err = dekanatEvents.CreateMessage(sqsMessage.Body, sqsMessage.ReceiptHandle)
+		message, err = dekanatevents.CreateMessage(sqsMessage.Body, sqsMessage.ReceiptHandle)
 		if err == nil {
 			event, err = message.ToEvent()
 		}

@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -26,23 +26,23 @@ func TestEventDeleter(t *testing.T) {
 	matchContext := mock.MatchedBy(func(ctx context.Context) bool { return true })
 
 	toDeleteEvents := append(make([]interface{}, 0),
-		dekanatEvents.ScoreEditEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		dekanatevents.ScoreEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: &receiptHandle,
 			},
 		},
-		dekanatEvents.LessonCreateEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		dekanatevents.LessonCreateEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: &receiptHandle,
 			},
 		},
-		dekanatEvents.LessonEditEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		dekanatevents.LessonEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: &receiptHandle,
 			},
 		},
-		dekanatEvents.LessonDeletedEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		dekanatevents.LessonDeletedEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: &receiptHandle,
 			},
 		},

@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/VictoriaMetrics/fastcache"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
 	"io"
@@ -19,8 +19,8 @@ const CustomGroupDeletedScoreQuery = ScoreSelect + ` WHERE ID_ZANCG IN (?) AND I
 
 type DeletedScoresImporterInterface interface {
 	Execute(context context.Context)
-	AddEvent(event dekanatEvents.LessonDeletedEvent)
-	GetConfirmed() <-chan dekanatEvents.LessonDeletedEvent
+	AddEvent(event dekanatevents.LessonDeletedEvent)
+	GetConfirmed() <-chan dekanatevents.LessonDeletedEvent
 }
 
 type DeletedScoresImporter struct {
@@ -29,8 +29,8 @@ type DeletedScoresImporter struct {
 	cache         *fastcache.Cache
 	writer        events.WriterInterface
 	currentYear   CurrentYearGetterInterface
-	eventQueue    syncQueue[dekanatEvents.LessonDeletedEvent]
-	confirmed     chan dekanatEvents.LessonDeletedEvent
+	eventQueue    syncQueue[dekanatevents.LessonDeletedEvent]
+	confirmed     chan dekanatevents.LessonDeletedEvent
 	confirmedOnce sync.Once
 }
 
@@ -57,29 +57,29 @@ func (importer *DeletedScoresImporter) Execute(context context.Context) {
 	}
 }
 
-func (importer *DeletedScoresImporter) AddEvent(event dekanatEvents.LessonDeletedEvent) {
+func (importer *DeletedScoresImporter) AddEvent(event dekanatevents.LessonDeletedEvent) {
 	if !importer.putIntoConfirmedIfSatisfy(&event) {
 		importer.eventQueue.add(event)
 	}
 }
 
-func (importer *DeletedScoresImporter) GetConfirmed() <-chan dekanatEvents.LessonDeletedEvent {
+func (importer *DeletedScoresImporter) GetConfirmed() <-chan dekanatevents.LessonDeletedEvent {
 	return importer.confirmedChan()
 }
 
 // confirmedChan returns the channel for confirmed events and creates it on first use.
 // Execute runs in its own goroutine, while GetConfirmed and AddEvent are called from other ones,
 // so the channel is created exactly once under sync.Once: every caller gets the same, non-nil channel.
-func (importer *DeletedScoresImporter) confirmedChan() chan dekanatEvents.LessonDeletedEvent {
+func (importer *DeletedScoresImporter) confirmedChan() chan dekanatevents.LessonDeletedEvent {
 	importer.confirmedOnce.Do(func() {
-		importer.confirmed = make(chan dekanatEvents.LessonDeletedEvent)
+		importer.confirmed = make(chan dekanatevents.LessonDeletedEvent)
 	})
 	return importer.confirmed
 }
 
 // determineConfirmedEvents confirms the satisfied events of the polled snapshot and removes the snapshot
 // from the queue. Events added after the snapshot was taken stay queued for the next poll.
-func (importer *DeletedScoresImporter) determineConfirmedEvents(queue []dekanatEvents.LessonDeletedEvent) {
+func (importer *DeletedScoresImporter) determineConfirmedEvents(queue []dekanatevents.LessonDeletedEvent) {
 	for i := range queue {
 		importer.putIntoConfirmedIfSatisfy(&queue[i])
 	}
@@ -87,7 +87,7 @@ func (importer *DeletedScoresImporter) determineConfirmedEvents(queue []dekanatE
 	importer.eventQueue.removeHead(len(queue))
 }
 
-func (importer *DeletedScoresImporter) putIntoConfirmedIfSatisfy(event *dekanatEvents.LessonDeletedEvent) bool {
+func (importer *DeletedScoresImporter) putIntoConfirmedIfSatisfy(event *dekanatevents.LessonDeletedEvent) bool {
 	isDeletedFlag, exist := importer.cache.HasGet(
 		[]byte{},
 		idToBytes(event.GetLessonId(), event.IsCustomGroup()),
@@ -104,7 +104,7 @@ func (importer *DeletedScoresImporter) putIntoConfirmedIfSatisfy(event *dekanatE
 	return false
 }
 
-func (importer *DeletedScoresImporter) pullDeletedScores(queue []dekanatEvents.LessonDeletedEvent) error {
+func (importer *DeletedScoresImporter) pullDeletedScores(queue []dekanatevents.LessonDeletedEvent) error {
 	regularGroupLessonIds := make([]any, 0, len(queue))
 	customGroupLessonIds := make([]any, 0, len(queue)/4)
 

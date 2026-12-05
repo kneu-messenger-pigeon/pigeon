@@ -1,4 +1,4 @@
-package fileStorage
+package filestorage
 
 import (
 	"github.com/stretchr/testify/assert"

@@ -26,7 +26,7 @@ type CurrentYearWatcherInterface interface {
 
 type CurrentYearWatcher struct {
 	out     io.Writer
-	storage fileStorage.Interface
+	storage filestorage.Interface
 	reader  events.ReaderInterface
 	year    uint16
 }

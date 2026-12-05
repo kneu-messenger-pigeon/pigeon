@@ -3,20 +3,20 @@ package main
 import (
 	"context"
 	"fmt"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/redis/go-redis/v9"
 	"strconv"
 )
 
 type ScoreRatingLoaderInterface interface {
-	load(year int, semester int, disciplineId int, studentId int) scoreApi.ScoreRating
+	load(year int, semester int, disciplineId int, studentId int) scoreapi.ScoreRating
 }
 
 type ScoreRatingLoader struct {
 	redis *redis.Client
 }
 
-func (loader *ScoreRatingLoader) load(year int, semester int, disciplineId int, studentId int) (scoreRating scoreApi.ScoreRating) {
+func (loader *ScoreRatingLoader) load(year int, semester int, disciplineId int, studentId int) (scoreRating scoreapi.ScoreRating) {
 	ctx := context.Background()
 	disciplineTotalsKey := fmt.Sprintf("%d:%d:totals:%d", year, semester, disciplineId)
 	studentKey := strconv.Itoa(studentId)

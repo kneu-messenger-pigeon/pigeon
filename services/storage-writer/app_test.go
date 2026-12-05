@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/stretchr/testify/assert"
 	"os"
 	"strconv"
@@ -67,7 +67,7 @@ func TestRunApp(t *testing.T) {
 		assert.Equal(t, 2, strings.Count(outputString, "*main.LessonWriter connector started"))
 		assert.Equal(t, 2, strings.Count(outputString, "*main.ScoreWriter connector started"))
 
-		assert.Equal(t, "storage-writer", victoriaMetricsInit.LastInstance)
+		assert.Equal(t, "storage-writer", victoriametricsinit.LastInstance)
 	})
 
 	t.Run("Run with wrong env file", func(t *testing.T) {

@@ -10,7 +10,7 @@ import (
 
 	mock "github.com/stretchr/testify/mock"
 
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 
 	sync "sync"
 )
@@ -54,21 +54,21 @@ func (_m *ClientControllerInterface) LogoutFinishedAction(event *events.UserAuth
 }
 
 // ScoreChangedAction provides a mock function with given fields: chatId, previousMessageId, disciplineScore, previousScore
-func (_m *ClientControllerInterface) ScoreChangedAction(chatId string, previousMessageId string, disciplineScore *scoreApi.DisciplineScore, previousScore *scoreApi.Score) (error, string) {
+func (_m *ClientControllerInterface) ScoreChangedAction(chatId string, previousMessageId string, disciplineScore *scoreapi.DisciplineScore, previousScore *scoreapi.Score) (error, string) {
 	ret := _m.Called(chatId, previousMessageId, disciplineScore, previousScore)
 
 	var r0 error
 	var r1 string
-	if rf, ok := ret.Get(0).(func(string, string, *scoreApi.DisciplineScore, *scoreApi.Score) (error, string)); ok {
+	if rf, ok := ret.Get(0).(func(string, string, *scoreapi.DisciplineScore, *scoreapi.Score) (error, string)); ok {
 		return rf(chatId, previousMessageId, disciplineScore, previousScore)
 	}
-	if rf, ok := ret.Get(0).(func(string, string, *scoreApi.DisciplineScore, *scoreApi.Score) error); ok {
+	if rf, ok := ret.Get(0).(func(string, string, *scoreapi.DisciplineScore, *scoreapi.Score) error); ok {
 		r0 = rf(chatId, previousMessageId, disciplineScore, previousScore)
 	} else {
 		r0 = ret.Error(0)
 	}
 
-	if rf, ok := ret.Get(1).(func(string, string, *scoreApi.DisciplineScore, *scoreApi.Score) string); ok {
+	if rf, ok := ret.Get(1).(func(string, string, *scoreapi.DisciplineScore, *scoreapi.Score) string); ok {
 		r1 = rf(chatId, previousMessageId, disciplineScore, previousScore)
 	} else {
 		r1 = ret.Get(1).(string)

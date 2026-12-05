@@ -1,9 +1,9 @@
-package framework
+package clientframework
 
 import (
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient"
 	"io"
 	"time"
@@ -14,7 +14,7 @@ type ScoreChangedEventHandler struct {
 	serviceContainer             *ServiceContainer
 	debugLogger                  *DebugLogger
 	repository                   UserRepositoryInterface
-	scoreClient                  score.ClientInterface
+	scoreClient                  scoreclient.ClientInterface
 	scoreChangedEventComposer    ScoreChangeEventComposerInterface
 	scoreChangedStateStorage     ScoreChangedStateStorageInterface
 	scoreChangedMessageIdStorage ScoreChangedMessageIdStorageInterface
@@ -23,8 +23,8 @@ type ScoreChangedEventHandler struct {
 }
 
 type ScoreChangedEventPayload struct {
-	scoreApi.DisciplineScore
-	Previous scoreApi.Score
+	scoreapi.DisciplineScore
+	Previous scoreapi.Score
 }
 
 func (handler *ScoreChangedEventHandler) GetExpectedMessageKey() string {

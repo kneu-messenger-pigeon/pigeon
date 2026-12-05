@@ -1,7 +1,7 @@
 package main
 
 import (
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/stretchr/testify/assert"
 	"testing"
 )
@@ -16,7 +16,7 @@ func TestTrackEventMetrics(t *testing.T) {
 
 	t.Run("LessonCreate", func(t *testing.T) {
 		resetMetrics()
-		trackEventMetrics(dekanatEvents.LessonCreateEvent{})
+		trackEventMetrics(dekanatevents.LessonCreateEvent{})
 
 		assert.Equal(t, uint64(1), incomingLessonCreateTotal.Get())
 		assert.Equal(t, uint64(0), incomingLessonEditTotal.Get())
@@ -26,7 +26,7 @@ func TestTrackEventMetrics(t *testing.T) {
 
 	t.Run("LessonEdit", func(t *testing.T) {
 		resetMetrics()
-		trackEventMetrics(dekanatEvents.LessonEditEvent{})
+		trackEventMetrics(dekanatevents.LessonEditEvent{})
 
 		assert.Equal(t, uint64(0), incomingLessonCreateTotal.Get())
 		assert.Equal(t, uint64(1), incomingLessonEditTotal.Get())
@@ -36,7 +36,7 @@ func TestTrackEventMetrics(t *testing.T) {
 
 	t.Run("LessonDelete", func(t *testing.T) {
 		resetMetrics()
-		trackEventMetrics(dekanatEvents.LessonDeletedEvent{})
+		trackEventMetrics(dekanatevents.LessonDeletedEvent{})
 
 		assert.Equal(t, uint64(0), incomingLessonCreateTotal.Get())
 		assert.Equal(t, uint64(0), incomingLessonEditTotal.Get())
@@ -46,7 +46,7 @@ func TestTrackEventMetrics(t *testing.T) {
 
 	t.Run("ScoreEdit", func(t *testing.T) {
 		resetMetrics()
-		trackEventMetrics(dekanatEvents.ScoreEditEvent{})
+		trackEventMetrics(dekanatevents.ScoreEditEvent{})
 
 		assert.Equal(t, uint64(0), incomingLessonCreateTotal.Get())
 		assert.Equal(t, uint64(0), incomingLessonEditTotal.Get())

@@ -1,10 +1,10 @@
-package framework
+package clientframework
 
 import (
 	"errors"
 	"fmt"
 	"github.com/joho/godotenv"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/redis/go-redis/v9"
 	"os"
 	"strconv"
@@ -34,7 +34,7 @@ func LoadBaseConfig(envFilename string, clientName string) (BaseConfig, error) {
 		}
 	}
 
-	victoriaMetricsInit.InitMetrics(clientName)
+	victoriametricsinit.InitMetrics(clientName)
 
 	kafkaTimeout, err := strconv.Atoi(os.Getenv("KAFKA_TIMEOUT"))
 	if kafkaTimeout == 0 || err != nil {

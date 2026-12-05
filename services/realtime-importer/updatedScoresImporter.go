@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
 	"github.com/segmentio/kafka-go"
@@ -21,8 +21,8 @@ const UpdateScoreQuery = ScoreSelect + ` WHERE REGDATE > ? AND ID_T_PD_CMS IS NO
 
 type UpdatedScoresImporterInterface interface {
 	Execute(context context.Context)
-	AddEvent(event dekanatEvents.ScoreEditEvent)
-	GetConfirmed() <-chan dekanatEvents.ScoreEditEvent
+	AddEvent(event dekanatevents.ScoreEditEvent)
+	GetConfirmed() <-chan dekanatevents.ScoreEditEvent
 }
 
 type UpdatedScoresImporter struct {
@@ -30,10 +30,10 @@ type UpdatedScoresImporter struct {
 	db            *sql.DB
 	cache         *timeCache
 	writer        events.WriterInterface
-	storage       fileStorage.Interface
+	storage       filestorage.Interface
 	currentYear   CurrentYearGetterInterface
-	eventQueue    syncQueue[dekanatEvents.ScoreEditEvent]
-	confirmed     chan dekanatEvents.ScoreEditEvent
+	eventQueue    syncQueue[dekanatevents.ScoreEditEvent]
+	confirmed     chan dekanatevents.ScoreEditEvent
 	confirmedOnce sync.Once
 	lastRegDate   time.Time
 	maxLessonId   MaxLessonIdSetterInterface
@@ -69,7 +69,7 @@ func (importer *UpdatedScoresImporter) Execute(context context.Context) {
 	}
 }
 
-func (importer *UpdatedScoresImporter) AddEvent(event dekanatEvents.ScoreEditEvent) {
+func (importer *UpdatedScoresImporter) AddEvent(event dekanatevents.ScoreEditEvent) {
 	if !importer.putIntoConfirmedIfSatisfy(&event) {
 		importer.eventQueue.add(event)
 
@@ -79,23 +79,23 @@ func (importer *UpdatedScoresImporter) AddEvent(event dekanatEvents.ScoreEditEve
 	}
 }
 
-func (importer *UpdatedScoresImporter) GetConfirmed() <-chan dekanatEvents.ScoreEditEvent {
+func (importer *UpdatedScoresImporter) GetConfirmed() <-chan dekanatevents.ScoreEditEvent {
 	return importer.confirmedChan()
 }
 
 // confirmedChan returns the channel for confirmed events and creates it on first use.
 // Execute runs in its own goroutine, while GetConfirmed and AddEvent are called from other ones,
 // so the channel is created exactly once under sync.Once: every caller gets the same, non-nil channel.
-func (importer *UpdatedScoresImporter) confirmedChan() chan dekanatEvents.ScoreEditEvent {
+func (importer *UpdatedScoresImporter) confirmedChan() chan dekanatevents.ScoreEditEvent {
 	importer.confirmedOnce.Do(func() {
-		importer.confirmed = make(chan dekanatEvents.ScoreEditEvent)
+		importer.confirmed = make(chan dekanatevents.ScoreEditEvent)
 	})
 	return importer.confirmed
 }
 
 // determineConfirmedEvents confirms the satisfied events of the polled snapshot and removes the snapshot
 // from the queue. Events added after the snapshot was taken stay queued for the next poll.
-func (importer *UpdatedScoresImporter) determineConfirmedEvents(queue []dekanatEvents.ScoreEditEvent) {
+func (importer *UpdatedScoresImporter) determineConfirmedEvents(queue []dekanatevents.ScoreEditEvent) {
 	for i := range queue {
 		if !importer.putIntoConfirmedIfSatisfy(&queue[i]) {
 			importer.putIntoConfirmedIfHasNoChanges(&queue[i])
@@ -105,7 +105,7 @@ func (importer *UpdatedScoresImporter) determineConfirmedEvents(queue []dekanatE
 	importer.eventQueue.removeHead(len(queue))
 }
 
-func (importer *UpdatedScoresImporter) putIntoConfirmedIfSatisfy(event *dekanatEvents.ScoreEditEvent) bool {
+func (importer *UpdatedScoresImporter) putIntoConfirmedIfSatisfy(event *dekanatevents.ScoreEditEvent) bool {
 	if event.Timestamp <= importer.cache.Get(event.GetLessonId(), event.IsCustomGroup()) {
 		importer.confirmedChan() <- *event
 		return true
@@ -113,7 +113,7 @@ func (importer *UpdatedScoresImporter) putIntoConfirmedIfSatisfy(event *dekanatE
 	return false
 }
 
-func (importer *UpdatedScoresImporter) putIntoConfirmedIfHasNoChanges(event *dekanatEvents.ScoreEditEvent) bool {
+func (importer *UpdatedScoresImporter) putIntoConfirmedIfHasNoChanges(event *dekanatevents.ScoreEditEvent) bool {
 	if !event.HasChanges {
 		importer.confirmedChan() <- *event
 		return true

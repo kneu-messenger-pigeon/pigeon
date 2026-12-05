@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"io"
 	"sync"
 )
@@ -53,16 +53,16 @@ func (deleter *EventDeleter) Delete(event any) {
 	case *string:
 		receiptHandle = event.(*string)
 
-	case dekanatEvents.ScoreEditEvent:
-		receiptHandle = event.(dekanatEvents.ScoreEditEvent).ReceiptHandle
+	case dekanatevents.ScoreEditEvent:
+		receiptHandle = event.(dekanatevents.ScoreEditEvent).ReceiptHandle
 
-	case dekanatEvents.LessonCreateEvent:
-		receiptHandle = event.(dekanatEvents.LessonCreateEvent).ReceiptHandle
+	case dekanatevents.LessonCreateEvent:
+		receiptHandle = event.(dekanatevents.LessonCreateEvent).ReceiptHandle
 
-	case dekanatEvents.LessonEditEvent:
-		receiptHandle = event.(dekanatEvents.LessonEditEvent).ReceiptHandle
-	case dekanatEvents.LessonDeletedEvent:
-		receiptHandle = event.(dekanatEvents.LessonDeletedEvent).ReceiptHandle
+	case dekanatevents.LessonEditEvent:
+		receiptHandle = event.(dekanatevents.LessonEditEvent).ReceiptHandle
+	case dekanatevents.LessonDeletedEvent:
+		receiptHandle = event.(dekanatevents.LessonDeletedEvent).ReceiptHandle
 
 	default:
 		fmt.Fprintf(deleter.out, "Wrong input event type: %T \n", event)

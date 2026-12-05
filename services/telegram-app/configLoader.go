@@ -2,13 +2,13 @@ package main
 
 import (
 	"errors"
-	framework "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	"os"
 	"strings"
 )
 
 type Config struct {
-	framework.BaseConfig
+	clientframework.BaseConfig
 	telegramToken   string
 	telegramOffline bool
 	// for test purpose override with mock server
@@ -16,7 +16,7 @@ type Config struct {
 }
 
 func loadConfig(envFilename string) (Config, error) {
-	baseConfig, err := framework.LoadBaseConfig(envFilename, clientName)
+	baseConfig, err := clientframework.LoadBaseConfig(envFilename, clientName)
 
 	config := Config{
 		BaseConfig:      baseConfig,

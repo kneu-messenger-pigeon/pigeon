@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/chromedp/chromedp"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"
@@ -65,9 +65,9 @@ func TestTest3EditScore(t *testing.T) {
 	event := realtimeQueue.Fetch(time.Second * 15)
 
 	assert.NotNil(t, event, "Event not found")
-	assert.IsType(t, dekanatEvents.ScoreEditEvent{}, event, "Wrong event type")
+	assert.IsType(t, dekanatevents.ScoreEditEvent{}, event, "Wrong event type")
 
-	scoreEditEvent, ok := event.(dekanatEvents.ScoreEditEvent)
+	scoreEditEvent, ok := event.(dekanatevents.ScoreEditEvent)
 	if !ok {
 		return
 	}

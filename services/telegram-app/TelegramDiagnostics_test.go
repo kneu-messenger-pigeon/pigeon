@@ -13,7 +13,7 @@ import (
 	"github.com/h2non/gock"
 	authorizerMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerclient/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	scoreMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -275,9 +275,9 @@ func TestTelegramApiLogger(t *testing.T) {
 }
 
 func TestTelegramController_UpdateDiagnostics(t *testing.T) {
-	disciplines := scoreApi.DisciplineScoreResults{
-		{Discipline: scoreApi.Discipline{Id: 100, Name: "Капітал!"}},
-		{Discipline: scoreApi.Discipline{Id: 110, Name: "Гроші та лихварство"}},
+	disciplines := scoreapi.DisciplineScoreResults{
+		{Discipline: scoreapi.Discipline{Id: 100, Name: "Капітал!"}},
+		{Discipline: scoreapi.Discipline{Id: 110, Name: "Гроші та лихварство"}},
 	}
 
 	t.Run("list_success", func(t *testing.T) {
@@ -342,7 +342,7 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 			On("GetStudent", testTelegramUserIdString).Return(sampleStudent).Once()
 		telegramController.scoreClient.(*scoreMocks.ClientInterface).
 			On("GetStudentDiscipline", sampleStudent.Id, 199).
-			Return(scoreApi.DisciplineScoreResult{}, errors.New("API error: discipline not found"))
+			Return(scoreapi.DisciplineScoreResult{}, errors.New("API error: discipline not found"))
 
 		defer gock.Off()
 		NewGock().Times(1).Post("/editMessageReplyMarkup").Reply(200).JSON(sendMessageSuccessResponse)

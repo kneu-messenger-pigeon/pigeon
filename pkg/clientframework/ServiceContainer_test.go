@@ -1,4 +1,4 @@
-package framework
+package clientframework
 
 import (
 	"bytes"
@@ -115,7 +115,7 @@ func TestNewServiceContainer(t *testing.T) {
 		}
 
 		assert.NotNil(t, serviceContainer.WelcomeAnonymousDelayedDeleter)
-		assert.IsType(t, &delayedDeleter.Deleter{}, serviceContainer.WelcomeAnonymousDelayedDeleter)
+		assert.IsType(t, &delayeddeleter.Deleter{}, serviceContainer.WelcomeAnonymousDelayedDeleter)
 
 		assert.NotNil(t, serviceContainer.Executor)
 		assert.IsType(t, &Executor{}, serviceContainer.Executor)

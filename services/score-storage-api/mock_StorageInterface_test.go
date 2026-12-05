@@ -3,7 +3,7 @@
 package main
 
 import (
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -13,18 +13,18 @@ type MockStorageInterface struct {
 }
 
 // getDisciplineScore provides a mock function with given fields: studentId, disciplineId, lessonId
-func (_m *MockStorageInterface) getDisciplineScore(studentId int, disciplineId int, lessonId int) (scoreApi.DisciplineScore, error) {
+func (_m *MockStorageInterface) getDisciplineScore(studentId int, disciplineId int, lessonId int) (scoreapi.DisciplineScore, error) {
 	ret := _m.Called(studentId, disciplineId, lessonId)
 
-	var r0 scoreApi.DisciplineScore
+	var r0 scoreapi.DisciplineScore
 	var r1 error
-	if rf, ok := ret.Get(0).(func(int, int, int) (scoreApi.DisciplineScore, error)); ok {
+	if rf, ok := ret.Get(0).(func(int, int, int) (scoreapi.DisciplineScore, error)); ok {
 		return rf(studentId, disciplineId, lessonId)
 	}
-	if rf, ok := ret.Get(0).(func(int, int, int) scoreApi.DisciplineScore); ok {
+	if rf, ok := ret.Get(0).(func(int, int, int) scoreapi.DisciplineScore); ok {
 		r0 = rf(studentId, disciplineId, lessonId)
 	} else {
-		r0 = ret.Get(0).(scoreApi.DisciplineScore)
+		r0 = ret.Get(0).(scoreapi.DisciplineScore)
 	}
 
 	if rf, ok := ret.Get(1).(func(int, int, int) error); ok {
@@ -37,18 +37,18 @@ func (_m *MockStorageInterface) getDisciplineScore(studentId int, disciplineId i
 }
 
 // getDisciplineScoreResultByStudentId provides a mock function with given fields: studentId, disciplineId
-func (_m *MockStorageInterface) getDisciplineScoreResultByStudentId(studentId int, disciplineId int) (scoreApi.DisciplineScoreResult, error) {
+func (_m *MockStorageInterface) getDisciplineScoreResultByStudentId(studentId int, disciplineId int) (scoreapi.DisciplineScoreResult, error) {
 	ret := _m.Called(studentId, disciplineId)
 
-	var r0 scoreApi.DisciplineScoreResult
+	var r0 scoreapi.DisciplineScoreResult
 	var r1 error
-	if rf, ok := ret.Get(0).(func(int, int) (scoreApi.DisciplineScoreResult, error)); ok {
+	if rf, ok := ret.Get(0).(func(int, int) (scoreapi.DisciplineScoreResult, error)); ok {
 		return rf(studentId, disciplineId)
 	}
-	if rf, ok := ret.Get(0).(func(int, int) scoreApi.DisciplineScoreResult); ok {
+	if rf, ok := ret.Get(0).(func(int, int) scoreapi.DisciplineScoreResult); ok {
 		r0 = rf(studentId, disciplineId)
 	} else {
-		r0 = ret.Get(0).(scoreApi.DisciplineScoreResult)
+		r0 = ret.Get(0).(scoreapi.DisciplineScoreResult)
 	}
 
 	if rf, ok := ret.Get(1).(func(int, int) error); ok {
@@ -61,19 +61,19 @@ func (_m *MockStorageInterface) getDisciplineScoreResultByStudentId(studentId in
 }
 
 // getDisciplineScoreResultsByStudentId provides a mock function with given fields: studentId
-func (_m *MockStorageInterface) getDisciplineScoreResultsByStudentId(studentId int) (scoreApi.DisciplineScoreResults, error) {
+func (_m *MockStorageInterface) getDisciplineScoreResultsByStudentId(studentId int) (scoreapi.DisciplineScoreResults, error) {
 	ret := _m.Called(studentId)
 
-	var r0 scoreApi.DisciplineScoreResults
+	var r0 scoreapi.DisciplineScoreResults
 	var r1 error
-	if rf, ok := ret.Get(0).(func(int) (scoreApi.DisciplineScoreResults, error)); ok {
+	if rf, ok := ret.Get(0).(func(int) (scoreapi.DisciplineScoreResults, error)); ok {
 		return rf(studentId)
 	}
-	if rf, ok := ret.Get(0).(func(int) scoreApi.DisciplineScoreResults); ok {
+	if rf, ok := ret.Get(0).(func(int) scoreapi.DisciplineScoreResults); ok {
 		r0 = rf(studentId)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(scoreApi.DisciplineScoreResults)
+			r0 = ret.Get(0).(scoreapi.DisciplineScoreResults)
 		}
 	}
 

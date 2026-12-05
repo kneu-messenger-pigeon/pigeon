@@ -2,7 +2,7 @@ package main
 
 import (
 	"github.com/gin-gonic/gin"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"io"
 	"net/http"
 	"strconv"
@@ -16,7 +16,7 @@ type ApiController struct {
 func (controller *ApiController) getStudentDisciplines(c *gin.Context) {
 	studentId, _ := strconv.Atoi(c.Param("student_id"))
 	if studentId <= 0 {
-		c.JSON(http.StatusBadRequest, scoreApi.ErrorResponse{
+		c.JSON(http.StatusBadRequest, scoreapi.ErrorResponse{
 			Error: "Incorrect student_id: " + c.Param("student_id"),
 		})
 
@@ -24,7 +24,7 @@ func (controller *ApiController) getStudentDisciplines(c *gin.Context) {
 		disciplineScoreResults, err := controller.storage.getDisciplineScoreResultsByStudentId(studentId)
 
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, scoreApi.ErrorResponse{
+			c.JSON(http.StatusInternalServerError, scoreapi.ErrorResponse{
 				Error: err.Error(),
 			})
 
@@ -39,11 +39,11 @@ func (controller *ApiController) getStudentDiscipline(c *gin.Context) {
 	disciplineId, _ := strconv.Atoi(c.Param("discipline_id"))
 
 	if studentId <= 0 {
-		c.JSON(http.StatusBadRequest, scoreApi.ErrorResponse{
+		c.JSON(http.StatusBadRequest, scoreapi.ErrorResponse{
 			Error: "Incorrect student_id: " + c.Param("student_id"),
 		})
 	} else if disciplineId <= 0 {
-		c.JSON(http.StatusBadRequest, scoreApi.ErrorResponse{
+		c.JSON(http.StatusBadRequest, scoreapi.ErrorResponse{
 			Error: "Incorrect discipline_Id: " + c.Param("discipline_id"),
 		})
 
@@ -51,12 +51,12 @@ func (controller *ApiController) getStudentDiscipline(c *gin.Context) {
 		disciplineScoreResult, err := controller.storage.getDisciplineScoreResultByStudentId(studentId, disciplineId)
 
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, scoreApi.ErrorResponse{
+			c.JSON(http.StatusInternalServerError, scoreapi.ErrorResponse{
 				Error: err.Error(),
 			})
 
 		} else if disciplineScoreResult.Discipline.Id == 0 {
-			c.JSON(http.StatusNotFound, scoreApi.ErrorResponse{
+			c.JSON(http.StatusNotFound, scoreapi.ErrorResponse{
 				Error: "Discipline not exists: " + c.Param("discipline_id"),
 			})
 
@@ -72,32 +72,32 @@ func (controller *ApiController) getStudentDisciplineScore(c *gin.Context) {
 	lessonId, _ := strconv.Atoi(c.Param("lesson_id"))
 
 	if studentId <= 0 {
-		c.JSON(http.StatusBadRequest, scoreApi.ErrorResponse{
+		c.JSON(http.StatusBadRequest, scoreapi.ErrorResponse{
 			Error: "Incorrect student_id: " + c.Param("student_id"),
 		})
 	} else if disciplineId <= 0 {
-		c.JSON(http.StatusBadRequest, scoreApi.ErrorResponse{
+		c.JSON(http.StatusBadRequest, scoreapi.ErrorResponse{
 			Error: "Incorrect discipline_Id: " + c.Param("discipline_id"),
 		})
 	} else if lessonId <= 0 {
-		c.JSON(http.StatusBadRequest, scoreApi.ErrorResponse{
+		c.JSON(http.StatusBadRequest, scoreapi.ErrorResponse{
 			Error: "Incorrect lesson_id: " + c.Param("lesson_id"),
 		})
 	} else {
 		disciplineScore, err := controller.storage.getDisciplineScore(studentId, disciplineId, lessonId)
 
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, scoreApi.ErrorResponse{
+			c.JSON(http.StatusInternalServerError, scoreapi.ErrorResponse{
 				Error: err.Error(),
 			})
 
 		} else if disciplineScore.Discipline.Id == 0 {
-			c.JSON(http.StatusNotFound, scoreApi.ErrorResponse{
+			c.JSON(http.StatusNotFound, scoreapi.ErrorResponse{
 				Error: "Discipline not exists: " + c.Param("discipline_id"),
 			})
 
 		} else if disciplineScore.Score.Lesson.Id == 0 {
-			c.JSON(http.StatusNotFound, scoreApi.ErrorResponse{
+			c.JSON(http.StatusNotFound, scoreapi.ErrorResponse{
 				Error: "Lesson not exists: " + c.Param("lesson_id"),
 			})
 

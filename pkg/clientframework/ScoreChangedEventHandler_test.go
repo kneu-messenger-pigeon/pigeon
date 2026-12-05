@@ -1,4 +1,4 @@
-package framework
+package clientframework
 
 import (
 	"bytes"
@@ -7,7 +7,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	scoreMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient/mocks"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
@@ -54,16 +54,16 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			},
 		}
 
-		disciplineScore := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		disciplineScore := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   int(event.DisciplineId),
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -83,7 +83,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			"chat-message-id-2",
 		}
 
-		previousScore := &scoreApi.Score{}
+		previousScore := &scoreapi.Score{}
 		clientController := mocks.NewClientControllerInterface(t)
 
 		userRepository := mocks.NewUserRepositoryInterface(t)
@@ -159,16 +159,16 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 				IsDeleted: true,
 			},
 		}
-		disciplineScore := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		disciplineScore := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   int(event.DisciplineId),
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -188,7 +188,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			"chat-message-id-2",
 		}
 
-		previousScore := &scoreApi.Score{}
+		previousScore := &scoreapi.Score{}
 
 		clientController := mocks.NewClientControllerInterface(t)
 
@@ -265,16 +265,16 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 				IsDeleted: true,
 			},
 		}
-		disciplineScore := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		disciplineScore := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   int(event.DisciplineId),
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -294,7 +294,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			"chat-message-id-2",
 		}
 
-		previousScore := &scoreApi.Score{}
+		previousScore := &scoreapi.Score{}
 
 		clientController := mocks.NewClientControllerInterface(t)
 
@@ -376,16 +376,16 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			},
 		}
 
-		disciplineScore := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		disciplineScore := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   int(event.DisciplineId),
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -407,7 +407,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			"chat-message-id-3",
 		}
 
-		previousScore := &scoreApi.Score{}
+		previousScore := &scoreapi.Score{}
 		clientController := mocks.NewClientControllerInterface(t)
 
 		userRepository := mocks.NewUserRepositoryInterface(t)
@@ -491,7 +491,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		scoreClient := scoreMocks.NewClientInterface(t)
 		scoreClient.On(
 			"GetStudentScore", uint32(event.StudentId), int(event.DisciplineId), int(event.LessonId),
-		).Return(scoreApi.DisciplineScore{}, expectedError)
+		).Return(scoreapi.DisciplineScore{}, expectedError)
 
 		scoreChangeEventComposer := mocks.NewScoreChangeEventComposerInterface(t)
 		scoreChangeEventComposer.On("SavePreviousScore", event).Return()
@@ -574,16 +574,16 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			},
 		}
 
-		disciplineScore := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		disciplineScore := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   int(event.DisciplineId),
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -593,7 +593,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			},
 		}
 
-		previousScore := &scoreApi.Score{
+		previousScore := &scoreapi.Score{
 			Lesson: disciplineScore.Score.Lesson,
 		}
 
@@ -687,16 +687,16 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			},
 		}
 
-		disciplineScore1 := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		disciplineScore1 := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   int(event1.DisciplineId),
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event1.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -706,16 +706,16 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			},
 		}
 
-		disciplineScore2 := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		disciplineScore2 := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   int(event1.DisciplineId),
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   int(event1.LessonId),
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -735,7 +735,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			"chat-message-id-2",
 		}
 
-		previousScore := scoreApi.Score{
+		previousScore := scoreapi.Score{
 			Lesson: disciplineScore1.Score.Lesson,
 		}
 

@@ -33,7 +33,7 @@ func makeDbState(secondaryDekanatDb *sql.DB) (state dbState, err error) {
 	return state, nil
 }
 
-func checkDekanatDb(secondaryDekanatDb *sql.DB, storage fileStorage.Interface, eventbus MetaEventbusInterface) error {
+func checkDekanatDb(secondaryDekanatDb *sql.DB, storage filestorage.Interface, eventbus MetaEventbusInterface) error {
 	currentState, err := makeDbState(secondaryDekanatDb)
 	if err != nil {
 		return errors.New("Failed to get DB state: " + err.Error())

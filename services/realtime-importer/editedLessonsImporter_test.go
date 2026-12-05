@@ -8,7 +8,7 @@ import (
 	"errors"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/VictoriaMetrics/fastcache"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	"github.com/segmentio/kafka-go"
@@ -54,8 +54,8 @@ func TestExecuteImportEditedLesson(t *testing.T) {
 			IsDeleted:    false,
 		}
 
-		lessonEditedEvent := dekanatEvents.LessonEditEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		lessonEditedEvent := dekanatevents.LessonEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: nil,
 				Timestamp:     time.Now().Unix(),
 				HasChanges:    true,
@@ -118,7 +118,7 @@ func TestExecuteImportEditedLesson(t *testing.T) {
 		editedLessonsImporter.AddEvent(lessonEditedEvent)
 		confirmed := executeOnce(editedLessonsImporter.Execute, editedLessonsImporter.GetConfirmed())
 
-		assert.Equalf(t, []dekanatEvents.LessonEditEvent{lessonEditedEvent}, confirmed, "Expect that event will be confirmed")
+		assert.Equalf(t, []dekanatevents.LessonEditEvent{lessonEditedEvent}, confirmed, "Expect that event will be confirmed")
 
 		err := dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
@@ -147,8 +147,8 @@ func TestExecuteImportEditedLesson(t *testing.T) {
 			IsDeleted:    true,
 		}
 
-		lessonEditedEvent := dekanatEvents.LessonEditEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		lessonEditedEvent := dekanatevents.LessonEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: nil,
 				Timestamp:     time.Now().Unix(),
 				HasChanges:    true,
@@ -193,7 +193,7 @@ func TestExecuteImportEditedLesson(t *testing.T) {
 		editedLessonsImporter.AddEvent(lessonEditedEvent)
 		confirmed := executeOnce(editedLessonsImporter.Execute, editedLessonsImporter.GetConfirmed())
 
-		assert.Equalf(t, []dekanatEvents.LessonEditEvent{lessonEditedEvent}, confirmed, "Expect that event will be confirmed")
+		assert.Equalf(t, []dekanatevents.LessonEditEvent{lessonEditedEvent}, confirmed, "Expect that event will be confirmed")
 
 		err := dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
@@ -217,8 +217,8 @@ func TestExecuteImportEditedLesson(t *testing.T) {
 			IsDeleted:    false,
 		}
 
-		lessonEditedEvent := dekanatEvents.LessonEditEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		lessonEditedEvent := dekanatevents.LessonEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: nil,
 				Timestamp:     time.Now().Unix(),
 				HasChanges:    true,
@@ -299,8 +299,8 @@ func TestImportEditedLesson(t *testing.T) {
 
 		receiptHandle := "receiptHandle"
 
-		editedLessonsImporter.AddEvent(dekanatEvents.LessonEditEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		editedLessonsImporter.AddEvent(dekanatevents.LessonEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				HasChanges:    true,
 				ReceiptHandle: &receiptHandle,
 			},

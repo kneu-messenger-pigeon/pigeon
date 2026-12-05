@@ -1,4 +1,4 @@
-package framework
+package clientframework
 
 type EventHandlerInterface interface {
 	GetExpectedMessageKey() string

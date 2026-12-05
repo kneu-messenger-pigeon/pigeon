@@ -5,7 +5,7 @@ package mocks
 import (
 	context "context"
 
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -15,7 +15,7 @@ type UpdatedScoresImporterInterface struct {
 }
 
 // AddEvent provides a mock function with given fields: event
-func (_m *UpdatedScoresImporterInterface) AddEvent(event dekanatEvents.ScoreEditEvent) {
+func (_m *UpdatedScoresImporterInterface) AddEvent(event dekanatevents.ScoreEditEvent) {
 	_m.Called(event)
 }
 
@@ -25,15 +25,15 @@ func (_m *UpdatedScoresImporterInterface) Execute(_a0 context.Context) {
 }
 
 // GetConfirmed provides a mock function with given fields:
-func (_m *UpdatedScoresImporterInterface) GetConfirmed() <-chan dekanatEvents.ScoreEditEvent {
+func (_m *UpdatedScoresImporterInterface) GetConfirmed() <-chan dekanatevents.ScoreEditEvent {
 	ret := _m.Called()
 
-	var r0 <-chan dekanatEvents.ScoreEditEvent
-	if rf, ok := ret.Get(0).(func() <-chan dekanatEvents.ScoreEditEvent); ok {
+	var r0 <-chan dekanatevents.ScoreEditEvent
+	if rf, ok := ret.Get(0).(func() <-chan dekanatevents.ScoreEditEvent); ok {
 		r0 = rf()
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(<-chan dekanatEvents.ScoreEditEvent)
+			r0 = ret.Get(0).(<-chan dekanatevents.ScoreEditEvent)
 		}
 	}
 

@@ -2,7 +2,7 @@ package main
 
 import (
 	"github.com/VictoriaMetrics/metrics"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 )
 
 var (
@@ -15,16 +15,16 @@ var (
 func trackEventMetrics(event interface{}) {
 	switch event.(type) {
 
-	case dekanatEvents.ScoreEditEvent, *dekanatEvents.ScoreEditEvent:
+	case dekanatevents.ScoreEditEvent, *dekanatevents.ScoreEditEvent:
 		incomingScoreEditTotal.Inc()
 
-	case dekanatEvents.LessonCreateEvent, *dekanatEvents.LessonCreateEvent:
+	case dekanatevents.LessonCreateEvent, *dekanatevents.LessonCreateEvent:
 		incomingLessonCreateTotal.Inc()
 
-	case dekanatEvents.LessonEditEvent, *dekanatEvents.LessonEditEvent:
+	case dekanatevents.LessonEditEvent, *dekanatevents.LessonEditEvent:
 		incomingLessonEditTotal.Inc()
 
-	case dekanatEvents.LessonDeletedEvent, *dekanatEvents.LessonDeletedEvent:
+	case dekanatevents.LessonDeletedEvent, *dekanatevents.LessonDeletedEvent:
 		incomingLessonDeletedTotal.Inc()
 	}
 }

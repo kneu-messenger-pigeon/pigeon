@@ -1,13 +1,13 @@
-package framework
+package clientframework
 
 import (
 	"encoding/binary"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"math"
 	"strconv"
 )
 
-func CalculateState(newScore *scoreApi.Score, previousScore *scoreApi.Score) string {
+func CalculateState(newScore *scoreapi.Score, previousScore *scoreapi.Score) string {
 	return strconv.FormatUint(
 		uint64(
 			binary.LittleEndian.Uint32(

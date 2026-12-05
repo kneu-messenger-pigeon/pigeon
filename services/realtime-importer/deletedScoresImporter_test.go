@@ -8,7 +8,7 @@ import (
 	"errors"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/VictoriaMetrics/fastcache"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	"github.com/segmentio/kafka-go"
@@ -59,8 +59,8 @@ func TestExecuteImportDeletedScores(t *testing.T) {
 			ScoreSource: events.Realtime,
 		}
 
-		lessonDeletedEvent := dekanatEvents.LessonDeletedEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		lessonDeletedEvent := dekanatevents.LessonDeletedEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: nil,
 				HasChanges:    true,
 				Timestamp:     time.Now().Unix(),
@@ -125,7 +125,7 @@ func TestExecuteImportDeletedScores(t *testing.T) {
 		deletedLessonsImporter.AddEvent(lessonDeletedEvent)
 		confirmed := executeOnce(deletedLessonsImporter.Execute, deletedLessonsImporter.GetConfirmed())
 
-		assert.Equalf(t, []dekanatEvents.LessonDeletedEvent{lessonDeletedEvent}, confirmed, "Expect that event will be confirmed")
+		assert.Equalf(t, []dekanatevents.LessonDeletedEvent{lessonDeletedEvent}, confirmed, "Expect that event will be confirmed")
 
 		err := dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
@@ -157,8 +157,8 @@ func TestExecuteImportDeletedScores(t *testing.T) {
 			ScoreSource: events.Realtime,
 		}
 
-		lessonDeletedEvent := dekanatEvents.LessonDeletedEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		lessonDeletedEvent := dekanatevents.LessonDeletedEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: nil,
 				Timestamp:     time.Now().Unix(),
 				LessonId:      strconv.Itoa(int(expectedEvent.LessonId)),
@@ -227,8 +227,8 @@ func TestExecuteImportDeletedScores(t *testing.T) {
 			ScoreSource: events.Realtime,
 		}
 
-		lessonDeletedEvent := dekanatEvents.LessonDeletedEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		lessonDeletedEvent := dekanatevents.LessonDeletedEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: nil,
 				Timestamp:     time.Now().Unix(),
 				LessonId:      strconv.Itoa(int(expectedEvent.LessonId)),
@@ -295,8 +295,8 @@ func TestImportDeletedScoresLesson(t *testing.T) {
 		out.Reset()
 		expectedError := errors.New("expected error")
 
-		lessonDeletedEvent := dekanatEvents.LessonDeletedEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		lessonDeletedEvent := dekanatevents.LessonDeletedEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				ReceiptHandle: nil,
 				Timestamp:     time.Now().Unix(),
 				LessonId:      "130",

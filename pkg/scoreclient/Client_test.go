@@ -1,8 +1,8 @@
-package score
+package scoreclient
 
 import (
 	"github.com/h2non/gock"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"
@@ -15,13 +15,13 @@ var lessonId = 245
 
 func TestClient_GetStudentDisciplines(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		expectedResult := scoreApi.DisciplineScoreResults{
+		expectedResult := scoreapi.DisciplineScoreResults{
 			{
-				Discipline: scoreApi.Discipline{
+				Discipline: scoreapi.Discipline{
 					Id:   100,
 					Name: "Капітал!",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         17,
 					StudentsCount: 25,
 					Rating:        8,
@@ -30,11 +30,11 @@ func TestClient_GetStudentDisciplines(t *testing.T) {
 				},
 			},
 			{
-				Discipline: scoreApi.Discipline{
+				Discipline: scoreapi.Discipline{
 					Id:   110,
 					Name: "Гроші та лихварство",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         12,
 					StudentsCount: 25,
 					Rating:        12,
@@ -100,24 +100,24 @@ func TestClient_GetStudentDisciplines(t *testing.T) {
 
 func TestClient_GetStudentDiscipline(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		expectedResult := scoreApi.DisciplineScoreResult{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScoreResult{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			ScoreRating: scoreApi.ScoreRating{
+			ScoreRating: scoreapi.ScoreRating{
 				Total:         17,
 				StudentsCount: 25,
 				Rating:        8,
 				MinTotal:      10,
 				MaxTotal:      20,
 			},
-			Scores: []scoreApi.Score{
+			Scores: []scoreapi.Score{
 				{
-					Lesson: scoreApi.Lesson{
+					Lesson: scoreapi.Lesson{
 						Id:   lessonId,
 						Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-						Type: scoreApi.LessonType{
+						Type: scoreapi.LessonType{
 							Id:        5,
 							ShortName: "МК",
 							LongName:  "Модульний контроль.",
@@ -186,16 +186,16 @@ func TestClient_GetStudentDiscipline(t *testing.T) {
 
 func TestClient_GetStudentScore(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		expectedResult := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   disciplineId,
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   lessonId,
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",

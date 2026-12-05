@@ -5,7 +5,7 @@ import (
 	"fmt"
 	awsConfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/stretchr/testify/assert"
 	"os"
 	"testing"
@@ -65,7 +65,7 @@ func (queue *RealtimeQueue) Fetch(waitTime time.Duration) (event interface{}) {
 	}
 	var err error
 	var msgResult *sqs.ReceiveMessageOutput
-	var message *dekanatEvents.Message
+	var message *dekanatevents.Message
 
 	ctx, cancel := context.WithTimeout(context.Background(), waitTime+time.Second*2)
 	msgResult, err = queue.client.ReceiveMessage(ctx, gMInput)
@@ -79,7 +79,7 @@ func (queue *RealtimeQueue) Fetch(waitTime time.Duration) (event interface{}) {
 		return nil
 	}
 
-	message, err = dekanatEvents.CreateMessage(msgResult.Messages[0].Body, msgResult.Messages[0].ReceiptHandle)
+	message, err = dekanatevents.CreateMessage(msgResult.Messages[0].Body, msgResult.Messages[0].ReceiptHandle)
 	if err == nil {
 		event, err = message.ToEvent()
 	}

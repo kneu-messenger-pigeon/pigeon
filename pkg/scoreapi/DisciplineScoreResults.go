@@ -1,3 +1,3 @@
-package scoreApi
+package scoreapi
 
 type DisciplineScoreResults []DisciplineScoreResult

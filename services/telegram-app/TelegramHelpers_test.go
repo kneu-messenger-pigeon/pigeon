@@ -1,9 +1,9 @@
 package main
 
 import (
-	framework "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"
@@ -66,21 +66,21 @@ func Test_EscapeMarkDownValue(t *testing.T) {
 }
 
 func Test_ComposeWithMarkDownEscaping(t *testing.T) {
-	composer := framework.NewMessageComposer(framework.MessageComposerConfig{})
+	composer := clientframework.NewMessageComposer(clientframework.MessageComposerConfig{})
 	composer.SetPostFilter(escapeMarkDown)
 	composer.SetValueEscaper(escapeMarkDownValue)
 
 	t.Run("score_changed_with_reserved_chars_in_names", func(t *testing.T) {
 		err, message := composer.ComposeScoreChanged(models.ScoreChangedMessageData{
-			Discipline: scoreApi.Discipline{
+			Discipline: scoreapi.Discipline{
 				Id:   110,
 				Name: "Іноземна мова | English *B2* [new](x)",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   456,
 					Date: time.Date(2023, 5, 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:       28,
 						LongName: "Практичне_заняття",
 					},

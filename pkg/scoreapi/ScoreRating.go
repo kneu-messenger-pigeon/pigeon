@@ -1,4 +1,4 @@
-package scoreApi
+package scoreapi
 
 type ScoreRating struct {
 	Total         float32 `json:"total"`

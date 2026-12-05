@@ -1,8 +1,8 @@
-package framework
+package clientframework
 
 import (
 	"fmt"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"os"
@@ -32,7 +32,7 @@ var expectedBaseConfig = BaseConfig{
 
 func TestLoadBaseConfigFromEnvVars(t *testing.T) {
 	t.Run("FromEnvVars", func(t *testing.T) {
-		victoriaMetricsInit.LastInstance = ""
+		victoriametricsinit.LastInstance = ""
 		_ = os.Unsetenv("KAFKA_TIMEOUT")
 		_ = os.Unsetenv("KAFKA_ATTEMPTS")
 		_ = os.Setenv("APP_SECRET", expectedBaseConfig.appSecret)
@@ -51,7 +51,7 @@ func TestLoadBaseConfigFromEnvVars(t *testing.T) {
 		assertBaseConfig(t, expectedBaseConfig, baseConfig)
 		assert.Equalf(t, expectedBaseConfig, baseConfig, "Expected for %v, actual: %v", expectedBaseConfig, baseConfig)
 
-		assert.Equal(t, victoriaMetricsInit.LastInstance, testClientName)
+		assert.Equal(t, victoriametricsinit.LastInstance, testClientName)
 	})
 
 	t.Run("FromFile", func(t *testing.T) {

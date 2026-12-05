@@ -7,7 +7,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -21,8 +21,8 @@ func TestEventFetcher_Fetch(t *testing.T) {
 	t.Run("Success", func(t *testing.T) {
 		incomingLessonCreateTotal.Set(0)
 
-		expectedEvent := dekanatEvents.LessonCreateEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		expectedEvent := dekanatevents.LessonCreateEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				Timestamp:    1673000000,
 				SessionId:    "00AB0000-0000-0000-0000-000CD0000AA0",
 				LessonId:     "0",
@@ -36,8 +36,8 @@ func TestEventFetcher_Fetch(t *testing.T) {
 
 		actualEvent := fetchMessage(t, expectedEvent.ToMessage().ToJson(), false)
 
-		assert.IsType(t, dekanatEvents.LessonCreateEvent{}, actualEvent)
-		event := actualEvent.(dekanatEvents.LessonCreateEvent)
+		assert.IsType(t, dekanatevents.LessonCreateEvent{}, actualEvent)
+		event := actualEvent.(dekanatevents.LessonCreateEvent)
 
 		assert.Equal(t, uint(0), event.GetLessonId())
 		assert.Equal(t, uint(193000), event.GetDisciplineId())
@@ -48,8 +48,8 @@ func TestEventFetcher_Fetch(t *testing.T) {
 	})
 
 	t.Run("Wrong form", func(t *testing.T) {
-		testEvent := dekanatEvents.ScoreEditEvent{
-			CommonEventData: dekanatEvents.CommonEventData{
+		testEvent := dekanatevents.ScoreEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
 				Timestamp:    1673000000,
 				SessionId:    "99FED80A-2E33-40CB-9CEF-01E25B5AA66B",
 				LessonId:     "999999",

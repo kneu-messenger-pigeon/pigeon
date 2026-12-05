@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/gin-gonic/gin"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"net/http"
 	"net/http/httptest"
@@ -17,13 +17,13 @@ func TestGetStudentDisciplines(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		out := &bytes.Buffer{}
 
-		expectedResults := scoreApi.DisciplineScoreResults{
-			scoreApi.DisciplineScoreResult{
-				Discipline: scoreApi.Discipline{
+		expectedResults := scoreapi.DisciplineScoreResults{
+			scoreapi.DisciplineScoreResult{
+				Discipline: scoreapi.Discipline{
 					Id:   100,
 					Name: "Капітал!",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         17,
 					StudentsCount: 25,
 					Rating:        8,
@@ -31,12 +31,12 @@ func TestGetStudentDisciplines(t *testing.T) {
 					MaxTotal:      20,
 				},
 			},
-			scoreApi.DisciplineScoreResult{
-				Discipline: scoreApi.Discipline{
+			scoreapi.DisciplineScoreResult{
+				Discipline: scoreapi.Discipline{
 					Id:   110,
 					Name: "Гроші та лихварство",
 				},
-				ScoreRating: scoreApi.ScoreRating{
+				ScoreRating: scoreapi.ScoreRating{
 					Total:         12,
 					StudentsCount: 25,
 					Rating:        12,
@@ -68,7 +68,7 @@ func TestGetStudentDisciplines(t *testing.T) {
 
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScoreResultsByStudentId", 23).
-			Return(scoreApi.DisciplineScoreResults{}, expectedError)
+			Return(scoreapi.DisciplineScoreResults{}, expectedError)
 
 		router := setupRouter(out, storage)
 
@@ -106,24 +106,24 @@ func TestGetStudentDisciplines(t *testing.T) {
 func TestGetStudentDiscipline(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		out := &bytes.Buffer{}
-		expectedResult := scoreApi.DisciplineScoreResult{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScoreResult{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			ScoreRating: scoreApi.ScoreRating{
+			ScoreRating: scoreapi.ScoreRating{
 				Total:         17,
 				StudentsCount: 25,
 				Rating:        8,
 				MinTotal:      10,
 				MaxTotal:      20,
 			},
-			Scores: []scoreApi.Score{
+			Scores: []scoreapi.Score{
 				{
-					Lesson: scoreApi.Lesson{
+					Lesson: scoreapi.Lesson{
 						Id:   245,
 						Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-						Type: scoreApi.LessonType{
+						Type: scoreapi.LessonType{
 							Id:        5,
 							ShortName: "МК",
 							LongName:  "Модульний контроль.",
@@ -154,8 +154,8 @@ func TestGetStudentDiscipline(t *testing.T) {
 
 	t.Run("not_exist_discipline", func(t *testing.T) {
 		out := &bytes.Buffer{}
-		expectedResult := scoreApi.DisciplineScoreResult{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScoreResult{
+			Discipline: scoreapi.Discipline{
 				Id:   0,
 				Name: "",
 			},
@@ -183,7 +183,7 @@ func TestGetStudentDiscipline(t *testing.T) {
 		expectedError := errors.New("expected error")
 
 		storage := NewMockStorageInterface(t)
-		storage.On("getDisciplineScoreResultByStudentId", 23, 199).Return(scoreApi.DisciplineScoreResult{}, expectedError)
+		storage.On("getDisciplineScoreResultByStudentId", 23, 199).Return(scoreapi.DisciplineScoreResult{}, expectedError)
 
 		router := setupRouter(out, storage)
 
@@ -239,16 +239,16 @@ func TestGetStudentDiscipline(t *testing.T) {
 func TestGetStudentDisciplineScore(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		out := &bytes.Buffer{}
-		expectedResult := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   245,
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -278,8 +278,8 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 
 	t.Run("not_exist_discipline", func(t *testing.T) {
 		out := &bytes.Buffer{}
-		expectedResult := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   0,
 				Name: "",
 			},
@@ -304,13 +304,13 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 
 	t.Run("not_exist_lesson", func(t *testing.T) {
 		out := &bytes.Buffer{}
-		expectedResult := scoreApi.DisciplineScore{
-			Discipline: scoreApi.Discipline{
+		expectedResult := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
 				Id:   199,
 				Name: "Капітал!",
 			},
-			Score: scoreApi.Score{
-				Lesson:      scoreApi.Lesson{},
+			Score: scoreapi.Score{
+				Lesson:      scoreapi.Lesson{},
 				FirstScore:  nil,
 				SecondScore: nil,
 				IsAbsent:    false,
@@ -339,7 +339,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 		expectedError := errors.New("expected error")
 
 		storage := NewMockStorageInterface(t)
-		storage.On("getDisciplineScore", 23, 199, 245).Return(scoreApi.DisciplineScore{}, expectedError)
+		storage.On("getDisciplineScore", 23, 199, 245).Return(scoreapi.DisciplineScore{}, expectedError)
 
 		router := setupRouter(out, storage)
 

@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"github.com/stretchr/testify/mock"
 	"syscall"
@@ -29,21 +29,21 @@ func TestEventLoopExecute(t *testing.T) {
 
 		confirmedCalled := make(chan bool)
 
-		editedLessonsImporter.On("GetConfirmed").Return(func() <-chan dekanatEvents.LessonEditEvent {
+		editedLessonsImporter.On("GetConfirmed").Return(func() <-chan dekanatevents.LessonEditEvent {
 			confirmedCalled <- true
-			return make(chan dekanatEvents.LessonEditEvent)
+			return make(chan dekanatevents.LessonEditEvent)
 		}).Once()
-		createdLessonsImporter.On("GetConfirmed").Return(func() <-chan dekanatEvents.LessonCreateEvent {
+		createdLessonsImporter.On("GetConfirmed").Return(func() <-chan dekanatevents.LessonCreateEvent {
 			confirmedCalled <- true
-			return make(chan dekanatEvents.LessonCreateEvent)
+			return make(chan dekanatevents.LessonCreateEvent)
 		}).Once()
-		updatedScoresImporter.On("GetConfirmed").Return(func() <-chan dekanatEvents.ScoreEditEvent {
+		updatedScoresImporter.On("GetConfirmed").Return(func() <-chan dekanatevents.ScoreEditEvent {
 			confirmedCalled <- true
-			return make(chan dekanatEvents.ScoreEditEvent)
+			return make(chan dekanatevents.ScoreEditEvent)
 		}).Once()
-		deletedScoresImporter.On("GetConfirmed").Return(func() <-chan dekanatEvents.LessonDeletedEvent {
+		deletedScoresImporter.On("GetConfirmed").Return(func() <-chan dekanatevents.LessonDeletedEvent {
 			confirmedCalled <- true
-			return make(chan dekanatEvents.LessonDeletedEvent)
+			return make(chan dekanatevents.LessonDeletedEvent)
 		}).Once()
 
 		fetcher.On("Fetch", matchContext).Return(func(ctx context.Context) interface{} {
@@ -116,17 +116,17 @@ func TestEventDispatchIncomingEvent(t *testing.T) {
 		deleter := mocks.NewEventDeleterInterface(t)
 		fetcher := mocks.NewEventFetcherInterface(t)
 
-		scoreEditEvent := dekanatEvents.ScoreEditEvent{}
-		lessonCreateEvent := dekanatEvents.LessonCreateEvent{}
-		lessonEditEvent := dekanatEvents.LessonEditEvent{}
-		lessonDeletedEvent := dekanatEvents.LessonDeletedEvent{}
+		scoreEditEvent := dekanatevents.ScoreEditEvent{}
+		lessonCreateEvent := dekanatevents.LessonCreateEvent{}
+		lessonEditEvent := dekanatevents.LessonEditEvent{}
+		lessonDeletedEvent := dekanatevents.LessonDeletedEvent{}
 
 		updatedScoresImporter.On("AddEvent", scoreEditEvent).Once().Return()
 		createdLessonsImporter.On("AddEvent", lessonCreateEvent).Once().Return()
 		deletedScoresImporter.On("AddEvent", lessonDeletedEvent).Once().Return()
 		editedLessonsImporter.On("AddEvent", lessonEditEvent).Once().Return()
 		// extra call based on dekanatEvents.LessonDeletedEvent
-		editedLessonsImporter.On("AddEvent", dekanatEvents.LessonEditEvent{
+		editedLessonsImporter.On("AddEvent", dekanatevents.LessonEditEvent{
 			CommonEventData: lessonDeletedEvent.CommonEventData,
 			IsDeleted:       true,
 		}).Once().Return()
@@ -174,26 +174,26 @@ func TestEventLoopDispatchConfirmedEvent(t *testing.T) {
 		deleter := mocks.NewEventDeleterInterface(t)
 		fetcher := mocks.NewEventFetcherInterface(t)
 
-		scoreEditEvent := dekanatEvents.ScoreEditEvent{}
-		lessonCreateEvent := dekanatEvents.LessonCreateEvent{}
-		lessonEditEvent := dekanatEvents.LessonEditEvent{}
-		lessonDeletedEvent := dekanatEvents.LessonDeletedEvent{}
+		scoreEditEvent := dekanatevents.ScoreEditEvent{}
+		lessonCreateEvent := dekanatevents.LessonCreateEvent{}
+		lessonEditEvent := dekanatevents.LessonEditEvent{}
+		lessonDeletedEvent := dekanatevents.LessonDeletedEvent{}
 
-		lessonCreateEventConfirmed := make(chan dekanatEvents.LessonCreateEvent)
-		lessonEditEventConfirmed := make(chan dekanatEvents.LessonEditEvent)
-		lessonDeletedEventConfirmed := make(chan dekanatEvents.LessonDeletedEvent)
-		scoreEditEventConfirmed := make(chan dekanatEvents.ScoreEditEvent)
+		lessonCreateEventConfirmed := make(chan dekanatevents.LessonCreateEvent)
+		lessonEditEventConfirmed := make(chan dekanatevents.LessonEditEvent)
+		lessonDeletedEventConfirmed := make(chan dekanatevents.LessonDeletedEvent)
+		scoreEditEventConfirmed := make(chan dekanatevents.ScoreEditEvent)
 
-		editedLessonsImporter.On("GetConfirmed").Return(func() <-chan dekanatEvents.LessonEditEvent {
+		editedLessonsImporter.On("GetConfirmed").Return(func() <-chan dekanatevents.LessonEditEvent {
 			return lessonEditEventConfirmed
 		})
-		createdLessonsImporter.On("GetConfirmed").Return(func() <-chan dekanatEvents.LessonCreateEvent {
+		createdLessonsImporter.On("GetConfirmed").Return(func() <-chan dekanatevents.LessonCreateEvent {
 			return lessonCreateEventConfirmed
 		})
-		updatedScoresImporter.On("GetConfirmed").Return(func() <-chan dekanatEvents.ScoreEditEvent {
+		updatedScoresImporter.On("GetConfirmed").Return(func() <-chan dekanatevents.ScoreEditEvent {
 			return scoreEditEventConfirmed
 		})
-		deletedScoresImporter.On("GetConfirmed").Return(func() <-chan dekanatEvents.LessonDeletedEvent {
+		deletedScoresImporter.On("GetConfirmed").Return(func() <-chan dekanatevents.LessonDeletedEvent {
 			return lessonDeletedEventConfirmed
 		})
 

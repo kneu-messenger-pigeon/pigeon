@@ -3,7 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/stretchr/testify/assert"
 	"net/http"
 	"os"
@@ -33,7 +33,7 @@ func TestRunApp(t *testing.T) {
 		assert.NoError(t, err, "Expected for TooManyError, got %s", err)
 		assert.Equal(t, expectedConfig.listenAddress, actualListen)
 
-		assert.Equal(t, "authorizer", victoriaMetricsInit.LastInstance)
+		assert.Equal(t, "authorizer", victoriametricsinit.LastInstance)
 
 	})
 

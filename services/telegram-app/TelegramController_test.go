@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"github.com/h2non/gock"
 	authorizerMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerclient/mocks"
-	framework "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	scoreMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -97,7 +97,7 @@ func CreateTelegramController(t *testing.T) (telegramController *TelegramControl
 
 	telegramController = &TelegramController{
 		out:                            &bytes.Buffer{},
-		debugLogger:                    &framework.DebugLogger{},
+		debugLogger:                    &clientframework.DebugLogger{},
 		bot:                            bot,
 		composer:                       messageCompose,
 		userRepository:                 mocks.NewUserRepositoryInterface(t),
@@ -697,13 +697,13 @@ func TestTelegramController_LogoutFinishedAction(t *testing.T) {
 }
 
 func TestTelegramController_DisciplinesListAction(t *testing.T) {
-	disciplines := scoreApi.DisciplineScoreResults{
+	disciplines := scoreapi.DisciplineScoreResults{
 		{
-			Discipline: scoreApi.Discipline{
+			Discipline: scoreapi.Discipline{
 				Id:   100,
 				Name: "Капітал!",
 			},
-			ScoreRating: scoreApi.ScoreRating{
+			ScoreRating: scoreapi.ScoreRating{
 				Total:         17,
 				StudentsCount: 25,
 				Rating:        8,
@@ -712,11 +712,11 @@ func TestTelegramController_DisciplinesListAction(t *testing.T) {
 			},
 		},
 		{
-			Discipline: scoreApi.Discipline{
+			Discipline: scoreapi.Discipline{
 				Id:   110,
 				Name: "Гроші та лихварство",
 			},
-			ScoreRating: scoreApi.ScoreRating{
+			ScoreRating: scoreapi.ScoreRating{
 				Total:         12,
 				StudentsCount: 25,
 				Rating:        12,
@@ -813,24 +813,24 @@ func TestTelegramController_DisciplinesListAction(t *testing.T) {
 func TestTelegramController_DisciplineScoresAction(t *testing.T) {
 	disciplineId := 199
 
-	discipline := scoreApi.DisciplineScoreResult{
-		Discipline: scoreApi.Discipline{
+	discipline := scoreapi.DisciplineScoreResult{
+		Discipline: scoreapi.Discipline{
 			Id:   disciplineId,
 			Name: "Капітал!",
 		},
-		ScoreRating: scoreApi.ScoreRating{
+		ScoreRating: scoreapi.ScoreRating{
 			Total:         17,
 			StudentsCount: 25,
 			Rating:        8,
 			MinTotal:      10,
 			MaxTotal:      20,
 		},
-		Scores: []scoreApi.Score{
+		Scores: []scoreapi.Score{
 			{
-				Lesson: scoreApi.Lesson{
+				Lesson: scoreapi.Lesson{
 					Id:   245,
 					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-					Type: scoreApi.LessonType{
+					Type: scoreapi.LessonType{
 						Id:        5,
 						ShortName: "МК",
 						LongName:  "Модульний контроль.",
@@ -974,7 +974,7 @@ func TestTelegramController_DisciplineScoresAction(t *testing.T) {
 		userRepository.On("GetStudent", testTelegramUserIdString).Return(sampleStudent).Once()
 
 		scoreClient := telegramController.scoreClient.(*scoreMocks.ClientInterface)
-		scoreClient.On("GetStudentDiscipline", sampleStudent.Id, disciplineId).Return(scoreApi.DisciplineScoreResult{}, expectedError)
+		scoreClient.On("GetStudentDiscipline", sampleStudent.Id, disciplineId).Return(scoreapi.DisciplineScoreResult{}, expectedError)
 
 		out := &bytes.Buffer{}
 		telegramController.out = out
@@ -1020,19 +1020,19 @@ func TestTelegramController_DisciplineScoresAction(t *testing.T) {
 func TestTelegramController_ScoreChangedAction(t *testing.T) {
 	telegramController := CreateTelegramController(t)
 
-	discipline := scoreApi.Discipline{
+	discipline := scoreapi.Discipline{
 		Id:   12,
 		Name: "Капітал!",
 	}
 
 	// input values
-	disciplineScore := &scoreApi.DisciplineScore{
+	disciplineScore := &scoreapi.DisciplineScore{
 		Discipline: discipline,
-		Score: scoreApi.Score{
-			Lesson: scoreApi.Lesson{
+		Score: scoreapi.Score{
+			Lesson: scoreapi.Lesson{
 				Id:   150,
 				Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
-				Type: scoreApi.LessonType{
+				Type: scoreapi.LessonType{
 					Id:        5,
 					ShortName: "МК",
 					LongName:  "Модульний контроль.",
@@ -1042,7 +1042,7 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 		},
 	}
 
-	previousScore := &scoreApi.Score{}
+	previousScore := &scoreapi.Score{}
 
 	//
 	disciplineButton := telegramController.markups.disciplineButton.With(strconv.Itoa(disciplineScore.Discipline.Id))
@@ -1158,7 +1158,7 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 				"result": true,
 			}
 
-			thisCasePreviousScore := &scoreApi.Score{
+			thisCasePreviousScore := &scoreapi.Score{
 				FirstScore: floatPointer(2.5),
 			}
 
@@ -1186,7 +1186,7 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 		t.Run("previous_message_no_exist", func(t *testing.T) {
 			var previousChatMessageId = ""
 
-			thisCasePreviousScore := &scoreApi.Score{
+			thisCasePreviousScore := &scoreapi.Score{
 				FirstScore: floatPointer(2.5),
 			}
 

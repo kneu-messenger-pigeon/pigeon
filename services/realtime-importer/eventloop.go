@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"io"
 	"os/signal"
 	"syscall"
@@ -36,8 +36,8 @@ func (eventLoop *EventLoop) execute() {
 }
 
 func (eventLoop *EventLoop) dispatchIncomingEvent(ctx context.Context) {
-	var lessonDeletedEvent dekanatEvents.LessonDeletedEvent
-	var lessonEditEvent dekanatEvents.LessonEditEvent
+	var lessonDeletedEvent dekanatevents.LessonDeletedEvent
+	var lessonEditEvent dekanatevents.LessonEditEvent
 
 	for ctx.Err() == nil {
 		event := eventLoop.fetcher.Fetch(ctx)
@@ -46,20 +46,20 @@ func (eventLoop *EventLoop) dispatchIncomingEvent(ctx context.Context) {
 		}
 
 		switch event.(type) {
-		case dekanatEvents.ScoreEditEvent:
-			eventLoop.updatedScoresImporter.AddEvent(event.(dekanatEvents.ScoreEditEvent))
+		case dekanatevents.ScoreEditEvent:
+			eventLoop.updatedScoresImporter.AddEvent(event.(dekanatevents.ScoreEditEvent))
 
-		case dekanatEvents.LessonCreateEvent:
-			eventLoop.createdLessonsImporter.AddEvent(event.(dekanatEvents.LessonCreateEvent))
+		case dekanatevents.LessonCreateEvent:
+			eventLoop.createdLessonsImporter.AddEvent(event.(dekanatevents.LessonCreateEvent))
 
-		case dekanatEvents.LessonEditEvent:
-			eventLoop.editedLessonsImporter.AddEvent(event.(dekanatEvents.LessonEditEvent))
+		case dekanatevents.LessonEditEvent:
+			eventLoop.editedLessonsImporter.AddEvent(event.(dekanatevents.LessonEditEvent))
 
-		case dekanatEvents.LessonDeletedEvent:
-			lessonDeletedEvent = event.(dekanatEvents.LessonDeletedEvent)
+		case dekanatevents.LessonDeletedEvent:
+			lessonDeletedEvent = event.(dekanatevents.LessonDeletedEvent)
 			eventLoop.deletedScoresImporter.AddEvent(lessonDeletedEvent)
 
-			lessonEditEvent = dekanatEvents.LessonEditEvent{
+			lessonEditEvent = dekanatevents.LessonEditEvent{
 				CommonEventData: lessonDeletedEvent.CommonEventData,
 				IsDeleted:       true,
 			}

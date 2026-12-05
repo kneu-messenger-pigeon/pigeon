@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/VictoriaMetrics/fastcache"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
 	"io"
@@ -19,8 +19,8 @@ const CustomGroupLessonsEditedQuery = LessonsSelect + ` WHERE ID_ZANCG IN (?) OR
 
 type EditedLessonsImporterInterface interface {
 	Execute(context context.Context)
-	AddEvent(event dekanatEvents.LessonEditEvent)
-	GetConfirmed() <-chan dekanatEvents.LessonEditEvent
+	AddEvent(event dekanatevents.LessonEditEvent)
+	GetConfirmed() <-chan dekanatevents.LessonEditEvent
 }
 
 type EditedLessonsImporter struct {
@@ -29,8 +29,8 @@ type EditedLessonsImporter struct {
 	cache         *fastcache.Cache
 	writer        events.WriterInterface
 	currentYear   CurrentYearGetterInterface
-	eventQueue    syncQueue[dekanatEvents.LessonEditEvent]
-	confirmed     chan dekanatEvents.LessonEditEvent
+	eventQueue    syncQueue[dekanatevents.LessonEditEvent]
+	confirmed     chan dekanatevents.LessonEditEvent
 	confirmedOnce sync.Once
 }
 
@@ -57,7 +57,7 @@ func (importer *EditedLessonsImporter) Execute(context context.Context) {
 	}
 }
 
-func (importer *EditedLessonsImporter) AddEvent(event dekanatEvents.LessonEditEvent) {
+func (importer *EditedLessonsImporter) AddEvent(event dekanatevents.LessonEditEvent) {
 	if !importer.putIntoConfirmedIfSatisfy(&event) {
 		importer.eventQueue.add(event)
 
@@ -68,23 +68,23 @@ func (importer *EditedLessonsImporter) AddEvent(event dekanatEvents.LessonEditEv
 	}
 }
 
-func (importer *EditedLessonsImporter) GetConfirmed() <-chan dekanatEvents.LessonEditEvent {
+func (importer *EditedLessonsImporter) GetConfirmed() <-chan dekanatevents.LessonEditEvent {
 	return importer.confirmedChan()
 }
 
 // confirmedChan returns the channel for confirmed events and creates it on first use.
 // Execute runs in its own goroutine, while GetConfirmed and AddEvent are called from other ones,
 // so the channel is created exactly once under sync.Once: every caller gets the same, non-nil channel.
-func (importer *EditedLessonsImporter) confirmedChan() chan dekanatEvents.LessonEditEvent {
+func (importer *EditedLessonsImporter) confirmedChan() chan dekanatevents.LessonEditEvent {
 	importer.confirmedOnce.Do(func() {
-		importer.confirmed = make(chan dekanatEvents.LessonEditEvent)
+		importer.confirmed = make(chan dekanatevents.LessonEditEvent)
 	})
 	return importer.confirmed
 }
 
 // determineConfirmedEvents confirms the satisfied events of the polled snapshot and removes the snapshot
 // from the queue. Events added after the snapshot was taken stay queued for the next poll.
-func (importer *EditedLessonsImporter) determineConfirmedEvents(queue []dekanatEvents.LessonEditEvent) {
+func (importer *EditedLessonsImporter) determineConfirmedEvents(queue []dekanatevents.LessonEditEvent) {
 	for i := range queue {
 		importer.putIntoConfirmedIfSatisfy(&queue[i])
 	}
@@ -92,7 +92,7 @@ func (importer *EditedLessonsImporter) determineConfirmedEvents(queue []dekanatE
 	importer.eventQueue.removeHead(len(queue))
 }
 
-func (importer *EditedLessonsImporter) putIntoConfirmedIfSatisfy(event *dekanatEvents.LessonEditEvent) bool {
+func (importer *EditedLessonsImporter) putIntoConfirmedIfSatisfy(event *dekanatevents.LessonEditEvent) bool {
 	cachedState, exist := importer.cache.HasGet(
 		[]byte{},
 		idToBytes(event.GetLessonId(), event.IsCustomGroup()),
@@ -109,7 +109,7 @@ func (importer *EditedLessonsImporter) putIntoConfirmedIfSatisfy(event *dekanatE
 	return false
 }
 
-func (importer *EditedLessonsImporter) pullEditedLessons(queue []dekanatEvents.LessonEditEvent) error {
+func (importer *EditedLessonsImporter) pullEditedLessons(queue []dekanatevents.LessonEditEvent) error {
 	regularGroupLessonIds := make([]any, 0, len(queue))
 	customGroupLessonIds := make([]any, 0, len(queue)/4)
 

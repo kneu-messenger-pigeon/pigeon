@@ -1,10 +1,10 @@
-package framework
+package clientframework
 
 import (
 	"context"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/redis/go-redis/v9"
 	"io"
 	"strconv"
@@ -64,12 +64,12 @@ func (composer *ScoreChangeEventComposer) BothPreviousScoresSaved(event *events.
 	return composer.redis.HLen(context.Background(), composer.getStorageKey(event)).Val() == 2
 }
 
-func (composer *ScoreChangeEventComposer) Compose(event *events.ScoreChangedEvent, currentScore *scoreApi.Score) *scoreApi.Score {
+func (composer *ScoreChangeEventComposer) Compose(event *events.ScoreChangedEvent, currentScore *scoreapi.Score) *scoreapi.Score {
 	ctx := context.Background()
 	storageScoreKey := composer.getStorageKey(event)
 
 	/** Read value from storage */
-	previousScore := scoreApi.Score{
+	previousScore := scoreapi.Score{
 		Lesson: currentScore.Lesson,
 		// fallback value to actual current values if there is no previous value
 		FirstScore:  currentScore.FirstScore,

@@ -1,4 +1,4 @@
-package framework
+package clientframework
 
 import (
 	"github.com/alicebob/miniredis/v2"

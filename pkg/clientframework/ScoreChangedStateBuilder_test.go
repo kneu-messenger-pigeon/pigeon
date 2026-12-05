@@ -1,7 +1,7 @@
-package framework
+package clientframework
 
 import (
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
 	"testing"
 )
@@ -12,12 +12,12 @@ func TestCalculateState(t *testing.T) {
 	}
 
 	t.Run("idempotence", func(t *testing.T) {
-		newScore := &scoreApi.Score{
+		newScore := &scoreapi.Score{
 			FirstScore:  makePointerFloat(32),
 			SecondScore: makePointerFloat(14.75),
 		}
 
-		previousScore := &scoreApi.Score{}
+		previousScore := &scoreapi.Score{}
 
 		state1 := CalculateState(newScore, previousScore)
 		state2 := CalculateState(newScore, previousScore)
@@ -28,12 +28,12 @@ func TestCalculateState(t *testing.T) {
 	})
 
 	t.Run("idempotence", func(t *testing.T) {
-		newScore := &scoreApi.Score{
+		newScore := &scoreapi.Score{
 			FirstScore:  makePointerFloat(32),
 			SecondScore: makePointerFloat(14.75),
 		}
 
-		previousScore := &scoreApi.Score{}
+		previousScore := &scoreapi.Score{}
 
 		state1 := CalculateState(newScore, previousScore)
 		state2 := CalculateState(newScore, previousScore)
@@ -44,11 +44,11 @@ func TestCalculateState(t *testing.T) {
 	})
 
 	t.Run("idempotence_is_absent", func(t *testing.T) {
-		newScore := &scoreApi.Score{
+		newScore := &scoreapi.Score{
 			IsAbsent: true,
 		}
 
-		previousScore := &scoreApi.Score{}
+		previousScore := &scoreapi.Score{}
 
 		state1 := CalculateState(newScore, previousScore)
 		state2 := CalculateState(newScore, previousScore)
@@ -59,22 +59,22 @@ func TestCalculateState(t *testing.T) {
 	})
 
 	t.Run("elasticity", func(t *testing.T) {
-		newScore1 := &scoreApi.Score{
+		newScore1 := &scoreapi.Score{
 			FirstScore:  makePointerFloat(32),
 			SecondScore: makePointerFloat(14.75),
 		}
 
-		previousScore1 := &scoreApi.Score{
+		previousScore1 := &scoreapi.Score{
 			FirstScore:  makePointerFloat(21.35),
 			SecondScore: makePointerFloat(7),
 		}
 
-		newScore2 := &scoreApi.Score{
+		newScore2 := &scoreapi.Score{
 			FirstScore:  makePointerFloat(32),
 			SecondScore: makePointerFloat(15.75),
 		}
 
-		previousScore2 := &scoreApi.Score{
+		previousScore2 := &scoreapi.Score{
 			FirstScore:  makePointerFloat(22.35),
 			SecondScore: makePointerFloat(7),
 		}
@@ -85,21 +85,21 @@ func TestCalculateState(t *testing.T) {
 	})
 
 	t.Run("elasticity_is_absent", func(t *testing.T) {
-		newScore1 := &scoreApi.Score{
+		newScore1 := &scoreapi.Score{
 			FirstScore:  makePointerFloat(32),
 			SecondScore: makePointerFloat(14.75),
 		}
 
-		previousScore1 := &scoreApi.Score{
+		previousScore1 := &scoreapi.Score{
 			FirstScore:  makePointerFloat(21.35),
 			SecondScore: makePointerFloat(7),
 		}
 
-		newScore2 := &scoreApi.Score{
+		newScore2 := &scoreapi.Score{
 			IsAbsent: true,
 		}
 
-		previousScore2 := &scoreApi.Score{}
+		previousScore2 := &scoreapi.Score{}
 
 		state1 := CalculateState(newScore1, previousScore1)
 		state2 := CalculateState(newScore2, previousScore2)
@@ -107,22 +107,22 @@ func TestCalculateState(t *testing.T) {
 	})
 
 	t.Run("elasticity_negative_", func(t *testing.T) {
-		newScore1 := &scoreApi.Score{
+		newScore1 := &scoreapi.Score{
 			FirstScore:  makePointerFloat(-32),
 			SecondScore: makePointerFloat(-5),
 		}
 
-		previousScore1 := &scoreApi.Score{
+		previousScore1 := &scoreapi.Score{
 			FirstScore:  makePointerFloat(21.35),
 			SecondScore: makePointerFloat(7),
 		}
 
-		newScore2 := &scoreApi.Score{
+		newScore2 := &scoreapi.Score{
 			FirstScore:  makePointerFloat(32),
 			SecondScore: makePointerFloat(5),
 		}
 
-		previousScore2 := &scoreApi.Score{}
+		previousScore2 := &scoreapi.Score{}
 
 		state1 := CalculateState(newScore1, previousScore1)
 		state2 := CalculateState(newScore2, previousScore2)

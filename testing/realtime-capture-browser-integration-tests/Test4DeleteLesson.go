@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
-	dekanatEvents "github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"
@@ -58,9 +58,9 @@ func Test4DeleteLesson(t *testing.T) {
 	event := realtimeQueue.Fetch(time.Second * 15)
 
 	assert.NotNil(t, event, "Event not found")
-	assert.IsType(t, dekanatEvents.LessonDeletedEvent{}, event, "Wrong event type")
+	assert.IsType(t, dekanatevents.LessonDeletedEvent{}, event, "Wrong event type")
 
-	lessonDeletedEvent, ok := event.(dekanatEvents.LessonDeletedEvent)
+	lessonDeletedEvent, ok := event.(dekanatevents.LessonDeletedEvent)
 	if !ok {
 		return
 	}

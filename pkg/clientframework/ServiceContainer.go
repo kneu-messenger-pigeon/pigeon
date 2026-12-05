@@ -1,4 +1,4 @@
-package framework
+package clientframework
 
 import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerclient"
@@ -18,8 +18,8 @@ type ServiceContainer struct {
 	DebugLogger                    *DebugLogger
 	UserRepository                 *UserRepository
 	UserLogoutHandler              *UserLogoutHandler
-	AuthorizerClient               *authorizer.Client
-	ScoreClient                    *score.Client
+	AuthorizerClient               *authorizerclient.Client
+	ScoreClient                    *scoreclient.Client
 	UserAuthorizedEventProcessor   KafkaConsumerProcessorInterface
 	ScoreChangedEventProcessorPool [ScoreChangedEventProcessorCount]KafkaConsumerProcessorInterface
 	WelcomeAnonymousDelayedDeleter contracts.DeleterInterface
@@ -63,13 +63,13 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 		},
 	}
 
-	container.AuthorizerClient = &authorizer.Client{
+	container.AuthorizerClient = &authorizerclient.Client{
 		Host:       config.authorizerHost,
 		Secret:     config.appSecret,
 		ClientName: config.clientName,
 	}
 
-	container.ScoreClient = &score.Client{
+	container.ScoreClient = &scoreclient.Client{
 		Host: config.scoreStorageApiHost,
 	}
 
@@ -137,7 +137,7 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 		}
 	}
 
-	container.WelcomeAnonymousDelayedDeleter = delayedDeleter.NewWelcomeAnonymousMessageDelayedDeleter(
+	container.WelcomeAnonymousDelayedDeleter = delayeddeleter.NewWelcomeAnonymousMessageDelayedDeleter(
 		redisClient, out, "welcome_anonymous_message",
 	)
 

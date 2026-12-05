@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/redis/go-redis/v9"
 	"sort"
 	"strconv"
@@ -14,15 +14,15 @@ import (
 )
 
 type StorageInterface interface {
-	getDisciplineScoreResultsByStudentId(studentId int) (scoreApi.DisciplineScoreResults, error)
-	getDisciplineScoreResultByStudentId(studentId int, disciplineId int) (scoreApi.DisciplineScoreResult, error)
-	getDisciplineScore(studentId int, disciplineId int, lessonId int) (scoreApi.DisciplineScore, error)
+	getDisciplineScoreResultsByStudentId(studentId int) (scoreapi.DisciplineScoreResults, error)
+	getDisciplineScoreResultByStudentId(studentId int, disciplineId int) (scoreapi.DisciplineScoreResult, error)
+	getDisciplineScore(studentId int, disciplineId int, lessonId int) (scoreapi.DisciplineScore, error)
 }
 
 type Storage struct {
 	redis                      *redis.Client
 	year                       int
-	lessonTypes                map[int]scoreApi.LessonType
+	lessonTypes                map[int]scoreapi.LessonType
 	scoreRatingLoader          ScoreRatingLoaderInterface
 	generalDataRetryInterval   time.Duration
 	generalDataRefreshInterval time.Duration
@@ -41,13 +41,13 @@ const DisciplineAmountThresholdForSemesterSwitch = 2
 const MaxSemesterUpdatedInterval = time.Hour * 24 * 7 * 6 // 6 weeks
 // 6 weeks = 2 weeks fir winter holidays + 3 weeks for exams + 2 weeks for next semester lectures
 
-func (storage *Storage) getDisciplineScoreResultsByStudentId(studentId int) (scoreApi.DisciplineScoreResults, error) {
+func (storage *Storage) getDisciplineScoreResultsByStudentId(studentId int) (scoreapi.DisciplineScoreResults, error) {
 	disciplines, err := storage.getActualStudentDisciplines(studentId)
 	if err != nil {
 		return nil, err
 	}
 
-	disciplineScoreResults := make([]scoreApi.DisciplineScoreResult, len(disciplines))
+	disciplineScoreResults := make([]scoreapi.DisciplineScoreResult, len(disciplines))
 
 	wg := sync.WaitGroup{}
 	wg.Add(len(disciplines))
@@ -55,8 +55,8 @@ func (storage *Storage) getDisciplineScoreResultsByStudentId(studentId int) (sco
 	for _index := range disciplines {
 		go func(index int) {
 			disciplineId := disciplines[index].DisciplineId
-			disciplineScoreResults[index] = scoreApi.DisciplineScoreResult{
-				Discipline: scoreApi.Discipline{
+			disciplineScoreResults[index] = scoreapi.DisciplineScoreResult{
+				Discipline: scoreapi.Discipline{
 					Id:   disciplineId,
 					Name: storage.getDisciplineName(disciplineId),
 				},
@@ -71,19 +71,19 @@ func (storage *Storage) getDisciplineScoreResultsByStudentId(studentId int) (sco
 	return disciplineScoreResults, nil
 }
 
-func (storage *Storage) getDisciplineScoreResultByStudentId(studentId int, disciplineId int) (scoreApi.DisciplineScoreResult, error) {
+func (storage *Storage) getDisciplineScoreResultByStudentId(studentId int, disciplineId int) (scoreapi.DisciplineScoreResult, error) {
 	semester, err := storage.getSemesterByDisciplineId(disciplineId)
 
 	if err != nil {
-		return scoreApi.DisciplineScoreResult{}, err
+		return scoreapi.DisciplineScoreResult{}, err
 	}
 
 	if semester == 0 {
-		return scoreApi.DisciplineScoreResult{}, nil
+		return scoreapi.DisciplineScoreResult{}, nil
 	}
 
-	return scoreApi.DisciplineScoreResult{
-		Discipline: scoreApi.Discipline{
+	return scoreapi.DisciplineScoreResult{
+		Discipline: scoreapi.Discipline{
 			Id:   disciplineId,
 			Name: storage.getDisciplineName(disciplineId),
 		},
@@ -92,19 +92,19 @@ func (storage *Storage) getDisciplineScoreResultByStudentId(studentId int, disci
 	}, nil
 }
 
-func (storage *Storage) getDisciplineScore(studentId int, disciplineId int, lessonId int) (scoreApi.DisciplineScore, error) {
+func (storage *Storage) getDisciplineScore(studentId int, disciplineId int, lessonId int) (scoreapi.DisciplineScore, error) {
 	semester, err := storage.getSemesterByDisciplineId(disciplineId)
 
 	if err != nil {
-		return scoreApi.DisciplineScore{}, err
+		return scoreapi.DisciplineScore{}, err
 	}
 
 	if semester == 0 {
-		return scoreApi.DisciplineScore{}, nil
+		return scoreapi.DisciplineScore{}, nil
 	}
 
-	return scoreApi.DisciplineScore{
-		Discipline: scoreApi.Discipline{
+	return scoreapi.DisciplineScore{
+		Discipline: scoreapi.Discipline{
 			Id:   disciplineId,
 			Name: storage.getDisciplineName(disciplineId),
 		},
@@ -203,13 +203,13 @@ func (storage *Storage) getDisciplineSemesterAndUpdatedAt(disciplineId int) (sem
 	return semester, updatedAt, nil
 }
 
-func (storage *Storage) getScores(semester int, disciplineId int, studentId int) []scoreApi.Score {
+func (storage *Storage) getScores(semester int, disciplineId int, studentId int) []scoreapi.Score {
 	studentDisciplineScoresKey := fmt.Sprintf("%d:%d:scores:%d:%d", storage.year, semester, studentId, disciplineId)
 	disciplineKey := fmt.Sprintf("%d:%d:lessons:%d", storage.year, semester, disciplineId)
 
 	rawScores := storage.redis.HGetAll(context.Background(), studentDisciplineScoresKey).Val()
 	if len(rawScores) == 0 {
-		return make([]scoreApi.Score, 0)
+		return make([]scoreapi.Score, 0)
 	}
 
 	var lessonId int
@@ -226,15 +226,15 @@ func (storage *Storage) getScores(semester int, disciplineId int, studentId int)
 	var scoreValue *float32
 	var exists bool
 
-	scoresMap := make(map[int]*scoreApi.Score, len(rawScores))
+	scoresMap := make(map[int]*scoreapi.Score, len(rawScores))
 
 	for lessonIdCompacted, scoreString := range rawScores {
 		lessonId, lessonHalf = parseLessonIdAndHalf(lessonIdCompacted)
 
 		if _, exists = scoresMap[lessonId]; !exists {
 			lessonDate, lessonTypeId = parseLessonValueString(lessons[lessonId])
-			scoresMap[lessonId] = &scoreApi.Score{
-				Lesson: scoreApi.Lesson{
+			scoresMap[lessonId] = &scoreapi.Score{
+				Lesson: scoreapi.Lesson{
 					Id:   lessonId,
 					Date: lessonDate,
 					Type: storage.lessonTypes[lessonTypeId],
@@ -252,7 +252,7 @@ func (storage *Storage) getScores(semester int, disciplineId int, studentId int)
 		}
 	}
 
-	scores := make([]scoreApi.Score, len(scoresMap))
+	scores := make([]scoreapi.Score, len(scoresMap))
 	i := 0
 	for _, score := range scoresMap {
 		scores[i] = *score
@@ -271,7 +271,7 @@ func (storage *Storage) getScores(semester int, disciplineId int, studentId int)
 	return scores
 }
 
-func (storage *Storage) getScore(semester int, disciplineId int, studentId int, lessonId int) scoreApi.Score {
+func (storage *Storage) getScore(semester int, disciplineId int, studentId int, lessonId int) scoreapi.Score {
 	ctx := context.Background()
 	studentDisciplineScoresKey := fmt.Sprintf("%d:%d:scores:%d:%d", storage.year, semester, studentId, disciplineId)
 	disciplineLessonsKey := fmt.Sprintf("%d:%d:lessons:%d", storage.year, semester, disciplineId)
@@ -288,13 +288,13 @@ func (storage *Storage) getScore(semester int, disciplineId int, studentId int, 
 	}
 
 	if lessonValue == "" {
-		return scoreApi.Score{}
+		return scoreapi.Score{}
 	}
 
 	lessonDate, lessonTypeId := parseLessonValueString(lessonValue)
 
-	score := scoreApi.Score{
-		Lesson: scoreApi.Lesson{
+	score := scoreapi.Score{
+		Lesson: scoreapi.Lesson{
 			Id:   lessonId,
 			Date: lessonDate,
 			Type: storage.lessonTypes[lessonTypeId],
@@ -356,7 +356,7 @@ func (storage *Storage) getDisciplineName(disciplineId int) string {
 func (storage *Storage) periodicallyUpdateGeneralData(ctx context.Context) {
 	var year int
 	var lessonTypesJSON []byte
-	var lessonTypes []scoreApi.LessonType
+	var lessonTypes []scoreapi.LessonType
 
 	for ctx.Err() == nil {
 		year, _ = storage.redis.Get(context.Background(), "currentYear").Int()
@@ -381,8 +381,8 @@ func (storage *Storage) periodicallyUpdateGeneralData(ctx context.Context) {
 	}
 }
 
-func makeLessonTypesMap(lessonTypesSlice *[]scoreApi.LessonType) map[int]scoreApi.LessonType {
-	lessonTypesMap := map[int]scoreApi.LessonType{}
+func makeLessonTypesMap(lessonTypesSlice *[]scoreapi.LessonType) map[int]scoreapi.LessonType {
+	lessonTypesMap := map[int]scoreapi.LessonType{}
 	for _, lessonType := range *lessonTypesSlice {
 		lessonTypesMap[lessonType.Id] = lessonType
 	}

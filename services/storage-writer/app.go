@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	victoriaMetricsInit "github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"io"
@@ -26,7 +26,7 @@ func runApp(out io.Writer) error {
 	if err == nil {
 		opt, err = redis.ParseURL(config.redisDsn)
 	}
-	victoriaMetricsInit.InitMetrics("storage-writer")
+	victoriametricsinit.InitMetrics("storage-writer")
 
 	if err != nil {
 		return err

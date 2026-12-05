@@ -1,4 +1,4 @@
-package framework
+package clientframework
 
 import "github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 

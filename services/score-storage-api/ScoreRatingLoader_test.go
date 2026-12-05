@@ -2,7 +2,7 @@ package main
 
 import (
 	"github.com/go-redis/redismock/v9"
-	scoreApi "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"testing"
@@ -11,7 +11,7 @@ import (
 func TestScoreRatingLoader(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 
-		expectedScoreRating := scoreApi.ScoreRating{
+		expectedScoreRating := scoreapi.ScoreRating{
 			Total:         17.5,
 			StudentsCount: 25,
 			Rating:        8,
@@ -62,7 +62,7 @@ func TestScoreRatingLoader(t *testing.T) {
 	})
 
 	t.Run("zero_total", func(t *testing.T) {
-		expectedScoreRating := scoreApi.ScoreRating{
+		expectedScoreRating := scoreapi.ScoreRating{
 			Total:         0,
 			StudentsCount: 25,
 			Rating:        25,

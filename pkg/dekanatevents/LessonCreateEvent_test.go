@@ -1,4 +1,4 @@
-package dekanatEvents
+package dekanatevents
 
 import (
 	"testing"
