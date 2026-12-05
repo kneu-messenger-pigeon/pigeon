@@ -1,7 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Renovate config of the pigeon monorepo. Paused (enabled: false) until the monorepo has its CI: automerge relies on green checks.",
-  "enabled": false,
+  "description": "Renovate config of the pigeon monorepo. Non-major updates are merged automatically when the Test workflow is green.",
   "extends": ["config:recommended", "schedule:weekly"],
   "timezone": "Europe/Kyiv",
   "labels": ["dependencies"],
