@@ -1,6 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Shared Renovate preset for kneu-messenger-pigeon Go repositories. Usage: {\"extends\": [\"github>kneu-messenger-pigeon/github-workflows\"]}",
+  "description": "Renovate config of the pigeon monorepo. Paused (enabled: false) until the monorepo has its CI: automerge relies on green checks.",
+  "enabled": false,
   "extends": ["config:recommended", "schedule:weekly"],
   "timezone": "Europe/Kyiv",
   "labels": ["dependencies"],
@@ -65,6 +66,16 @@
       "description": "Major updates: one PR per dependency, never merged automatically",
       "matchUpdateTypes": ["major"],
       "automerge": false
+    },
+    {
+      "description": "chromedp v0.17+ rewrote its API: stay on v0.16.x until the browser tests are migrated",
+      "matchPackageNames": ["github.com/chromedp/chromedp"],
+      "allowedVersions": "<0.17.0"
+    },
+    {
+      "description": "cdproto has to match the chromedp version: update it only together with chromedp",
+      "matchPackageNames": ["github.com/chromedp/cdproto"],
+      "enabled": false
     }
   ]
 }
