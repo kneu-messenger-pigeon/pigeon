@@ -1,0 +1,139 @@
+name: Test and release
+
+on:
+  workflow_call:
+    inputs:
+      go-version:
+        description: 'Go version to use. Empty (default) = the version declared in go.mod'
+        type: string
+        required: false
+        default: ''
+
+      docker-root-user:
+        description: 'Use `root` in docker image (not nobody)'
+        type: boolean
+        default: false
+        required: false
+
+      test-coverage-threshold:
+        description: 'Test coverage threshold'
+        required: false
+        type: number
+        default: 100
+
+      go-vet:
+        description: 'Run `go vet -tags test ./...` before the tests'
+        required: false
+        type: boolean
+        default: true
+
+    secrets:
+      CODECOV_TOKEN:
+        required: true
+      TOKEN_TO_RUN_GITHUB_ACTION:
+        required: true
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yaml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+    with:
+      go-version: ${{ inputs.go-version }}
+      test-coverage-threshold: ${{ inputs.test-coverage-threshold }}
+      go-vet: ${{ inputs.go-vet }}
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      imageid: ${{ steps.docker_build.outputs.imageid }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Checkout github-workflows
+        uses: actions/checkout@v7
+        with:
+          repository: kneu-messenger-pigeon/github-workflows
+          path: github-workflows
+
+      - name: Make Dockerfile
+        run: |
+          [ -f Dockerfile ] || cp ./github-workflows/Dockerfile Dockerfile
+          if  [ -f Append.dockerfile ]; then
+
+             mv Dockerfile Dockerfile.bak
+             USER_STRING_REGEXP='^USER .*$'
+             USER_STRING=$(grep "$USER_STRING_REGEXP" Append.dockerfile || grep "$USER_STRING_REGEXP" Dockerfile.bak || true)
+             grep -vE "$USER_STRING_REGEXP" Dockerfile.bak > Dockerfile
+             rm Dockerfile.bak
+
+             echo "" >> Dockerfile
+             cat Append.dockerfile >> Dockerfile
+             echo "" >> Dockerfile
+          fi
+          echo "" >> .dockerignore && cat ./github-workflows/.dockerignore >> .dockerignore
+          sed -i "s/\"\/app\"/\"\/${{ github.event.repository.name }}\"/g" Dockerfile
+          cat Dockerfile
+        # replace all `"/app"` to `/{REPO_NAME}` to have understandable process name in `ps aux`
+      - name: Resolve Go version
+        id: go_version
+        env:
+          GO_VERSION_INPUT: ${{ inputs.go-version }}
+        run: |
+          # golang:<major>.<minor>-alpine always points to the latest patch release
+          version="${GO_VERSION_INPUT:-$(sed -nE 's/^go ([0-9]+\.[0-9]+).*/\1/p' go.mod)}"
+          if [ -z "$version" ]; then
+            echo "::error::Cannot determine Go version: no go-version input and no go directive in go.mod"
+            exit 1
+          fi
+          echo "Go version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Choose docker user
+        id: docker_user
+        run: if ${{ inputs.docker-root-user }}; then echo "USER=root"; else echo "USER=nobody"; fi >> $GITHUB_OUTPUT
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+        with:
+          platforms: linux/amd64,linux/arm64
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ github.token }}
+
+      - name: Extract metadata (tags, labels) for Docker
+        id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+
+      - name: Build and push Docker image
+        id: docker_build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            GO_VERSION=${{ steps.go_version.outputs.version }}
+            USER=${{ steps.docker_user.outputs.USER }}
+
+  dispatch-pigeon:
+    runs-on: ubuntu-22.04
+    needs: build
+    steps:
+      - name: Pigeon App Repository Dispatch
+        uses: peter-evans/repository-dispatch@v4
+        with:
+          token: ${{ secrets.TOKEN_TO_RUN_GITHUB_ACTION }}
+          repository: kneu-messenger-pigeon/pigeon-app
+          event-type: image-built
+          client-payload: '{"image": "${{ github.event.repository.name }}", "digest": "${{ needs.build.outputs.imageid }}"}'

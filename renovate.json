@@ -1,0 +1,70 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Shared Renovate preset for kneu-messenger-pigeon Go repositories. Usage: {\"extends\": [\"github>kneu-messenger-pigeon/github-workflows\"]}",
+  "extends": ["config:recommended", "schedule:weekly"],
+  "timezone": "Europe/Kyiv",
+  "labels": ["dependencies"],
+  "prHourlyLimit": 0,
+  "platformAutomerge": false,
+  "automergeSchedule": ["* 10-15 * * 1-5"],
+  "postUpdateOptions": ["gomodTidy", "gomodUpdateImportPaths"],
+  "packageRules": [
+    {
+      "description": "Update indirect Go dependencies too (Renovate skips them by default), like `go get -u ./...`",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "enabled": true
+    },
+    {
+      "description": "Patch and digest (pseudo-version) updates of Go modules: one grouped PR, merged automatically when CI is green",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["patch", "digest"],
+      "groupName": "Go dependencies (non-major)",
+      "automerge": true
+    },
+    {
+      "description": "Minor updates of stable (>= v1) Go modules: the same grouped PR",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": ">=1.0.0",
+      "groupName": "Go dependencies (non-major)",
+      "automerge": true
+    },
+    {
+      "description": "Minor updates of v0 Go modules may change the API: one PR per module (a breaking one does not block the group), merged automatically when CI is green",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor"],
+      "matchCurrentVersion": "<1.0.0",
+      "automerge": true
+    },
+    {
+      "description": "Go itself: the go directive in go.mod is the single source of the Go version for CI and Docker builds. Renovate does not bump it by default; open a PR on new Go releases, merged manually",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump",
+      "groupName": "Go version",
+      "automerge": false
+    },
+    {
+      "description": "Do not bump the go directive to patch releases: CI and Docker builds already use the latest patch of the declared minor version",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang"],
+      "matchUpdateTypes": ["patch"],
+      "enabled": false
+    },
+    {
+      "description": "GitHub Actions: non-major updates grouped and merged automatically when CI is green",
+      "matchManagers": ["github-actions"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "GitHub Actions (non-major)",
+      "automerge": true
+    },
+    {
+      "description": "Major updates: one PR per dependency, never merged automatically",
+      "matchUpdateTypes": ["major"],
+      "automerge": false
+    }
+  ]
+}
