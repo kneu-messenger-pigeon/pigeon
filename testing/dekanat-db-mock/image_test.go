@@ -15,7 +15,7 @@ import (
 	_ "github.com/nakagami/firebirdsql"
 )
 
-// The DSN format pigeon-app services and integration tests use: the database is
+// The DSN format pigeon-deploy services and integration tests use: the database is
 // referenced by the relative name dekanat.fdb, which the server must resolve into /firebird/data.
 const dsnFormat = "sysdba:test@%s/dekanat.fdb?charset=UTF8&auth_plugin_name=Srp"
 
@@ -26,7 +26,7 @@ var (
 	insertIntoRegexp  = regexp.MustCompile(`(?im)^\s*INSERT\s+INTO\s+(\w+)`)
 )
 
-// TestImage builds the image and checks it the way pigeon-app uses it:
+// TestImage builds the image and checks it the way pigeon-deploy uses it:
 // the container becomes healthy, a client connects to dekanat.fdb
 // and the database holds every table and row from schema/*.sql.
 func TestImage(t *testing.T) {
