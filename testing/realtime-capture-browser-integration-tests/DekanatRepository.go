@@ -30,6 +30,13 @@ type TeacherWithActiveLesson struct {
 	Password       string
 }
 
+// maskedForLog returns a copy that is safe to print: the CI logs of this repo are public.
+func (record TeacherWithActiveLesson) maskedForLog() TeacherWithActiveLesson {
+	record.Login = "***"
+	record.Password = "***"
+	return record
+}
+
 func NewDekanatRepository(dsn string, secret string) (*DekanatRepository, error) {
 	db, err := sql.Open("firebirdsql", dsn)
 	if err != nil {
