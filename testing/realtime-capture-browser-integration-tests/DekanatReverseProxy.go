@@ -67,6 +67,20 @@ func NewReverseProxy(remoteOrigin string, rewriteBody RewriteBodyFunc) *DekanatR
 		RewriteBody:  rewriteBody,
 	}
 
+	// NewSingleHostReverseProxy keeps the incoming Host header (this proxy's hostname:port).
+	// Dekanat is behind Cloudflare, which answers 403 for a Host it does not serve,
+	// so send the remote host instead.
+	director := proxy.ReverseProxy.Director
+	proxy.ReverseProxy.Director = func(req *http.Request) {
+		director(req)
+		req.Host = remote.Host
+
+		// Cloudflare compresses the response (zstd, br, gzip) with whatever the browser accepts,
+		// but rewriteBody replaces URLs in plain bytes. Without the browser's Accept-Encoding
+		// the Transport asks for gzip itself and decompresses the response transparently.
+		req.Header.Del("Accept-Encoding")
+	}
+
 	proxy.ReverseProxy.ModifyResponse = proxy.rewriteBody
 
 	r := gin.New()
