@@ -11,7 +11,7 @@ import (
 func TestRunApp(t *testing.T) {
 	previousWd, err1 := os.Getwd()
 	assert.NoErrorf(t, err1, "Failed to get working dir: %s", err1)
-	tmpDir := os.TempDir() + "/secondary-db-disciplines-importer-dir"
+	tmpDir := t.TempDir()
 	tmpEnvFilepath := tmpDir + "/.env"
 
 	defer func() {

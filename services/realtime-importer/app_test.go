@@ -74,7 +74,7 @@ func TestRunApp(t *testing.T) {
 	t.Run("Run with wrong env file", func(t *testing.T) {
 		previousWd, err := os.Getwd()
 		assert.NoErrorf(t, err, "Failed to get working dir: %s", err)
-		tmpDir := os.TempDir() + "/secondary-db-watcher-run-dir"
+		tmpDir := t.TempDir()
 		tmpEnvFilepath := tmpDir + "/.env"
 
 		defer func() {
