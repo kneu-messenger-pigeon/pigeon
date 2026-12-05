@@ -56,7 +56,7 @@ func loadConfig(envFilename string) (Config, error) {
 	}
 
 	if loadedConfig.dekenatWebHost == "" {
-		loadedConfig.dekenatWebHost = "http://dekanat.kneu.edu.ua"
+		loadedConfig.dekenatWebHost = "https://dekanat.kneu.edu.ua"
 	}
 
 	return loadedConfig, nil

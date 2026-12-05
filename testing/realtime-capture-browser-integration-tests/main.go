@@ -61,7 +61,8 @@ func main() {
 	}
 
 	fmt.Printf("::add-mask::%s\n", teacherWithActiveLesson.Password)
-	fmt.Printf("Teacher with active lesson: %+v\n", teacherWithActiveLesson)
+	fmt.Printf("::add-mask::%s\n", teacherWithActiveLesson.Login)
+	fmt.Printf("Teacher with active lesson: %+v\n", teacherWithActiveLesson.maskedForLog())
 
 	teacherSession = NewTeacherSession(teacherWithActiveLesson)
 
@@ -116,7 +117,8 @@ func TestCustomGroup(t *testing.T) {
 	}
 
 	fmt.Printf("::add-mask::%s\n", teacherWithActiveLesson.Password)
-	fmt.Printf("Teacher with active lesson in custom group: %+v\n", teacherWithActiveLesson)
+	fmt.Printf("::add-mask::%s\n", teacherWithActiveLesson.Login)
+	fmt.Printf("Teacher with active lesson in custom group: %+v\n", teacherWithActiveLesson.maskedForLog())
 
 	teacherSession = NewTeacherSession(teacherWithActiveLesson)
 	if !assert.True(t, teacherSession.IsCustomGroup) {

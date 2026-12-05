@@ -1,15 +1,32 @@
 package main
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
+	"errors"
 	"fmt"
-	_ "github.com/nakagami/firebirdsql"
+	"io"
+	"net"
 	"strings"
+	"syscall"
 	"time"
+
+	_ "github.com/nakagami/firebirdsql"
+)
+
+// The connection from CI (through the VPN) to the Dekanat DB is sometimes reset
+// ("read: connection reset by peer"), so the work with the DB is retried
+// on a new connection.
+var (
+	dbAttempts       = 5
+	dbRetryDelay     = 3 * time.Second // multiplied by the attempt number
+	dbAttemptTimeout = 60 * time.Second
 )
 
 type DekanatRepository struct {
 	db     *sql.DB
+	dsn    string
 	secret string
 }
 
@@ -30,29 +47,132 @@ type TeacherWithActiveLesson struct {
 	Password       string
 }
 
+// maskedForLog returns a copy that is safe to print: the CI logs of this repo are public.
+func (record TeacherWithActiveLesson) maskedForLog() TeacherWithActiveLesson {
+	record.Login = "***"
+	record.Password = "***"
+	return record
+}
+
 func NewDekanatRepository(dsn string, secret string) (*DekanatRepository, error) {
-	db, err := sql.Open("firebirdsql", dsn)
-	if err != nil {
-		return nil, err
-	}
-
-	err = db.Ping()
-	if err != nil {
-		return nil, err
-	}
-
-	return &DekanatRepository{
-		db:     db,
+	r := &DekanatRepository{
+		dsn:    dsn,
 		secret: secret,
-	}, nil
+	}
+
+	err := r.withRetry("connect to Dekanat DB", func(ctx context.Context) error {
+		return nil // withRetry connects and pings before it calls this
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return r, nil
 }
 
 func (r *DekanatRepository) Close() error {
+	if r.db == nil {
+		return nil
+	}
 	return r.db.Close()
 }
 
+// connect opens a new connection pool unless there is one, and checks that the DB answers.
+func (r *DekanatRepository) connect(ctx context.Context) error {
+	if r.db != nil {
+		return nil
+	}
+
+	db, err := sql.Open("firebirdsql", r.dsn)
+	if err != nil {
+		return err
+	}
+
+	err = db.PingContext(ctx)
+	if err != nil {
+		_ = db.Close()
+		return err
+	}
+
+	r.db = db
+	return nil
+}
+
+// disconnect drops the connection pool, so the next attempt opens a new TCP connection.
+func (r *DekanatRepository) disconnect() {
+	if r.db != nil {
+		_ = r.db.Close()
+		r.db = nil
+	}
+}
+
+// withRetry runs fn on a connected DB. A connection error (see isConnectionError)
+// is retried on a new connection up to dbAttempts times; any other error,
+// e.g. an SQL error or sql.ErrNoRows, is returned at once.
+func (r *DekanatRepository) withRetry(action string, fn func(ctx context.Context) error) error {
+	return retryOnConnectionError(action, func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), dbAttemptTimeout)
+		defer cancel()
+
+		err := r.connect(ctx)
+		if err == nil {
+			err = fn(ctx)
+		}
+		if err != nil && isConnectionError(err) {
+			r.disconnect()
+		}
+		return err
+	})
+}
+
+func retryOnConnectionError(action string, attemptFn func() error) error {
+	for attempt := 1; ; attempt++ {
+		err := attemptFn()
+		if err == nil || !isConnectionError(err) || attempt >= dbAttempts {
+			return err
+		}
+
+		delay := time.Duration(attempt) * dbRetryDelay
+		fmt.Printf("%s: attempt %d of %d failed with connection error, retry in %s: %v\n",
+			action, attempt, dbAttempts, delay, err)
+		time.Sleep(delay)
+	}
+}
+
+// isConnectionError reports whether err is a failure of the connection to the DB,
+// not of the SQL itself: only such errors are worth retrying on a new connection.
+func isConnectionError(err error) bool {
+	if err == nil || errors.Is(err, sql.ErrNoRows) {
+		return false
+	}
+
+	if errors.Is(err, driver.ErrBadConn) ||
+		errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.EPIPE) {
+		return true
+	}
+
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+
+	// in case the driver formats a network error into its own message instead of wrapping it
+	message := err.Error()
+	return strings.Contains(message, "connection reset by peer") || strings.Contains(message, "broken pipe")
+}
+
 func (r *DekanatRepository) GetTeacherWithActiveLesson() *TeacherWithActiveLesson {
-	row := r.db.QueryRow(`
+	record := &TeacherWithActiveLesson{
+		IsCustomGroup: false,
+	}
+
+	err := r.withRetry("fetch teacher with active lesson", func(ctx context.Context) error {
+		return r.db.QueryRowContext(ctx, `
 		SELECT FIRST 1
 			T_PRJURN.ID,
 			T_PRJURN.DATEZAN,
@@ -80,35 +200,25 @@ func (r *DekanatRepository) GetTeacherWithActiveLesson() *TeacherWithActiveLesso
 		  AND T_PRJURN.ID_CG IS NULL -- не віртуальна група (не вибіркова дисципліна)
 		  AND (SELECT FIRST 1 1 FROM T_EV_6 WHERE T_PD_CMS.ID = T_EV_6.XI_2) IS NULL -- семестрові (екземенаційні) бали відсутні
 		ORDER BY T_PRJURN.DATEZAN DESC, T_PRJURN.ID DESC
-`, r.secret, r.secret)
-
-	if row.Err() != nil {
-		fmt.Println("failed to fetch teacher with active lesson", row.Err())
-		return nil
-	}
-
-	record := &TeacherWithActiveLesson{
-		IsCustomGroup: false,
-	}
-
-	err := row.Scan(
-		&record.LessonId,
-		&record.LessonDate,
-		&record.DisciplineId,
-		&record.GrpId,
-		&record.GroupName,
-		&record.DisciplineName,
-		&record.Semester,
-		&record.TeacherId,
-		&record.Ln,
-		&record.Fn,
-		&record.Pn,
-		&record.Login,
-		&record.Password,
-	)
+`, r.secret, r.secret).Scan(
+			&record.LessonId,
+			&record.LessonDate,
+			&record.DisciplineId,
+			&record.GrpId,
+			&record.GroupName,
+			&record.DisciplineName,
+			&record.Semester,
+			&record.TeacherId,
+			&record.Ln,
+			&record.Fn,
+			&record.Pn,
+			&record.Login,
+			&record.Password,
+		)
+	})
 
 	if err != nil {
-		fmt.Println("failed to scan teacher with active lesson in regular group", err)
+		fmt.Println("failed to fetch teacher with active lesson in regular group", err)
 		return nil
 	}
 
@@ -116,7 +226,12 @@ func (r *DekanatRepository) GetTeacherWithActiveLesson() *TeacherWithActiveLesso
 }
 
 func (r *DekanatRepository) GetTeacherWithActiveLessonInCustomGroup() *TeacherWithActiveLesson {
-	row := r.db.QueryRow(`
+	record := &TeacherWithActiveLesson{
+		IsCustomGroup: true,
+	}
+
+	err := r.withRetry("fetch teacher with active lesson in custom group", func(ctx context.Context) error {
+		return r.db.QueryRowContext(ctx, `
 		SELECT FIRST 1
 			T_PRJURN.ID_ZANCG,
 			T_PRJURN.DATEZAN,
@@ -145,37 +260,28 @@ func (r *DekanatRepository) GetTeacherWithActiveLessonInCustomGroup() *TeacherWi
 		  AND (SELECT FIRST 1 1 FROM T_EV_6 WHERE T_PD_CMS.ID = T_EV_6.XI_2) IS NULL -- семестрові (екземенаційні) бали відсутні
 		ORDER BY T_PRJURN.DATEZAN DESC, T_PRJURN.ID DESC
 
-`, r.secret, r.secret)
-
-	if row.Err() != nil {
-		fmt.Println("failed to fetch teacher with active lesson", row.Err())
-		return nil
-	}
-
-	record := &TeacherWithActiveLesson{
-		IsCustomGroup: true,
-	}
-
-	err := row.Scan(
-		&record.LessonId,
-		&record.LessonDate,
-		&record.DisciplineId,
-		&record.GrpId,
-		&record.GroupName,
-		&record.DisciplineName,
-		&record.Semester,
-		&record.TeacherId,
-		&record.Ln,
-		&record.Fn,
-		&record.Pn,
-		&record.Login,
-		&record.Password,
-	)
+`, r.secret, r.secret).Scan(
+			&record.LessonId,
+			&record.LessonDate,
+			&record.DisciplineId,
+			&record.GrpId,
+			&record.GroupName,
+			&record.DisciplineName,
+			&record.Semester,
+			&record.TeacherId,
+			&record.Ln,
+			&record.Fn,
+			&record.Pn,
+			&record.Login,
+			&record.Password,
+		)
+	})
 
 	if err != nil {
-		fmt.Println("failed to scan teacher with active lesson in custom group", err)
+		fmt.Println("failed to fetch teacher with active lesson in custom group", err)
 		return nil
 	}
+
 	return trimInTeacherWithActiveLesson(record)
 }
 
