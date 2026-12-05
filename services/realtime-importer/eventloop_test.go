@@ -6,6 +6,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"github.com/stretchr/testify/mock"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -58,13 +59,19 @@ func TestEventLoopExecute(t *testing.T) {
 			return nil
 		}).Once()
 
-		editedLessonsImporter.On("Execute", matchContext).Once().Return()
-		createdLessonsImporter.On("Execute", matchContext).Once().Return()
-		updatedScoresImporter.On("Execute", matchContext).Once().Return()
-		deletedScoresImporter.On("Execute", matchContext).Once().Return()
+		// execute() starts the workers in goroutines and does not wait for them:
+		// count their calls to assert only once all of them have run
+		var executed sync.WaitGroup
+		executed.Add(6)
+		markExecuted := func(mock.Arguments) { executed.Done() }
 
-		deleter.On("Execute", matchContext).Once().Return()
-		currentYearWatcher.On("Execute", matchContext).Once().Return()
+		editedLessonsImporter.On("Execute", matchContext).Run(markExecuted).Once().Return()
+		createdLessonsImporter.On("Execute", matchContext).Run(markExecuted).Once().Return()
+		updatedScoresImporter.On("Execute", matchContext).Run(markExecuted).Once().Return()
+		deletedScoresImporter.On("Execute", matchContext).Run(markExecuted).Once().Return()
+
+		deleter.On("Execute", matchContext).Run(markExecuted).Once().Return()
+		currentYearWatcher.On("Execute", matchContext).Run(markExecuted).Once().Return()
 
 		eventLoop := EventLoop{
 			out:                    out,
@@ -88,6 +95,18 @@ func TestEventLoopExecute(t *testing.T) {
 		case <-timeout:
 			t.Fatal("Test didn't finish in time")
 		case <-done:
+		}
+
+		allExecuted := make(chan struct{})
+		go func() {
+			executed.Wait()
+			close(allExecuted)
+		}()
+
+		select {
+		case <-timeout:
+			t.Fatal("The workers were not executed in time")
+		case <-allExecuted:
 		}
 
 		editedLessonsImporter.AssertExpectations(t)
