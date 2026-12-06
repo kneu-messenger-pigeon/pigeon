@@ -8,7 +8,7 @@ docker run -p 3050:3050 --name dekanat-db-mock --rm -e ISC_PASSWORD=test dekanat
 
 ### Test
 Builds the image, waits for the container to become healthy, connects to `dekanat.fdb`
-the way pigeon-app does and checks that every table and row from `schema/*.sql` is there.
+the way pigeon-deploy does and checks that every table and row from `schema/*.sql` is there.
 Requires Docker.
 ```shell
 go test -v .

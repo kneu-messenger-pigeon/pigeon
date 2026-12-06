@@ -3,10 +3,8 @@
 Services, libraries and tests of KNEU Messenger Pigeon in one Go module,
 `github.com/kneu-messenger-pigeon/pigeon`.
 
-> **Migration in progress.** This repository replaces 25 repositories of the
-> organization; their history is imported, their tags are not. Until the
-> cutover, the old repositories still release the production images: the
-> images built here are tagged `mono-test`, which nothing deploys.
+This repository replaces 25 repositories of the organization: their history is
+imported, their tags are not. Since 2026-12-06 it releases the production images.
 
 ## Layout
 
@@ -21,13 +19,13 @@ Services, libraries and tests of KNEU Messenger Pigeon in one Go module,
 | `pkg/filestorage` | A value kept in a file, cached in memory | fileStorage |
 | `pkg/victoriametricsinit` | VictoriaMetrics setup | victoria-metrics-init |
 | `services/<name>` | One Docker image each, `ghcr.io/kneu-messenger-pigeon/<name>` | same name |
-| `testing/integration-testing` | Integration tests run by pigeon-app | integration-testing |
+| `testing/integration-testing` | Integration tests run by pigeon-deploy | integration-testing |
 | `testing/dekanat-db-mock` | Firebird image with the Dekanat schema | dekanat-db-mock |
 | `testing/realtime-capture-browser-integration-tests` | Browser tests of realtime-capture | same name |
 | `deploy/dev` | Local environment: Kafka, Redis, init-kafka | dev-enviroment |
 | `build/Dockerfile` | Dockerfile of the Go services | github-workflows |
 
-Deployment stays in [pigeon-app](https://github.com/kneu-messenger-pigeon/pigeon-app),
+Deployment stays in [pigeon-deploy](https://github.com/kneu-messenger-pigeon/pigeon-deploy),
 and [realtime-capture](https://github.com/kneu-messenger-pigeon/realtime-capture)
 stays a repository of its own.
 
@@ -49,15 +47,16 @@ The `test` build tag excludes each service's `main.go` from the tests.
 - **[Release](.github/workflows/release.yaml)**, on push to `main`: the tests, then
   the images of [build/images](build/images) whose build inputs the push changed,
   pushed to `ghcr.io/kneu-messenger-pigeon/<name>`. One `image-built` dispatch then
-  has [pigeon-app](https://github.com/kneu-messenger-pigeon/pigeon-app) test and
+  has [pigeon-deploy](https://github.com/kneu-messenger-pigeon/pigeon-deploy) test and
   deploy them. Run it by hand to rebuild all the images or some of them.
 - **[Browser tests](.github/workflows/run-browser-integration-tests.yaml)** of
   realtime-capture: weekly during the semesters, after each deploy of
   realtime-capture and after their image changes.
 
-The repository variable `RELEASE_TO_PRODUCTION` switches production on: until it
-is `true`, images are tagged `mono-test`, pigeon-app is not dispatched, and the
-scheduled and dispatched browser tests are skipped.
+The repository variable `RELEASE_TO_PRODUCTION` is `true`. Removing it takes this
+repository out of production, to roll back to the old repositories: images are
+then tagged `mono-test`, pigeon-deploy is not dispatched, and the scheduled and
+dispatched browser tests are skipped.
 
 ```sh
 build/images.sh changed origin/main   # the images the local changes affect

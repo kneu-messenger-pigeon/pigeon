@@ -3,11 +3,11 @@ name: Release
 # On push to main: tests the module, then builds and pushes the images of build/images whose
 # build inputs the push changed (see build/images.sh).
 #
-# Until the cutover, the old repositories release the production images: the images built
-# here are tagged mono-test, which nothing deploys. Setting the repository variable
-# RELEASE_TO_PRODUCTION to true makes this repository their source: the images are tagged
-# main, pigeon-app is dispatched image-built to test and deploy them, and the browser tests
-# run when their image changed.
+# With the repository variable RELEASE_TO_PRODUCTION set to true, this repository releases
+# the production images: they are tagged main, pigeon-deploy is dispatched image-built to
+# test and deploy them, and the browser tests run when their image changed. Without it (to
+# roll back to the old repositories, which push the same image names), the images built here
+# are tagged mono-test, which nothing deploys.
 
 on:
   push:
@@ -145,20 +145,20 @@ jobs:
             USER=${{ matrix.image.user }}
             SERVICE_PATH=${{ matrix.image.dir }}
 
-  dispatch-pigeon-app:
-    name: Dispatch image-built to pigeon-app
+  dispatch-pigeon-deploy:
+    name: Dispatch image-built to pigeon-deploy
     needs: [images, build]
-    # pigeon-app takes the digests of all the images, so one dispatch covers every image built
+    # pigeon-deploy takes the digests of all the images, so one dispatch covers every image built
     if: >-
       ${{ !cancelled() && needs.build.result != 'skipped' &&
       vars.RELEASE_TO_PRODUCTION == 'true' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Pigeon App Repository Dispatch
+      - name: Pigeon Deploy Repository Dispatch
         uses: peter-evans/repository-dispatch@v4
         with:
           token: ${{ secrets.TOKEN_TO_RUN_GITHUB_ACTION }}
-          repository: kneu-messenger-pigeon/pigeon-app
+          repository: kneu-messenger-pigeon/pigeon-deploy
           event-type: image-built
           client-payload: '{"images": "${{ needs.images.outputs.names }}", "sha": "${{ github.sha }}"}'
 
