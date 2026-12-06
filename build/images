@@ -19,11 +19,7 @@ init-kafka                                  services/init-kafka                 
 # read them but not write them.
 realtime-importer                           services/realtime-importer                      root
 score-storage-api                           services/score-storage-api
-secondary-db-disciplines-importer           services/secondary-db-disciplines-importer
-secondary-db-lessons-importer               services/secondary-db-lessons-importer
-secondary-db-scores-importer                services/secondary-db-scores-importer
-# root for the same reason as realtime-importer: /storage/storage.json in its production volume
-secondary-db-watcher                        services/secondary-db-watcher                   root
+secondary-db-importer                       services/secondary-db-importer
 storage-writer                              services/storage-writer
 telegram-app                                services/telegram-app
 dekanat-db-mock                             testing/dekanat-db-mock

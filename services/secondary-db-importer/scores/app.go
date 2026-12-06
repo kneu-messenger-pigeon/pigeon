@@ -1,0 +1,41 @@
+package scores
+
+import (
+	"context"
+	"database/sql"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"io"
+	"time"
+)
+
+// ConsumerGroup of the meta events reader: keep it, the offsets committed in it say which events are processed.
+const ConsumerGroup = "secondary-db-scores-importer"
+
+const dateFormat = "2006-01-02 15:04:05"
+
+type ImporterInterface interface {
+	execute(startDatetime time.Time, endDatetime time.Time, year int) error
+}
+
+// Run imports, for each SecondaryDbLessonProcessedEvent, the scores of its date range to the raw scores topic
+// with workerPoolSize workers, then sends SecondaryDbScoreProcessedEvent, until ctx is done or an error happens.
+func Run(
+	ctx context.Context, out io.Writer, db *sql.DB, reader events.ReaderInterface,
+	rawScoresWriter events.WriterInterface, metaEventsWriter events.WriterInterface, workerPoolSize int,
+) error {
+	return EventLoop{
+		out:    out,
+		reader: reader,
+		importer: &ScoresImporter{
+			out:            out,
+			db:             db,
+			writer:         rawScoresWriter,
+			chunkInterval:  time.Hour * 8,
+			workerPoolSize: workerPoolSize,
+			writeThreshold: 500,
+		},
+		metaEventbus: &MetaEventbus{
+			writer: metaEventsWriter,
+		},
+	}.execute(ctx)
+}

@@ -41,7 +41,8 @@ The `test` build tag excludes each service's `main.go` from the tests.
 
 - **[Test](.github/workflows/test.yaml)**, on pull requests: `go vet` and the tests
   of the whole module. [build/coverage-gate.sh](build/coverage-gate.sh) checks the
-  coverage of each unit's own package: 100%, or 0 under `testing/`.
+  coverage of each unit: 100%, or 0 under `testing/`. A unit is a directory under `pkg/`,
+  `services/` or `testing/`; the packages nested in a service count towards it.
 - **[Release](.github/workflows/release.yaml)**, on push to `main`: the tests, then
   the images of [build/images](build/images) whose build inputs the push changed,
   pushed to `ghcr.io/kneu-messenger-pigeon/<name>`. One `image-built` dispatch then
