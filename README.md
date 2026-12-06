@@ -53,7 +53,9 @@ The `test` build tag excludes each service's `main.go` from the tests.
   the images of [build/images](build/images) whose build inputs the push changed,
   pushed to `ghcr.io/kneu-messenger-pigeon/<name>`. One `image-built` dispatch then
   has [pigeon-deploy](https://github.com/kneu-messenger-pigeon/pigeon-deploy) test and
-  deploy them. Run it by hand to rebuild all the images or some of them.
+  deploy them. Run it by hand to rebuild all the images or some of them. The build of a Go
+  service starts from the Go build cache its last build left, kept with actions/cache: Docker's
+  own cache keeps the layers, not the cache mounts of build/Dockerfile.
 - **[Browser tests](.github/workflows/run-browser-integration-tests.yaml)** of
   realtime-capture. They depend on the Dekanat, a system outside this project, so they
   run only when what they test changes: after each deploy of realtime-capture, and
