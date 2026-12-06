@@ -9,9 +9,6 @@ import (
 	"time"
 )
 
-const healthCheckScript = `#!/usr/bin/env sh
-kafka-topics.sh --bootstrap-server localhost:9092 --topic "%s" --describe`
-
 var connectRetryInterval = time.Second * 2
 
 func initKafka() error {
@@ -21,9 +18,6 @@ func initKafka() error {
 
 	kafkaHost := os.Getenv("KAFKA_HOST")
 	fmt.Println("Kafka host: " + kafkaHost)
-
-	healthCheckScriptPath := os.Getenv("CREATE_HEALTHCHECK_SCRIPT")
-	fmt.Println("Healthcheck script path: " + healthCheckScriptPath)
 
 	conn, err := waitStartKafka(kafkaHost)
 
@@ -60,10 +54,6 @@ func initKafka() error {
 			err = conn.CreateTopics(createTopicsConfigs...)
 			fmt.Printf("Create topics error: %v\n", err)
 		}
-
-		if err == nil {
-			err = createHealthcheckScript(healthCheckScriptPath)
-		}
 	}
 
 	finishTimeout, _ := time.ParseDuration(os.Getenv("FINISH_TIMEOUT"))
@@ -71,24 +61,6 @@ func initKafka() error {
 	time.Sleep(finishTimeout)
 
 	return err
-}
-
-func createHealthcheckScript(healthCheckScriptPath string) (err error) {
-	if healthCheckScriptPath != "" {
-		var healthCheckScriptFile *os.File
-		healthCheckScriptFile, err = os.Create(healthCheckScriptPath)
-		if err == nil {
-			_, err = healthCheckScriptFile.WriteString(fmt.Sprintf(healthCheckScript, events.GetTopics()[0]))
-			healthCheckScriptFile.Close()
-			if err == nil {
-				err = os.Chmod(healthCheckScriptPath, 0755)
-			}
-		}
-
-		fmt.Fprintf(os.Stderr, "Create healthcheck script error: %v\n", err)
-	}
-
-	return
 }
 
 func waitStartKafka(kafkaHost string) (conn *kafka.Conn, err error) {
