@@ -37,11 +37,6 @@ jobs:
     env:
       COMPOSE_URL: https://${{ github.token }}@raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/testing/realtime-capture-browser-integration-tests/docker-compose.yml
     steps:
-      - name: Ping start
-        # as when it was a job of its own: a failed ping does not stop the tests
-        continue-on-error: true
-        run: curl -m 10 --retry 5 ${{ secrets.PING_URL }}/start
-
       # Cloudsmith stopped serving the Infisical CLI on 2026-09-16,
       # its apt repo moved to artifacts-cli.infisical.com.
       # `shell: bash` adds pipefail: a failed download fails this step.
@@ -93,11 +88,3 @@ jobs:
         with:
           name: Check results
           path: workdir/
-
-      - name: Ping success
-        if: success()
-        run: curl -m 10 --retry 5 ${{ secrets.PING_URL }}
-
-      - name: Ping failure
-        if: failure()
-        run: curl -m 10 --retry 5 ${{ secrets.PING_URL }}/fail
