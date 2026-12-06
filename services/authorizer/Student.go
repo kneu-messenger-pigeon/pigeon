@@ -1,4 +1,4 @@
-package dto
+package main
 
 import "github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 

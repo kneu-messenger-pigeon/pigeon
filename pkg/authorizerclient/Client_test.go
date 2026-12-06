@@ -2,8 +2,8 @@ package authorizerclient
 
 import (
 	"github.com/h2non/gock"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerclient/mocks"
-	"github.com/kneu-messenger-pigeon/pigeon/services/authorizer/dto"
 	"github.com/stretchr/testify/assert"
 	"net/url"
 	"testing"
@@ -29,7 +29,7 @@ func TestClient_GetAuthUrl(t *testing.T) {
 			MatchType("url").
 			BodyString(expectedPost).
 			Reply(200).
-			JSON(dto.GetAuthUrlResponse{
+			JSON(authorizerapi.GetAuthUrlResponse{
 				AuthUrl:  expectedOauthUrl,
 				ExpireAt: expectedExpireAt,
 			})

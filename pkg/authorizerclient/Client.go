@@ -3,7 +3,7 @@ package authorizerclient
 import (
 	"encoding/json"
 	"errors"
-	"github.com/kneu-messenger-pigeon/pigeon/services/authorizer/dto"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerapi"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,7 +23,7 @@ type Client struct {
 }
 
 func (client *Client) GetAuthUrl(userId string, redirectUri string) (string, time.Time, error) {
-	getAuthUrlResponse := dto.GetAuthUrlResponse{}
+	getAuthUrlResponse := authorizerapi.GetAuthUrlResponse{}
 
 	postData := "client=" + url.QueryEscape(client.ClientName) + "&client_user_id=" + url.QueryEscape(userId)
 	if redirectUri != "" {
