@@ -49,5 +49,11 @@ Environment variables, or a `.env` file in the working directory (see [.env.exam
 
 `STORAGE_FILE` keeps the last state of the DB the watcher saw. The image declares `/storage` a
 volume: mount the same volume there on each deploy. With an empty one the watcher takes the DB as
-new, and the current education year is imported again from August 1 (the disciplines from two years
-before). The image runs as root, as the watcher did.
+new and sends it with a zero previous time: the lessons and scores importers then import all the DB
+holds, which is the current education year, and the disciplines importer the years from August
+two years before. The scores importer walks that range back in 8-hour chunks, down to year 1, so
+most of its queries find nothing.
+
+The image runs as nobody. A new volume takes `/storage` from the image, writable by any user; a
+volume whose files root created, as the volume of `secondary-db-watcher` did, cannot be written by
+nobody: give the service a new volume, or `chown -R 65534:65534` the old one.
