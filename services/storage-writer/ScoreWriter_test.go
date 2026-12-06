@@ -15,6 +15,8 @@ import (
 )
 
 func TestWriteScore(t *testing.T) {
+	ctx := context.Background()
+
 	header := events.ScoreHeader{
 		StudentId:    123,
 		LessonId:     150,
@@ -52,6 +54,8 @@ func TestWriteScore(t *testing.T) {
 	firstPartUpdatedAtValue := "1" + strconv.Itoa(int(firstPartUpdatedAt.Unix()))
 	secondPartUpdatedAtValue := "1" + strconv.Itoa(int(secondPartUpdatedAt.Unix()))
 
+	absentValue := strconv.Itoa(int(IsAbsentScoreValue))
+
 	newScoreWriter := func(t *testing.T, redisClient redis.UniversalClient) (*ScoreWriter, *MockScoresChangesFeedWriterInterface) {
 		scoresChangesFeedWriter := NewMockScoresChangesFeedWriterInterface(t)
 		scoreWriter := &ScoreWriter{
@@ -59,6 +63,58 @@ func TestWriteScore(t *testing.T) {
 		}
 		scoreWriter.setRedis(redisClient)
 		return scoreWriter, scoresChangesFeedWriter
+	}
+
+	// projection is what the writer keeps of one student's discipline in Redis
+	type projection struct {
+		scores map[string]string
+		// total is nil when the student has no member in the discipline totals
+		total       *float64
+		updatedAt   string
+		disciplines []string
+	}
+
+	total := func(value float64) *float64 {
+		return &value
+	}
+
+	setProjection := func(t *testing.T, redisClient *redis.Client, stored projection) {
+		if len(stored.scores) != 0 {
+			assert.NoError(t, redisClient.HSet(ctx, studentDisciplineScoresKey, stored.scores).Err())
+		}
+		if stored.total != nil {
+			assert.NoError(t, redisClient.ZAdd(ctx, disciplineTotalsKey, redis.Z{Score: *stored.total, Member: "123"}).Err())
+		}
+		if stored.updatedAt != "" {
+			assert.NoError(t, redisClient.Set(ctx, disciplineSemesterUpdatedAtKey, stored.updatedAt, 0).Err())
+		}
+		for _, discipline := range stored.disciplines {
+			assert.NoError(t, redisClient.SAdd(ctx, studentDisciplinesKey, discipline).Err())
+		}
+	}
+
+	assertProjection := func(t *testing.T, redisClient *redis.Client, expected projection) {
+		scores := redisClient.HGetAll(ctx, studentDisciplineScoresKey).Val()
+		if expected.scores == nil {
+			expected.scores = map[string]string{}
+		}
+		assert.Equal(t, expected.scores, scores)
+
+		storedTotal, err := redisClient.ZScore(ctx, disciplineTotalsKey, "123").Result()
+		if expected.total == nil {
+			assert.ErrorIs(t, err, redis.Nil, "the student has no total")
+		} else {
+			assert.NoError(t, err)
+			assert.Equal(t, *expected.total, storedTotal)
+		}
+
+		assert.Equal(t, expected.updatedAt, redisClient.Get(ctx, disciplineSemesterUpdatedAtKey).Val())
+
+		disciplines := redisClient.SMembers(ctx, studentDisciplinesKey).Val()
+		if expected.disciplines == nil {
+			expected.disciplines = []string{}
+		}
+		assert.ElementsMatch(t, expected.disciplines, disciplines)
 	}
 
 	t.Run("general expectation score", func(t *testing.T) {
@@ -85,519 +141,231 @@ func TestWriteScore(t *testing.T) {
 		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
 	})
 
-	t.Run("write score", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
-				makePart(1, events.ScoreValue{Value: 2.5}),
+	testCases := []struct {
+		name  string
+		parts []events.ScorePart
+		// stored is the projection before the write, expected after it
+		stored   projection
+		expected projection
+		// previous are the stored states that the changed halves replaced, by LessonPart; no entry, no change
+		previous map[uint8]events.ScoreValue
+	}{
+		{
+			name:  "write score",
+			parts: []events.ScorePart{makePart(1, events.ScoreValue{Value: 2.5})},
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "2.5"},
+				total:       total(2.5),
+				updatedAt:   firstPartUpdatedAtValue,
+				disciplines: []string{"234"},
 			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).RedisNil()
-		redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).RedisNil()
-
-		redisMock.ExpectTxPipeline()
-		redisMock.ExpectSet(disciplineSemesterUpdatedAtKey, firstPartUpdatedAtValue, 0).SetVal("OK")
-		redisMock.ExpectHSet(studentDisciplineScoresKey, firstLessonKey, 2.5).SetVal(1)
-		redisMock.ExpectZIncrBy(disciplineTotalsKey, 2.5, "123").SetVal(1)
-		redisMock.ExpectTxPipelineExec()
-
-		redisMock.ExpectSIsMember(studentDisciplinesKey, uint(234)).SetVal(false)
-		redisMock.ExpectSAdd(studentDisciplinesKey, uint(234)).SetVal(1)
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-		scoresChangesFeedWriter.On("addToQueue", events.ScoreChangedEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePartChange{
-				{ScorePart: event.Parts[0], Previous: events.ScoreValue{IsDeleted: true}},
-			},
-		}).Once()
-
-		err := scoreWriter.write(&event)
-
-		assert.NoError(t, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-	})
-
-	t.Run("write both halves", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
+			previous: map[uint8]events.ScoreValue{1: {IsDeleted: true}},
+		},
+		{
+			// both halves change in one write, with one diff to the total;
+			// the update time is the latest of the halves, here the first one's
+			name: "write both halves",
+			parts: []events.ScorePart{
 				makePart(1, events.ScoreValue{Value: 2.5}),
 				makePart(2, events.ScoreValue{Value: 4}),
 			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).RedisNil()
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).SetVal("3")
-		redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).SetVal("1" + strconv.Itoa(int(firstPartUpdatedAt.Unix()-60)))
-
-		// one transaction for both halves, with one ZINCRBY of their summed diff;
-		// the update time is the latest of the halves, here the first one's
-		redisMock.ExpectTxPipeline()
-		redisMock.ExpectSet(disciplineSemesterUpdatedAtKey, firstPartUpdatedAtValue, 0).SetVal("OK")
-		redisMock.ExpectHSet(studentDisciplineScoresKey, firstLessonKey, 2.5).SetVal(1)
-		redisMock.ExpectHSet(studentDisciplineScoresKey, secondLessonKey, 4.0).SetVal(0)
-		redisMock.ExpectZIncrBy(disciplineTotalsKey, 3.5, "123").SetVal(1)
-		redisMock.ExpectTxPipelineExec()
-
-		redisMock.ExpectSIsMember(studentDisciplinesKey, uint(234)).SetVal(true)
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-		scoresChangesFeedWriter.On("addToQueue", events.ScoreChangedEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePartChange{
-				{ScorePart: event.Parts[0], Previous: events.ScoreValue{IsDeleted: true}},
-				{ScorePart: event.Parts[1], Previous: events.ScoreValue{Value: 3}},
+			stored: projection{
+				scores:      map[string]string{secondLessonKey: "3"},
+				total:       total(3),
+				updatedAt:   "1" + strconv.Itoa(int(firstPartUpdatedAt.Unix()-60)),
+				disciplines: []string{"234"},
 			},
-		}).Once()
-
-		err := scoreWriter.write(&event)
-
-		assert.NoError(t, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-	})
-
-	t.Run("write one of two halves changed", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "2.5", secondLessonKey: "4"},
+				total:       total(6.5),
+				updatedAt:   firstPartUpdatedAtValue,
+				disciplines: []string{"234"},
+			},
+			previous: map[uint8]events.ScoreValue{1: {IsDeleted: true}, 2: {Value: 3}},
+		},
+		{
+			// the update time is that of the changed half, not of the later unchanged one
+			name: "write one of two halves changed",
+			parts: []events.ScorePart{
 				makePart(1, events.ScoreValue{Value: 2.5}),
 				makePart(2, events.ScoreValue{Value: 5}),
 			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).SetVal("2.5")
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).SetVal("7")
-		redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).RedisNil()
-
-		// the update time is that of the changed half, not of the later unchanged one
-		redisMock.ExpectTxPipeline()
-		redisMock.ExpectSet(disciplineSemesterUpdatedAtKey, secondPartUpdatedAtValue, 0).SetVal("OK")
-		redisMock.ExpectHSet(studentDisciplineScoresKey, secondLessonKey, 5.0).SetVal(0)
-		redisMock.ExpectZIncrBy(disciplineTotalsKey, -2, "123").SetVal(1)
-		redisMock.ExpectTxPipelineExec()
-
-		redisMock.ExpectSIsMember(studentDisciplinesKey, uint(234)).SetVal(true)
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-		scoresChangesFeedWriter.On("addToQueue", events.ScoreChangedEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePartChange{
-				{ScorePart: event.Parts[1], Previous: events.ScoreValue{Value: 7}},
+			stored: projection{
+				scores:      map[string]string{firstLessonKey: "2.5", secondLessonKey: "7"},
+				total:       total(9.5),
+				disciplines: []string{"234"},
 			},
-		}).Once()
-
-		err := scoreWriter.write(&event)
-
-		assert.NoError(t, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-	})
-
-	t.Run("write not changed halves", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "2.5", secondLessonKey: "5"},
+				total:       total(7.5),
+				updatedAt:   secondPartUpdatedAtValue,
+				disciplines: []string{"234"},
+			},
+			previous: map[uint8]events.ScoreValue{2: {Value: 7}},
+		},
+		{
+			// an absence as stored, and a deletion of a half that the projection does not have:
+			// nothing is written, not even the discipline of the student
+			name: "write not changed halves",
+			parts: []events.ScorePart{
 				makePart(1, events.ScoreValue{IsAbsent: true}),
-				// already deleted from storage
 				makePart(2, events.ScoreValue{Value: 2.5, IsDeleted: true}),
 			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).SetVal(strconv.Itoa(int(IsAbsentScoreValue)))
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).RedisNil()
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-
-		err := scoreWriter.write(&event)
-
-		assert.NoError(t, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
-	})
-
-	t.Run("write not changed score", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
-				makePart(1, events.ScoreValue{Value: 2.5}),
+			stored: projection{
+				scores: map[string]string{firstLessonKey: absentValue},
 			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).SetVal("2.5")
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-
-		err := scoreWriter.write(&event)
-
-		assert.NoError(t, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
-	})
-
-	t.Run("delete half next to live one", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
+			expected: projection{
+				scores: map[string]string{firstLessonKey: absentValue},
+			},
+		},
+		{
+			name:  "write not changed score",
+			parts: []events.ScorePart{makePart(1, events.ScoreValue{Value: 2.5})},
+			stored: projection{
+				scores:    map[string]string{firstLessonKey: "2.5"},
+				total:     total(2.5),
+				updatedAt: secondPartUpdatedAtValue,
+			},
+			expected: projection{
+				scores:    map[string]string{firstLessonKey: "2.5"},
+				total:     total(2.5),
+				updatedAt: secondPartUpdatedAtValue,
+			},
+		},
+		{
+			name: "delete half next to live one",
+			parts: []events.ScorePart{
 				makePart(1, events.ScoreValue{Value: 5}),
 				makePart(2, events.ScoreValue{IsDeleted: true}),
 			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).SetVal("4")
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).SetVal("3.5")
-		redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).RedisNil()
-
-		redisMock.ExpectTxPipeline()
-		redisMock.ExpectSet(disciplineSemesterUpdatedAtKey, firstPartUpdatedAtValue, 0).SetVal("OK")
-		redisMock.ExpectHSet(studentDisciplineScoresKey, firstLessonKey, 5.0).SetVal(0)
-		redisMock.ExpectHDel(studentDisciplineScoresKey, secondLessonKey).SetVal(1)
-		redisMock.ExpectZIncrBy(disciplineTotalsKey, -2.5, "123").SetVal(1)
-		redisMock.ExpectTxPipelineExec()
-
-		redisMock.ExpectSIsMember(studentDisciplinesKey, uint(234)).SetVal(true)
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-		scoresChangesFeedWriter.On("addToQueue", events.ScoreChangedEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePartChange{
-				{ScorePart: event.Parts[0], Previous: events.ScoreValue{Value: 4}},
-				{ScorePart: event.Parts[1], Previous: events.ScoreValue{Value: 3.5}},
+			stored: projection{
+				scores:      map[string]string{firstLessonKey: "4", secondLessonKey: "3.5"},
+				total:       total(7.5),
+				disciplines: []string{"234"},
 			},
-		}).Once()
-
-		err := scoreWriter.write(&event)
-
-		assert.NoError(t, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-	})
-
-	t.Run("swap values of halves keeps total", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "5"},
+				total:       total(5),
+				updatedAt:   firstPartUpdatedAtValue,
+				disciplines: []string{"234"},
+			},
+			previous: map[uint8]events.ScoreValue{1: {Value: 4}, 2: {Value: 3.5}},
+		},
+		{
+			// the diffs of the halves cancel out, so the total is not touched: the student gets no member
+			name: "swap values of halves keeps total",
+			parts: []events.ScorePart{
 				makePart(1, events.ScoreValue{Value: 3.5}),
 				makePart(2, events.ScoreValue{Value: 4}),
 			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).SetVal("4")
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).SetVal("3.5")
-		redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).RedisNil()
-
-		// the diffs of the halves cancel out, so there is no ZINCRBY
-		redisMock.ExpectTxPipeline()
-		redisMock.ExpectSet(disciplineSemesterUpdatedAtKey, firstPartUpdatedAtValue, 0).SetVal("OK")
-		redisMock.ExpectHSet(studentDisciplineScoresKey, firstLessonKey, 3.5).SetVal(0)
-		redisMock.ExpectHSet(studentDisciplineScoresKey, secondLessonKey, 4.0).SetVal(0)
-		redisMock.ExpectTxPipelineExec()
-
-		redisMock.ExpectSIsMember(studentDisciplinesKey, uint(234)).SetVal(true)
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-		scoresChangesFeedWriter.On("addToQueue", events.ScoreChangedEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePartChange{
-				{ScorePart: event.Parts[0], Previous: events.ScoreValue{Value: 4}},
-				{ScorePart: event.Parts[1], Previous: events.ScoreValue{Value: 3.5}},
+			stored: projection{
+				scores: map[string]string{firstLessonKey: "4", secondLessonKey: "3.5"},
 			},
-		}).Once()
-
-		err := scoreWriter.write(&event)
-
-		assert.NoError(t, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-	})
-
-	t.Run("write absent", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "3.5", secondLessonKey: "4"},
+				updatedAt:   firstPartUpdatedAtValue,
+				disciplines: []string{"234"},
+			},
+			previous: map[uint8]events.ScoreValue{1: {Value: 4}, 2: {Value: 3.5}},
+		},
+		{
+			// an absent value adds nothing to the total, and replacing one subtracts nothing;
+			// the stored update time is newer, so it stays
+			name: "write absent",
+			parts: []events.ScorePart{
 				makePart(1, events.ScoreValue{IsAbsent: true}),
 				makePart(2, events.ScoreValue{Value: 3}),
 			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).RedisNil()
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).SetVal(strconv.Itoa(int(IsAbsentScoreValue)))
-		// emulate stored is newer than current one - so no SET operation
-		redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).SetVal("2" + strconv.Itoa(int(firstPartUpdatedAt.Unix())))
-
-		// an absent value adds nothing to the total, and replacing one subtracts nothing
-		redisMock.ExpectTxPipeline()
-		redisMock.ExpectHSet(studentDisciplineScoresKey, firstLessonKey, IsAbsentScoreValue).SetVal(1)
-		redisMock.ExpectHSet(studentDisciplineScoresKey, secondLessonKey, 3.0).SetVal(0)
-		redisMock.ExpectZIncrBy(disciplineTotalsKey, 3, "123").SetVal(1)
-		redisMock.ExpectTxPipelineExec()
-
-		redisMock.ExpectSIsMember(studentDisciplinesKey, uint(234)).SetVal(false)
-		redisMock.ExpectSAdd(studentDisciplinesKey, uint(234)).SetVal(1)
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-		scoresChangesFeedWriter.On("addToQueue", events.ScoreChangedEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePartChange{
-				{ScorePart: event.Parts[0], Previous: events.ScoreValue{IsDeleted: true}},
-				{ScorePart: event.Parts[1], Previous: events.ScoreValue{IsAbsent: true}},
+			stored: projection{
+				scores:    map[string]string{secondLessonKey: absentValue},
+				updatedAt: "2" + strconv.Itoa(int(firstPartUpdatedAt.Unix())),
 			},
-		}).Once()
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: absentValue, secondLessonKey: "3"},
+				total:       total(3),
+				updatedAt:   "2" + strconv.Itoa(int(firstPartUpdatedAt.Unix())),
+				disciplines: []string{"234"},
+			},
+			previous: map[uint8]events.ScoreValue{1: {IsDeleted: true}, 2: {IsAbsent: true}},
+		},
+		{
+			// values that a float32 does not hold exactly keep every digit, in the hash and in the total
+			name:  "write inexact value",
+			parts: []events.ScorePart{makePart(1, events.ScoreValue{Value: 3.3})},
+			stored: projection{
+				scores: map[string]string{firstLessonKey: strconv.FormatFloat(float64(float32(2.2)), 'f', -1, 64)},
+				total:  total(float64(float32(2.2)) + 10),
+			},
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "3.299999952316284"},
+				total:       total(float64(float32(2.2)) + 10 + (-float64(float32(2.2)) + float64(float32(3.3)))),
+				updatedAt:   firstPartUpdatedAtValue,
+				disciplines: []string{"234"},
+			},
+			previous: map[uint8]events.ScoreValue{1: {Value: 2.2}},
+		},
+	}
 
-		err := scoreWriter.write(&event)
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			redisClient := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+			setProjection(t, redisClient, testCase.stored)
 
-		assert.NoError(t, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-	})
+			event := events.ScoreEvent{ScoreHeader: header, Parts: testCase.parts}
 
-	t.Run("retry when the scores changed meanwhile", func(t *testing.T) {
+			scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
+			if len(testCase.previous) != 0 {
+				var changes []events.ScorePartChange
+				for _, part := range testCase.parts {
+					if previous, changed := testCase.previous[part.LessonPart]; changed {
+						changes = append(changes, events.ScorePartChange{ScorePart: part, Previous: previous})
+					}
+				}
+				scoresChangesFeedWriter.On("addToQueue", events.ScoreChangedEvent{
+					ScoreHeader: header,
+					Parts:       changes,
+				}).Once()
+			}
+
+			err := scoreWriter.write(&event)
+
+			assert.NoError(t, err)
+			assertProjection(t, redisClient, testCase.expected)
+			if len(testCase.previous) == 0 {
+				scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
+			}
+		})
+	}
+
+	t.Run("stored score is not a number", func(t *testing.T) {
+		redisClient := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+		stored := projection{
+			scores: map[string]string{firstLessonKey: "2.5", secondLessonKey: "four"},
+			total:  total(2.5),
+		}
+		setProjection(t, redisClient, stored)
+
 		event := events.ScoreEvent{
 			ScoreHeader: header,
 			Parts: []events.ScorePart{
-				makePart(1, events.ScoreValue{Value: 2.5}),
+				makePart(1, events.ScoreValue{Value: 3}),
 				makePart(2, events.ScoreValue{Value: 4}),
 			},
 		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).RedisNil()
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).RedisNil()
-		redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).RedisNil()
-
-		redisMock.ExpectTxPipeline()
-		redisMock.ExpectSet(disciplineSemesterUpdatedAtKey, firstPartUpdatedAtValue, 0).SetVal("OK")
-		redisMock.ExpectHSet(studentDisciplineScoresKey, firstLessonKey, 2.5).SetVal(1)
-		redisMock.ExpectHSet(studentDisciplineScoresKey, secondLessonKey, 4.0).SetVal(1)
-		redisMock.ExpectZIncrBy(disciplineTotalsKey, 6.5, "123").SetVal(1)
-		redisMock.ExpectTxPipelineExec().SetErr(redis.TxFailedErr)
-
-		// another writer has stored the first half meanwhile: the retry writes and reports only the second one
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).SetVal("2.5")
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).RedisNil()
-		redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).SetVal(firstPartUpdatedAtValue)
-
-		redisMock.ExpectTxPipeline()
-		redisMock.ExpectHSet(studentDisciplineScoresKey, secondLessonKey, 4.0).SetVal(1)
-		redisMock.ExpectZIncrBy(disciplineTotalsKey, 4, "123").SetVal(1)
-		redisMock.ExpectTxPipelineExec()
-
-		redisMock.ExpectSIsMember(studentDisciplinesKey, uint(234)).SetVal(true)
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-		scoresChangesFeedWriter.On("addToQueue", events.ScoreChangedEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePartChange{
-				{ScorePart: event.Parts[1], Previous: events.ScoreValue{IsDeleted: true}},
-			},
-		}).Once()
-
-		err := scoreWriter.write(&event)
-
-		assert.NoError(t, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-	})
-
-	t.Run("retry when the same halves stored meanwhile", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
-				makePart(1, events.ScoreValue{Value: 2.5}),
-				makePart(2, events.ScoreValue{Value: 4}),
-			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).RedisNil()
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).RedisNil()
-		redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).RedisNil()
-
-		redisMock.ExpectTxPipeline()
-		redisMock.ExpectSet(disciplineSemesterUpdatedAtKey, firstPartUpdatedAtValue, 0).SetVal("OK")
-		redisMock.ExpectHSet(studentDisciplineScoresKey, firstLessonKey, 2.5).SetVal(1)
-		redisMock.ExpectHSet(studentDisciplineScoresKey, secondLessonKey, 4.0).SetVal(1)
-		redisMock.ExpectZIncrBy(disciplineTotalsKey, 6.5, "123").SetVal(1)
-		redisMock.ExpectTxPipelineExec().SetErr(redis.TxFailedErr)
-
-		// another connector has stored both halves meanwhile, and it reports them: the retry has nothing
-		// to write and returns without EXEC, so the changes of the failed attempt must not be reported
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).SetVal("2.5")
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).SetVal("4")
-
 		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
 
 		err := scoreWriter.write(&event)
 
-		assert.NoError(t, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
-	})
-
-	t.Run("give up after max retries of transaction", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
-				makePart(1, events.ScoreValue{Value: 2.5}),
-			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		// every attempt queues the writes, but its EXEC fails: nothing is stored, so nothing is reported
-		for i := 0; i < maxWriteRetries; i++ {
-			redisMock.ExpectWatch(studentDisciplineScoresKey)
-			redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).RedisNil()
-			redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).RedisNil()
-
-			redisMock.ExpectTxPipeline()
-			redisMock.ExpectSet(disciplineSemesterUpdatedAtKey, firstPartUpdatedAtValue, 0).SetVal("OK")
-			redisMock.ExpectHSet(studentDisciplineScoresKey, firstLessonKey, 2.5).SetVal(1)
-			redisMock.ExpectZIncrBy(disciplineTotalsKey, 2.5, "123").SetVal(1)
-			redisMock.ExpectTxPipelineExec().SetErr(redis.TxFailedErr)
-		}
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-
-		err := scoreWriter.write(&event)
-
-		assert.ErrorIs(t, err, redis.TxFailedErr)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
-	})
-
-	t.Run("give up after max retries", func(t *testing.T) {
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
-				makePart(1, events.ScoreValue{Value: 2.5}),
-			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		for i := 0; i < maxWriteRetries; i++ {
-			redisMock.ExpectWatch(studentDisciplineScoresKey).SetErr(redis.TxFailedErr)
-		}
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-
-		err := scoreWriter.write(&event)
-
-		assert.ErrorIs(t, err, redis.TxFailedErr)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
-	})
-
-	t.Run("error on read score", func(t *testing.T) {
-		expectedError := errors.New("expected error")
-
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
-				makePart(1, events.ScoreValue{Value: 2.5}),
-				makePart(2, events.ScoreValue{Value: 4}),
-			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).RedisNil()
-		redisMock.ExpectHGet(studentDisciplineScoresKey, secondLessonKey).SetErr(expectedError)
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-
-		err := scoreWriter.write(&event)
-
-		assert.Equal(t, expectedError, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
-		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
-	})
-
-	t.Run("write score error", func(t *testing.T) {
-		expectedError := errors.New("expected error")
-
-		event := events.ScoreEvent{
-			ScoreHeader: header,
-			Parts: []events.ScorePart{
-				makePart(1, events.ScoreValue{Value: 2.5}),
-			},
-		}
-
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
-
-		redisMock.ExpectWatch(studentDisciplineScoresKey)
-		redisMock.ExpectHGet(studentDisciplineScoresKey, firstLessonKey).RedisNil()
-		redisMock.ExpectGet(disciplineSemesterUpdatedAtKey).RedisNil()
-
-		redisMock.ExpectTxPipeline()
-		redisMock.ExpectSet(disciplineSemesterUpdatedAtKey, firstPartUpdatedAtValue, 0).SetVal("OK")
-		redisMock.ExpectHSet(studentDisciplineScoresKey, firstLessonKey, 2.5).SetVal(1)
-		redisMock.ExpectZIncrBy(disciplineTotalsKey, 2.5, "123").SetVal(1)
-		redisMock.ExpectTxPipelineExec().SetErr(expectedError)
-
-		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-
-		err := scoreWriter.write(&event)
-
-		assert.Equal(t, expectedError, err)
-		assert.NoError(t, redisMock.ExpectationsWereMet())
+		assert.ErrorContains(t, err, "stored score is not a number: "+studentDisciplineScoresKey+" "+secondLessonKey)
+		// the script checks every half before it writes any
+		assertProjection(t, redisClient, stored)
 		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
 	})
 
 	t.Run("projection in redis", func(t *testing.T) {
-		ctx := context.Background()
 		redisClient := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 
 		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
-
-		assertProjection := func(expectedScores map[string]string, expectedTotal float64) {
-			assert.Equal(t, expectedScores, redisClient.HGetAll(ctx, studentDisciplineScoresKey).Val())
-			assert.Equal(t, expectedTotal, redisClient.ZScore(ctx, disciplineTotalsKey, "123").Val())
-			assert.Equal(t, []string{"234"}, redisClient.SMembers(ctx, studentDisciplinesKey).Val())
-			assert.Equal(t, firstPartUpdatedAtValue, redisClient.Get(ctx, disciplineSemesterUpdatedAtKey).Val())
-		}
 
 		// both halves of a new lesson score
 		event := events.ScoreEvent{
@@ -615,12 +383,18 @@ func TestWriteScore(t *testing.T) {
 			},
 		}).Once()
 
+		expected := projection{
+			scores:      map[string]string{firstLessonKey: "2.5", secondLessonKey: absentValue},
+			total:       total(2.5),
+			updatedAt:   firstPartUpdatedAtValue,
+			disciplines: []string{"234"},
+		}
 		assert.NoError(t, scoreWriter.write(&event))
-		assertProjection(map[string]string{firstLessonKey: "2.5", secondLessonKey: "-999999"}, 2.5)
+		assertProjection(t, redisClient, expected)
 
 		// a repeated read changes nothing and reports nothing
 		assert.NoError(t, scoreWriter.write(&event))
-		assertProjection(map[string]string{firstLessonKey: "2.5", secondLessonKey: "-999999"}, 2.5)
+		assertProjection(t, redisClient, expected)
 
 		// the first half is deleted next to the second one being set
 		event = events.ScoreEvent{
@@ -639,6 +413,53 @@ func TestWriteScore(t *testing.T) {
 		}).Once()
 
 		assert.NoError(t, scoreWriter.write(&event))
-		assertProjection(map[string]string{secondLessonKey: "4"}, 4)
+		expected.scores = map[string]string{secondLessonKey: "4"}
+		expected.total = total(4)
+		assertProjection(t, redisClient, expected)
+	})
+
+	expectScript := func(redisMock redismock.ClientMock) *redismock.ExpectedCmd {
+		return redisMock.ExpectEvalSha(
+			scoreWriterScript.Hash(),
+			[]string{studentDisciplineScoresKey, disciplineTotalsKey, disciplineSemesterUpdatedAtKey, studentDisciplinesKey},
+			uint(123), uint(234), uint8(1),
+			firstLessonKey, "2.5", firstPartUpdatedAt.Unix(),
+			secondLessonKey, "", secondPartUpdatedAt.Unix(),
+		)
+	}
+	errorEvent := events.ScoreEvent{
+		ScoreHeader: header,
+		Parts: []events.ScorePart{
+			makePart(1, events.ScoreValue{Value: 2.5}),
+			makePart(2, events.ScoreValue{Value: 4, IsDeleted: true}),
+		},
+	}
+
+	t.Run("write score error", func(t *testing.T) {
+		expectedError := errors.New("expected error")
+
+		redisClient, redisMock := redismock.NewClientMock()
+		expectScript(redisMock).SetErr(expectedError)
+
+		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
+
+		err := scoreWriter.write(&errorEvent)
+
+		assert.Equal(t, expectedError, err)
+		assert.NoError(t, redisMock.ExpectationsWereMet())
+		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
+	})
+
+	t.Run("unexpected reply of the script", func(t *testing.T) {
+		redisClient, redisMock := redismock.NewClientMock()
+		expectScript(redisMock).SetVal([]interface{}{"2"})
+
+		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
+
+		err := scoreWriter.write(&errorEvent)
+
+		assert.EqualError(t, err, "ScoreWriter.lua returned 1 values for 2 halves")
+		assert.NoError(t, redisMock.ExpectationsWereMet())
+		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
 	})
 }
