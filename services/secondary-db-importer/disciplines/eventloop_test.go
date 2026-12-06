@@ -1,4 +1,4 @@
-package main
+package disciplines
 
 import (
 	"bytes"
@@ -52,7 +52,7 @@ func TestEventLoopExecute(t *testing.T) {
 			importer: importer,
 		}
 
-		err := eventLoop.execute()
+		err := eventLoop.execute(context.Background())
 
 		assert.Equal(t, breakLoopError, err)
 		reader.AssertExpectations(t)
@@ -73,7 +73,7 @@ func TestEventLoopExecute(t *testing.T) {
 			importer: importer,
 		}
 
-		err := eventLoop.execute()
+		err := eventLoop.execute(context.Background())
 
 		assert.Error(t, err)
 		assert.Equal(t, expectedError, err)
@@ -97,7 +97,7 @@ func TestEventLoopExecute(t *testing.T) {
 			importer: importer,
 		}
 
-		err := eventLoop.execute()
+		err := eventLoop.execute(context.Background())
 
 		assert.Error(t, err)
 		assert.Equal(t, expectedError, err)
@@ -131,7 +131,7 @@ func TestEventLoopExecute(t *testing.T) {
 			importer: importer,
 		}
 
-		err := eventLoop.execute()
+		err := eventLoop.execute(context.Background())
 
 		importer.AssertNotCalled(t, "execute")
 
@@ -163,7 +163,7 @@ func TestEventLoopExecute(t *testing.T) {
 			importer: importer,
 		}
 
-		err := eventLoop.execute()
+		err := eventLoop.execute(context.Background())
 
 		importer.AssertNotCalled(t, "execute")
 

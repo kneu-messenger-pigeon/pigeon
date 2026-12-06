@@ -1,4 +1,4 @@
-package main
+package disciplines
 
 import (
 	"context"
@@ -7,8 +7,6 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
 	"io"
-	"os/signal"
-	"syscall"
 	"time"
 )
 
@@ -18,9 +16,7 @@ type EventLoop struct {
 	importer ImporterInterface
 }
 
-func (eventLoop EventLoop) execute() (err error) {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
-	defer stop()
+func (eventLoop EventLoop) execute(ctx context.Context) (err error) {
 	for {
 		var m kafka.Message
 		m, err = eventLoop.reader.FetchMessage(ctx)

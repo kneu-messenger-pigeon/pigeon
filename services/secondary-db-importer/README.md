@@ -1,0 +1,46 @@
+[![Release](https://github.com/kneu-messenger-pigeon/pigeon/actions/workflows/release.yaml/badge.svg)](https://github.com/kneu-messenger-pigeon/pigeon/actions/workflows/release.yaml)
+[![codecov](https://codecov.io/gh/kneu-messenger-pigeon/pigeon/branch/main/graph/badge.svg)](https://codecov.io/gh/kneu-messenger-pigeon/pigeon)
+
+# secondary-db-importer
+
+Imports the secondary Dekanat DB, a copy of the Dekanat DB restored from time to time, to Kafka.
+One process runs four components, which were four services before:
+
+| Component | Was | Reads | Writes |
+| --- | --- | --- | --- |
+| `watcher` | secondary-db-watcher | the DB, every `PAUSE_AFTER_SUCCESS` seconds | `meta-events`: `CurrentYearEvent` when the education year changes, `SecondaryDbLoadedEvent` when a new copy is loaded |
+| `disciplines` | secondary-db-disciplines-importer | `SecondaryDbLoadedEvent`, `CurrentYearEvent` | `disciplines` |
+| `lessons` | secondary-db-lessons-importer | `SecondaryDbLoadedEvent` | `raw-lessons`; `meta-events`: `LessonTypesList`, then `SecondaryDbLessonProcessedEvent` |
+| `scores` | secondary-db-scores-importer | `SecondaryDbLessonProcessedEvent` | `raw-scores`; `meta-events`: `SecondaryDbScoreProcessedEvent` |
+
+The importers read `meta-events` in the consumer groups of the former services,
+`secondary-db-{disciplines,lessons,scores}-importer`: keep them, or the events are imported again.
+Each line of the output starts with the name of its component: `[watcher]`, `[disciplines]`,
+`[lessons]`, `[scores]` or `[supervisor]`.
+
+When a component stops, the others are stopped too and the process exits, for Docker to restart it.
+After a signal, or after a component stopped, the others get 30 seconds to stop. Exit codes:
+0 after a signal, 3 when the watcher failed `ERROR_COUNT_TO_BREAK` times in a row, 1 otherwise.
+
+## Configuration
+
+Environment variables, or a `.env` file in the working directory (see [.env.example](.env.example)):
+
+| Variable | Default | Used by |
+| --- | --- | --- |
+| `SECONDARY_DEKANAT_DB_DSN` | required | all |
+| `DEKANAT_DB_DRIVER_NAME` | `firebirdsql` | all |
+| `KAFKA_HOST` | required | all |
+| `KAFKA_TIMEOUT` | `10` seconds | the importers' readers |
+| `KAFKA_ATTEMPTS` | `0`, which kafka-go takes as 3 | the importers' readers |
+| `STORAGE_FILE` | `storage.json`; `/storage/storage.json` in the image | watcher |
+| `PAUSE_AFTER_SUCCESS` | `600` seconds | watcher |
+| `PAUSE_AFTER_ERROR` | `60` seconds | watcher |
+| `ERROR_COUNT_TO_BREAK` | `3` | watcher |
+| `WORKER_POOL_SIZE` | `4` | scores |
+| `VICTORIA_METRICS_HOST`, `VICTORIA_METRICS_INTERVAL` | `victoria-metrics:8428`, `10s` | metrics push |
+
+`STORAGE_FILE` keeps the last state of the DB the watcher saw. The image declares `/storage` a
+volume: mount the same volume there on each deploy. With an empty one the watcher takes the DB as
+new, and the current education year is imported again from August 1 (the disciplines from two years
+before). The image runs as root, as the watcher did.

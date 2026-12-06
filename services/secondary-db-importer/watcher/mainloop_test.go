@@ -1,11 +1,11 @@
-package main
+package watcher
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"github.com/stretchr/testify/assert"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -13,11 +13,10 @@ import (
 func TestMainLoop(t *testing.T) {
 	t.Run("ThreeSuccessIterations", func(t *testing.T) {
 		config := Config{
-			secondaryDekanatDbDSN: "dummy",
-			storageFile:           "dummy",
-			pauseAfterSuccess:     0,
-			pauseAfterError:       0,
-			errorCountToBreak:     3,
+			StorageFile:       "dummy",
+			PauseAfterSuccess: 0,
+			PauseAfterError:   0,
+			ErrorCountToBreak: 3,
 		}
 
 		wantExecutedCount := 3
@@ -32,7 +31,7 @@ func TestMainLoop(t *testing.T) {
 		}
 
 		var out bytes.Buffer
-		err := runMainLoop(config, &out, executeIteration)
+		err := runMainLoop(context.Background(), config, &out, executeIteration)
 		output := out.String()
 
 		assert.Contains(t, output, "iteration done success", "output not contains iteration done success")
@@ -49,15 +48,14 @@ func TestMainLoop(t *testing.T) {
 
 	t.Run("ThreeErrorIterationsAndBreak", func(t *testing.T) {
 		config := Config{
-			secondaryDekanatDbDSN: "dummy",
-			storageFile:           "dummy",
-			pauseAfterSuccess:     0,
-			pauseAfterError:       0,
-			errorCountToBreak:     3,
+			StorageFile:       "dummy",
+			PauseAfterSuccess: 0,
+			PauseAfterError:   0,
+			ErrorCountToBreak: 3,
 		}
 
 		maxExecutedCount := 5
-		expectedExecutedCount := config.errorCountToBreak
+		expectedExecutedCount := config.ErrorCountToBreak
 		functionExecutedCount := 0
 
 		executeIteration := func() error {
@@ -69,7 +67,7 @@ func TestMainLoop(t *testing.T) {
 		}
 
 		var out bytes.Buffer
-		err := runMainLoop(config, &out, executeIteration)
+		err := runMainLoop(context.Background(), config, &out, executeIteration)
 
 		output := out.String()
 
@@ -96,11 +94,10 @@ func TestMainLoop(t *testing.T) {
 
 	t.Run("PauseOnSuccess", func(t *testing.T) {
 		config := Config{
-			secondaryDekanatDbDSN: "dummy",
-			storageFile:           "dummy",
-			pauseAfterSuccess:     100 * time.Microsecond,
-			pauseAfterError:       0,
-			errorCountToBreak:     3,
+			StorageFile:       "dummy",
+			PauseAfterSuccess: 100 * time.Microsecond,
+			PauseAfterError:   0,
+			ErrorCountToBreak: 3,
 		}
 
 		maxExecutedCount := 3
@@ -118,7 +115,7 @@ func TestMainLoop(t *testing.T) {
 		var out bytes.Buffer
 
 		start := time.Now()
-		err := runMainLoop(config, &out, executeIteration)
+		err := runMainLoop(context.Background(), config, &out, executeIteration)
 		executionTime := time.Since(start)
 
 		assert.Equalf(
@@ -128,7 +125,7 @@ func TestMainLoop(t *testing.T) {
 		)
 		assert.ErrorIs(t, err, BreakLoopError, "Expected for BreakLoopError, got %s.", err)
 
-		expectedExecutionTime := config.pauseAfterSuccess * time.Duration(maxExecutedCount-1)
+		expectedExecutionTime := config.PauseAfterSuccess * time.Duration(maxExecutedCount-1)
 		assert.Greaterf(
 			t, executionTime, expectedExecutionTime,
 			"Success pause is not applied: Expect for execution greater that %s, actual exectution time: %s",
@@ -138,11 +135,10 @@ func TestMainLoop(t *testing.T) {
 
 	t.Run("PauseOnError", func(t *testing.T) {
 		config := Config{
-			secondaryDekanatDbDSN: "dummy",
-			storageFile:           "dummy",
-			pauseAfterSuccess:     0,
-			pauseAfterError:       100 * time.Microsecond,
-			errorCountToBreak:     3,
+			StorageFile:       "dummy",
+			PauseAfterSuccess: 0,
+			PauseAfterError:   100 * time.Microsecond,
+			ErrorCountToBreak: 3,
 		}
 
 		maxExecutedCount := 3
@@ -160,7 +156,7 @@ func TestMainLoop(t *testing.T) {
 		var out bytes.Buffer
 
 		start := time.Now()
-		err := runMainLoop(config, &out, executeIteration)
+		err := runMainLoop(context.Background(), config, &out, executeIteration)
 
 		executionTime := time.Since(start)
 
@@ -171,7 +167,7 @@ func TestMainLoop(t *testing.T) {
 		)
 		assert.ErrorIs(t, err, BreakLoopError, "Expected for ExitCodeLoopIsBroken, got %d.", err)
 
-		expectedExecutionTime := config.pauseAfterError * time.Duration(maxExecutedCount-1)
+		expectedExecutionTime := config.PauseAfterError * time.Duration(maxExecutedCount-1)
 
 		assert.Greaterf(
 			t, executionTime, expectedExecutionTime,
@@ -180,13 +176,12 @@ func TestMainLoop(t *testing.T) {
 		)
 	})
 
-	t.Run("Sigterm", func(t *testing.T) {
+	t.Run("Cancelled", func(t *testing.T) {
 		config := Config{
-			secondaryDekanatDbDSN: "dummy",
-			storageFile:           "dummy",
-			pauseAfterSuccess:     3 * time.Second,
-			pauseAfterError:       0,
-			errorCountToBreak:     3,
+			StorageFile:       "dummy",
+			PauseAfterSuccess: 3 * time.Second,
+			PauseAfterError:   0,
+			ErrorCountToBreak: 3,
 		}
 
 		maxExecutedCount := 2
@@ -203,12 +198,13 @@ func TestMainLoop(t *testing.T) {
 
 		var out bytes.Buffer
 
+		ctx, cancel := context.WithCancel(context.Background())
 		go func() {
 			time.Sleep(time.Microsecond * 50)
-			syscall.Kill(syscall.Getpid(), syscall.SIGINT)
+			cancel()
 		}()
 
-		err := runMainLoop(config, &out, executeIteration)
+		err := runMainLoop(ctx, config, &out, executeIteration)
 
 		assert.Equalf(
 			t, expectedExecutedCount, functionExecutedCount,

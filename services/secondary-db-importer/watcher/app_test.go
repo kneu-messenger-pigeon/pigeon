@@ -1,120 +1,74 @@
-package main
+package watcher
 
 import (
 	"bytes"
-	"errors"
+	"context"
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	"github.com/stretchr/testify/assert"
-	"os"
 	"testing"
+	"time"
 )
 
-func TestRunApp(t *testing.T) {
-	t.Run("Run with mock config", func(t *testing.T) {
-		_ = os.Setenv("KAFKA_HOST", expectedConfig.kafkaHost)
-		_ = os.Setenv("SECONDARY_DEKANAT_DB_DSN", expectedConfig.secondaryDekanatDbDSN)
-		_ = os.Setenv("STORAGE_FILE", expectedConfig.storageFile)
-		_ = os.Setenv("PAUSE_AFTER_SUCCESS", "1")
-		_ = os.Setenv("PAUSE_AFTER_ERROR", "1")
-		_ = os.Setenv("ERROR_COUNT_TO_BREAK", "1")
+func TestNew(t *testing.T) {
+	t.Run("storage file is a directory", func(t *testing.T) {
+		dir := t.TempDir()
 
-		var out bytes.Buffer
-		err := runApp(&out)
-		output := out.String()
+		watcher, err := New(&bytes.Buffer{}, Config{StorageFile: dir}, nil, mocks.NewWriterInterface(t))
 
-		assert.ErrorIs(t, err, TooManyError, "Expected for TooManyError, got %s", err)
-		assert.Containsf(t, output, "Failed to get last datetime from DB", "Expected for Dekanat DB connect error: got: %s", output)
+		assert.Nil(t, watcher)
+		assert.ErrorContains(t, err, "Failed to load storage file "+dir+" - ")
 	})
 
-	t.Run("Run with wrong env file", func(t *testing.T) {
-		previousWd, err := os.Getwd()
-		assert.NoErrorf(t, err, "Failed to get working dir: %s", err)
-		tmpDir := t.TempDir()
-		tmpEnvFilepath := tmpDir + "/.env"
-
-		defer func() {
-			_ = os.Chdir(previousWd)
-			_ = os.Remove(tmpEnvFilepath)
-			_ = os.Remove(tmpDir)
-		}()
-
-		if _, err := os.Stat(tmpDir); errors.Is(err, os.ErrNotExist) {
-			err := os.Mkdir(tmpDir, os.ModePerm)
-			assert.NoErrorf(t, err, "Failed to create tmp dir %s: %s", tmpDir, err)
-		}
-		if _, err := os.Stat(tmpEnvFilepath); errors.Is(err, os.ErrNotExist) {
-			err := os.Mkdir(tmpEnvFilepath, os.ModePerm)
-			assert.NoErrorf(t, err, "Failed to create tmp  %s/.env: %s", tmpDir, err)
-		}
-
-		err = os.Chdir(tmpDir)
-		assert.NoErrorf(t, err, "Failed to change working dir: %s", err)
-
+	t.Run("valid", func(t *testing.T) {
 		var out bytes.Buffer
-		err = runApp(&out)
-		assert.Error(t, err, "Expected for error")
-		assert.Containsf(
-			t, err.Error(), "Failed to load config",
-			"Expected for Load config error, got: %s", err,
-		)
-	})
+		config := Config{StorageFile: t.TempDir() + "/storage.json"}
+		writer := mocks.NewWriterInterface(t)
 
-	t.Run("Run with wrong sql driver", func(t *testing.T) {
-		_ = os.Setenv("DEKANAT_DB_DRIVER_NAME", "dummy-not-exist")
-		defer os.Unsetenv("DEKANAT_DB_DRIVER_NAME")
+		watcher, err := New(&out, config, nil, writer)
 
-		var out bytes.Buffer
-		err := runApp(&out)
-
-		expectedError := "Wrong connection configuration for secondary Dekanat DB: sql: unknown driver \"dummy-not-exist\" (forgotten import?)"
-
-		assert.Error(t, err, "Expected for error")
-		assert.Equalf(t, expectedError, err.Error(), "Expected for another error, got %s", err)
-	})
-
-	t.Run("Run with wrong storage file", func(t *testing.T) {
-		_ = os.Setenv("KAFKA_HOST", expectedConfig.kafkaHost)
-		_ = os.Setenv("SECONDARY_DEKANAT_DB_DSN", expectedConfig.secondaryDekanatDbDSN)
-		_ = os.Setenv("STORAGE_FILE", os.TempDir())
-		_ = os.Setenv("PAUSE_AFTER_SUCCESS", "1")
-		_ = os.Setenv("PAUSE_AFTER_ERROR", "1")
-		_ = os.Setenv("ERROR_COUNT_TO_BREAK", "1")
-
-		var out bytes.Buffer
-		err := runApp(&out)
-		assert.Error(t, err, "Expected for error")
-		assert.Containsf(
-			t, err.Error(), "Failed to load storage file",
-			"Expected for Failed to load storage file, got: %s", err,
-		)
+		assert.NoError(t, err)
+		assert.Equal(t, config, watcher.config)
+		assert.Equal(t, config.StorageFile, watcher.storage.File)
+		assert.Same(t, &out, watcher.out)
+		assert.Same(t, &out, watcher.eventbus.out)
+		assert.Equal(t, writer, watcher.eventbus.writer)
 	})
 }
 
-func TestHandleExitError(t *testing.T) {
-	t.Run("Handle exit error", func(t *testing.T) {
-		var actualExitCode int
+func TestRun(t *testing.T) {
+	// no query is expected, so each check of the DB fails
+	newWatcher := func(t *testing.T, out *bytes.Buffer, config Config) *Watcher {
+		db, _, err := sqlmock.New()
+		assert.NoError(t, err)
+		t.Cleanup(func() { _ = db.Close() })
+
+		config.StorageFile = t.TempDir() + "/storage.json"
+		watcher, err := New(out, config, db, mocks.NewWriterInterface(t))
+		assert.NoError(t, err)
+		return watcher
+	}
+
+	t.Run("cancelled", func(t *testing.T) {
 		var out bytes.Buffer
+		watcher := newWatcher(t, &out, Config{PauseAfterSuccess: time.Hour, PauseAfterError: time.Hour, ErrorCountToBreak: 3})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
 
-		testCases := map[error]int{
-			errors.New("dummy error"): ExitCodeMainError,
-			TooManyError:              ExitCodeTooManyErrorInLoop,
-			BreakLoopError:            ExitCodeLoopIsBroken,
-			nil:                       0,
-		}
+		err := watcher.Run(ctx)
 
-		for err, expectedCode := range testCases {
-			out.Reset()
-			actualExitCode = handleExitError(&out, err)
+		assert.NoError(t, err)
+		assert.Contains(t, out.String(), "Failed to get last datetime from DB")
+		assert.Contains(t, out.String(), "cancelled")
+	})
 
-			assert.Equalf(
-				t, expectedCode, actualExitCode,
-				"Expect handleExitError(%v) = %d, actual: %d",
-				err, expectedCode, actualExitCode,
-			)
-			if err == nil {
-				assert.Empty(t, out.String(), "Error is not empty")
-			} else {
-				assert.Contains(t, out.String(), err.Error(), "error output hasn't error description")
-			}
-		}
+	t.Run("too many errors", func(t *testing.T) {
+		var out bytes.Buffer
+		watcher := newWatcher(t, &out, Config{PauseAfterSuccess: time.Hour, PauseAfterError: time.Hour, ErrorCountToBreak: 1})
+
+		err := watcher.Run(context.Background())
+
+		assert.ErrorIs(t, err, TooManyError)
+		assert.Contains(t, out.String(), "Too many mistakes: Failed to get DB state")
 	})
 }

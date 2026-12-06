@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/joho/godotenv"
+	"github.com/kneu-messenger-pigeon/pigeon/services/secondary-db-importer/watcher"
 	"os"
 	"strconv"
 	"time"
@@ -13,10 +14,10 @@ type Config struct {
 	dekanatDbDriverName   string
 	kafkaHost             string
 	secondaryDekanatDbDSN string
-	storageFile           string
-	pauseAfterSuccess     time.Duration
-	pauseAfterError       time.Duration
-	errorCountToBreak     int
+	kafkaTimeout          time.Duration
+	kafkaAttempts         int
+	workerPoolSize        int
+	watcher               watcher.Config
 }
 
 func loadConfig(envFilename string) (Config, error) {
@@ -25,6 +26,21 @@ func loadConfig(envFilename string) (Config, error) {
 		if err != nil {
 			return Config{}, errors.New(fmt.Sprintf("Error loading %s file: %s", envFilename, err))
 		}
+	}
+
+	kafkaTimeout, err := strconv.Atoi(os.Getenv("KAFKA_TIMEOUT"))
+	if kafkaTimeout == 0 || err != nil {
+		kafkaTimeout = 10
+	}
+
+	kafkaAttempts, err := strconv.Atoi(os.Getenv("KAFKA_ATTEMPTS"))
+	if err != nil {
+		kafkaAttempts = 0 // kafka-go makes 3 attempts
+	}
+
+	workerPoolSize, err := strconv.Atoi(os.Getenv("WORKER_POOL_SIZE"))
+	if workerPoolSize <= 0 || err != nil {
+		workerPoolSize = 4
 	}
 
 	pauseAfterSuccess, err := strconv.ParseInt(os.Getenv("PAUSE_AFTER_SUCCESS"), 10, 0)
@@ -46,10 +62,15 @@ func loadConfig(envFilename string) (Config, error) {
 		dekanatDbDriverName:   os.Getenv("DEKANAT_DB_DRIVER_NAME"),
 		secondaryDekanatDbDSN: os.Getenv("SECONDARY_DEKANAT_DB_DSN"),
 		kafkaHost:             os.Getenv("KAFKA_HOST"),
-		storageFile:           os.Getenv("STORAGE_FILE"),
-		pauseAfterSuccess:     time.Second * time.Duration(pauseAfterSuccess),
-		pauseAfterError:       time.Second * time.Duration(pauseAfterError),
-		errorCountToBreak:     errorCountToBreak,
+		kafkaTimeout:          time.Second * time.Duration(kafkaTimeout),
+		kafkaAttempts:         kafkaAttempts,
+		workerPoolSize:        workerPoolSize,
+		watcher: watcher.Config{
+			StorageFile:       os.Getenv("STORAGE_FILE"),
+			PauseAfterSuccess: time.Second * time.Duration(pauseAfterSuccess),
+			PauseAfterError:   time.Second * time.Duration(pauseAfterError),
+			ErrorCountToBreak: errorCountToBreak,
+		},
 	}
 
 	if config.dekanatDbDriverName == "" {
@@ -64,8 +85,8 @@ func loadConfig(envFilename string) (Config, error) {
 		return Config{}, errors.New("empty KAFKA_HOST")
 	}
 
-	if config.storageFile == "" {
-		config.storageFile = "storage.json"
+	if config.watcher.StorageFile == "" {
+		config.watcher.StorageFile = "storage.json"
 	}
 
 	return config, nil

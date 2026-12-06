@@ -1,24 +1,19 @@
-package main
+package watcher
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"os/signal"
-	"syscall"
 	"time"
 )
 
 var BreakLoopError = errors.New("break loop")
 var TooManyError = errors.New("too many error")
 
-func runMainLoop(config Config, out io.Writer, iterationExecutor func() error) error {
+// runMainLoop runs the iterations, pausing between them, until ctx is done (checked during the pauses).
+func runMainLoop(ctx context.Context, config Config, out io.Writer, iterationExecutor func() error) error {
 	var err error
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
-	defer signal.Stop(sig)
-
 	errorCount := 0
 	var pause time.Duration
 	for {
@@ -28,13 +23,13 @@ func runMainLoop(config Config, out io.Writer, iterationExecutor func() error) e
 			break
 		}
 
-		pause = config.pauseAfterSuccess
+		pause = config.PauseAfterSuccess
 		if err != nil {
-			pause = config.pauseAfterError
+			pause = config.PauseAfterError
 			fmt.Fprintln(out, getCurrentDatetime()+" "+err.Error())
 
 			errorCount++
-			if errorCount >= config.errorCountToBreak {
+			if errorCount >= config.ErrorCountToBreak {
 				fmt.Fprintln(out, "Too many mistakes: "+err.Error())
 				err = TooManyError
 				break
@@ -47,10 +42,9 @@ func runMainLoop(config Config, out io.Writer, iterationExecutor func() error) e
 
 		select {
 		case <-time.After(pause): // nothing
-		case <-sig:
+		case <-ctx.Done():
 			fmt.Fprintln(out, "cancelled")
 			return nil
-
 		}
 
 	}

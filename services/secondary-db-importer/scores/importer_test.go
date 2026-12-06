@@ -1,7 +1,6 @@
-package main
+package scores
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,7 +25,7 @@ var expectedColumns = []string{
 func TestImporterExecute(t *testing.T) {
 	var startDatetime time.Time
 	var endDatetime time.Time
-	var out bytes.Buffer
+	var out syncBuffer
 	var event events.ScoreEvent
 	var matchContext = mock.MatchedBy(func(ctx context.Context) bool { return true })
 	var expectedError = errors.New("expected test error")
