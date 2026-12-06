@@ -63,3 +63,6 @@ build/images.sh changed origin/main   # the images the local changes affect
 build/images.sh dockerfile telegram-app > /tmp/Dockerfile
 docker build -f /tmp/Dockerfile --build-arg SERVICE_PATH=services/telegram-app .
 ```
+
+A Go service's image runs as the user its line in [build/images](build/images) gives,
+nobody by default; build one that runs as root with `--build-arg USER=root`.

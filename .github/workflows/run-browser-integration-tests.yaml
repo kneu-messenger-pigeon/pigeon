@@ -78,6 +78,9 @@ jobs:
         run: |
           curl --fail -s "$COMPOSE_URL" > docker-compose.yml
           docker compose pull integration-checker
+          # The tests run as nobody and write chrome.log and screenshots/ to ./workdir, mounted at
+          # /workdir. Docker would create a missing ./workdir as root with mode 0755, so make it here.
+          mkdir -p workdir && chmod 0777 workdir
           infisical run --env=integration-testing --path=/realtime-changes-event-sender -- docker compose run --rm integration-checker
 
       - name: Docker down

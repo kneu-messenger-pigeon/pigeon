@@ -4,19 +4,26 @@
 #
 # A directory with a Dockerfile of its own is built from it, the directory being the build context.
 # Any other directory is a Go service: built from build/Dockerfile with the repository root as the
-# context, with its Append.dockerfile appended, and run as <user> (nobody by default).
-# build/images.sh reads this file; see it for how the images to build are chosen.
+# context, with its Append.dockerfile appended, and run as <user> (nobody by default). The
+# instructions of an Append.dockerfile run as root, to make the directories the service writes;
+# the image then switches to <user>.
+# build/images.sh reads this file; see it for how the images to build are chosen. A change of
+# the directory or user of an image rebuilds it.
 
 authorizer                                  services/authorizer
 gateway                                     services/gateway
 healthcheck-pinger                          services/healthcheck-pinger                     root
 init-kafka                                  services/init-kafka                             root
-realtime-importer                           services/realtime-importer
+# root until pigeon-deploy gives its production volume to nobody (chown 65534): root created the
+# files there with mode 0644, and pkg/filestorage rewrites them in place, so the user nobody could
+# read them but not write them.
+realtime-importer                           services/realtime-importer                      root
 score-storage-api                           services/score-storage-api
 secondary-db-disciplines-importer           services/secondary-db-disciplines-importer
 secondary-db-lessons-importer               services/secondary-db-lessons-importer
 secondary-db-scores-importer                services/secondary-db-scores-importer
-secondary-db-watcher                        services/secondary-db-watcher
+# root for the same reason as realtime-importer: /storage/storage.json in its production volume
+secondary-db-watcher                        services/secondary-db-watcher                   root
 storage-writer                              services/storage-writer
 telegram-app                                services/telegram-app
 dekanat-db-mock                             testing/dekanat-db-mock
