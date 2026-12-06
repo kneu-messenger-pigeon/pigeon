@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"net/http"
 	"os"
 	"os/signal"
@@ -45,21 +43,19 @@ func main() {
 		Timeout: time.Second * 5,
 	}
 
-	cli, err := client.NewClientWithOpts(client.FromEnv)
+	// The client negotiates the API version with the daemon on its first request.
+	cli, err := client.New(client.FromEnv)
 	if err != nil {
 		panic(err)
 	}
-	cli.NegotiateAPIVersion(ctx)
 
-	var containers []types.Container
-	var dockerContainer types.Container
+	var containers client.ContainerListResult
+	var dockerContainer container.Summary
 
-	options := container.ListOptions{
+	options := client.ContainerListOptions{
 		All:     true,
-		Filters: filters.NewArgs(),
+		Filters: make(client.Filters).Add("label", "com.docker.compose.project="+composeProjectName),
 	}
-
-	options.Filters.Add("label", "com.docker.compose.project="+composeProjectName)
 
 	runningServices := make([]string, 0)
 	exitedServices := make([]string, 0)
@@ -70,16 +66,16 @@ func main() {
 	for {
 		containers, err = cli.ContainerList(ctx, options)
 
-		runningServices = make([]string, 0, len(containers))
-		exitedServices = make([]string, 0, len(containers))
-		unhealthyServices = make([]string, 0, len(containers))
+		runningServices = make([]string, 0, len(containers.Items))
+		exitedServices = make([]string, 0, len(containers.Items))
+		unhealthyServices = make([]string, 0, len(containers.Items))
 
-		for _, dockerContainer = range containers {
+		for _, dockerContainer = range containers.Items {
 			if ignoreServices.Contains(dockerContainer.Labels["com.docker.compose.service"]) {
 				continue
 			} else if strings.Contains(dockerContainer.Status, "unhealthy") {
 				unhealthyServices = append(unhealthyServices, dockerContainer.Labels["com.docker.compose.service"])
-			} else if dockerContainer.State == "running" {
+			} else if dockerContainer.State == container.StateRunning {
 				runningServices = append(runningServices, dockerContainer.Labels["com.docker.compose.service"])
 			} else {
 				exitedServices = append(exitedServices, dockerContainer.Labels["com.docker.compose.service"])
