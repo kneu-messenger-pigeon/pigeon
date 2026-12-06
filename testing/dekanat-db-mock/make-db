@@ -7,11 +7,15 @@ export FIREBIRD_DATABASE=${FIREBIRD_DATABASE:-dekanat.fdb}
 
 /usr/local/firebird/docker-entrypoint.sh firebird &
 sleep 0.5
+# Wait up to about 2 minutes (240 checks 0.5 s apart) for Firebird to listen. The release
+# runner builds the linux/arm64 image under QEMU emulation, where Firebird takes seconds to
+# start, not a fraction of a second. The loop ends as soon as the port is open, so a native
+# build does not wait longer.
 NEXT_WAIT_TIME=0
 until nc -z 127.0.0.1 3050; do
   sleep 0.5
   NEXT_WAIT_TIME=$((NEXT_WAIT_TIME+1))
-  [ $NEXT_WAIT_TIME -eq 10 ] && echo "Firebird not started" && exit 10
+  [ $NEXT_WAIT_TIME -eq 240 ] && echo "Firebird not started" && exit 10
 done
 
 for file in schema/*.sql; do
