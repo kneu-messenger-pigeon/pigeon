@@ -19,7 +19,9 @@ const LessonDeleteFormAction = "delete"
 
 type Form map[string]string
 
-func (form Form) toEvent(timestamp int64, receiptHandle *string, formHasChanges bool) (event interface{}, err error) {
+func (form Form) toEvent(
+	timestamp int64, receiptHandle *string, formHasChanges bool, previousValues PreviousValues,
+) (event interface{}, err error) {
 	if !form.isValidEventForm() {
 		return nil, errors.New("invalid form")
 	}
@@ -40,7 +42,7 @@ func (form Form) toEvent(timestamp int64, receiptHandle *string, formHasChanges 
 	} else if actionNumber == LessonDeleteFormActionNumber && action == LessonDeleteFormAction {
 		event, err = createLessonDeleteEvent(form, commonEventData)
 	} else if actionNumber == ScoreEditFormActionNumber && form.hasStudentScoreField() {
-		event, err = createScoreEditEvent(form, commonEventData)
+		event, err = createScoreEditEvent(form, commonEventData, previousValues)
 	} else {
 		err = errors.New(fmt.Sprintf("Unknown form: n=%d, action=%s", actionNumber, action))
 	}
