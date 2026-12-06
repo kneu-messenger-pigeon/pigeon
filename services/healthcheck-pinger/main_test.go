@@ -154,7 +154,7 @@ func TestMainFunc(t *testing.T) {
 		gock.New(mockHealthCheckIo).
 			Post("/fail").
 			Times(1).
-			BodyString("^error during connect.*").
+			BodyString("^failed to connect to the docker API at tcp://docker-host:2376: .*").
 			Reply(200)
 		defer gock.Off()
 
