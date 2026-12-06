@@ -20,6 +20,8 @@ func TestMain(m *testing.M) {
 	// before any test starts one, and never written by the tests themselves.
 	defaultPollInterval = time.Millisecond * 100
 	defaultForcePollInterval = time.Millisecond * 150
+	// shorter than the poll interval, so that the tick after a hold releases it, as in production
+	minScoreGroupHoldTime = time.Millisecond * 50
 
 	m.Run()
 }

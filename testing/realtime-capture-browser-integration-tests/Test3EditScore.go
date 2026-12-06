@@ -6,6 +6,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/stretchr/testify/assert"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -40,9 +41,37 @@ func TestTest3EditScore(t *testing.T) {
 
 	scoreInputSelector := `(//input[starts-with(@name, 'st')])[2]`
 
+	// The capture script sends the value each changed field had when the form opened,
+	// so the test reads it before the edit. The edit must really change the field:
+	// the script sends nothing for a field that keeps its value.
+	var scoreInputName, previousScore string
+	readInputCtx, readInputCancel := context.WithTimeout(ctx, time.Millisecond*500)
+	err = chromedp.Run(readInputCtx, chromedp.Tasks{
+		chromedp.AttributeValue(scoreInputSelector, "name", &scoreInputName, nil),
+		chromedp.Value(scoreInputSelector, &previousScore),
+	})
+	readInputCancel()
+	if !assert.NoError(t, err, "Failed to read the score input") {
+		return
+	}
+
+	scoreFieldMatches := dekanatevents.StudentScoreFieldRegexp.FindStringSubmatch(scoreInputName)
+	if !assert.Len(t, scoreFieldMatches, 3, "Wrong score input name: %q", scoreInputName) {
+		return
+	}
+	studentId, _ := strconv.Atoi(scoreFieldMatches[1])
+	parsedLessonHalf, _ := strconv.ParseUint(scoreFieldMatches[2], 10, 8)
+	lessonHalf := uint8(parsedLessonHalf)
+
+	newScore := "5.5"
+	if previousScore == newScore {
+		newScore = "4.5"
+	}
+
 	inputTypeCtx, inputTypeCancel := context.WithTimeout(ctx, time.Millisecond*500)
-	err = chromedp.Run(inputTypeCtx, chromedp.SetValue(scoreInputSelector, "5.5"))
+	err = chromedp.Run(inputTypeCtx, chromedp.SetValue(scoreInputSelector, newScore))
 	inputTypeCancel()
+	assert.NoError(t, err, "Failed to set the score")
 
 	if t.Failed() {
 		return
@@ -81,6 +110,14 @@ func TestTest3EditScore(t *testing.T) {
 
 	expectedLessonDate := teacherSession.LessonDate.Format("02.01.2006")
 	assert.Equal(t, expectedLessonDate, scoreEditEvent.Date, "Wrong date")
+
+	// Only the edited score changed, so it is the only one the event has a previous value for.
+	assert.True(t, scoreEditEvent.IsScoreChangeKnown(), "The event does not say which scores changed")
+	assert.Equal(
+		t, map[int]map[uint8]string{studentId: {lessonHalf: previousScore}}, scoreEditEvent.PreviousScores,
+		"Wrong previous scores",
+	)
+	assert.Equal(t, newScore, scoreEditEvent.Scores[studentId][lessonHalf], "Wrong score")
 
 	realtimeQueue.AssertNoOtherEvents(t)
 
