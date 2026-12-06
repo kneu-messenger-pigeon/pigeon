@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +32,7 @@ var (
 // and the database holds every table and row from schema/*.sql.
 func TestImage(t *testing.T) {
 	requireDocker(t)
+	readBuildContext(t)
 
 	image := fmt.Sprintf("dekanat-db-mock:test-%d", time.Now().UnixNano())
 	docker(t, "build", "--tag", image, ".")
@@ -99,6 +101,16 @@ func requireDocker(t *testing.T) {
 			t.Fatalf("docker is required to test the image: %v", err)
 		}
 		t.Skipf("docker is not available: %v", err)
+	}
+}
+
+// readBuildContext lists the directories of the build context. Docker reads its files and the
+// test does not, so `go test`, which reruns a cached test only when a file the test read changed,
+// would not see them; a listed directory makes it compare the files in it.
+func readBuildContext(t *testing.T) {
+	t.Helper()
+	if err := filepath.WalkDir(".", func(_ string, _ fs.DirEntry, err error) error { return err }); err != nil {
+		t.Fatalf("read the build context: %v", err)
 	}
 }
 

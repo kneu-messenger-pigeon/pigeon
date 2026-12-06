@@ -35,9 +35,10 @@ func TestLoadConfigFromEnvVars(t *testing.T) {
 		envFileContent += fmt.Sprintf("KAFKA_HOST=%s\n", expectedConfig.kafkaHost)
 		envFileContent += fmt.Sprintf("REDIS_DSN=%s\n", expectedConfig.redisDsn)
 
-		testEnvFilename := "TestLoadConfigFromFile.env"
+		// out of the package: `go test` does not cache the result of a test that changes the
+		// directory it runs in
+		testEnvFilename := t.TempDir() + "/TestLoadConfigFromFile.env"
 		err := os.WriteFile(testEnvFilename, []byte(envFileContent), 0644)
-		defer os.Remove(testEnvFilename)
 		assert.NoErrorf(t, err, "got unexpected while write file %s error %s", testEnvFilename, err)
 
 		config, err := loadConfig(testEnvFilename)

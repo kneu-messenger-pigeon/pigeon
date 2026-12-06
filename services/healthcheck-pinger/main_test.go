@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"log"
 	"net/http"
+	"os"
 	"os/exec"
 	"syscall"
 	"testing"
@@ -35,6 +36,12 @@ func TestMainFunc(t *testing.T) {
 		projectName := "test-" + testCase
 		composeFile := "tests/docker-compose-" + testCase + ".yml"
 		t.Setenv("COMPOSE_PROJECT_NAME", projectName)
+
+		// Docker Compose reads the file and the test does not, so `go test`, which reruns a cached
+		// test only when a file the test read changed, would not see it: the test stats it.
+		if _, err := os.Stat(composeFile); err != nil {
+			t.Fatal(err)
+		}
 
 		cmd := exec.Command(
 			"docker", "compose",

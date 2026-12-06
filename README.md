@@ -42,7 +42,13 @@ The `test` build tag excludes each service's `main.go` from the tests.
 - **[Test](.github/workflows/test.yaml)**, on pull requests: `go vet` and the tests
   of the whole module. [build/coverage-gate.sh](build/coverage-gate.sh) checks the
   coverage of each unit: 100%, or 0 under `testing/`. A unit is a directory under `pkg/`,
-  `services/` or `testing/`; the packages nested in a service count towards it.
+  `services/` or `testing/`; the packages nested in a service count towards it. The tests a
+  change does not affect are not run again: `go test` takes their results and coverage from
+  the build cache of the last run on main, while their packages, the packages those depend on,
+  and the environment variables and files the tests read are the same.
+  [build/set-mtimes.sh](build/set-mtimes.sh) gives the files of the checkout the same
+  modification times in each run, by which `go test` compares them. A test that has Docker
+  read files of the repository opens or stats them itself, so that `go test` sees them too.
 - **[Release](.github/workflows/release.yaml)**, on push to `main`: the tests, then
   the images of [build/images](build/images) whose build inputs the push changed,
   pushed to `ghcr.io/kneu-messenger-pigeon/<name>`. One `image-built` dispatch then

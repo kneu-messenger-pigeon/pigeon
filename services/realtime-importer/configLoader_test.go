@@ -48,9 +48,10 @@ func TestLoadConfigFromEnvVars(t *testing.T) {
 		envFileContent += fmt.Sprintf("AWS_SQS_QUEUE_URL=%s\n", expectedConfig.sqsQueueUrl)
 		envFileContent += fmt.Sprintf("STORAGE_DIR=%s\n", expectedConfig.storageDir)
 
-		testEnvFilename := "TestLoadConfigFromFile.env"
+		// out of the package: `go test` does not cache the result of a test that changes the
+		// directory it runs in
+		testEnvFilename := t.TempDir() + "/TestLoadConfigFromFile.env"
 		err := os.WriteFile(testEnvFilename, []byte(envFileContent), 0644)
-		defer os.Remove(testEnvFilename)
 		assert.NoErrorf(t, err, "got unexpected while write file %s error %s", testEnvFilename, err)
 
 		config, err := loadConfig(testEnvFilename)
