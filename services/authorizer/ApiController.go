@@ -16,8 +16,8 @@ import (
 	"github.com/berejant/go-kneu"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	"github.com/kneu-messenger-pigeon/pigeon/services/authorizer/dto"
 	"github.com/segmentio/kafka-go"
 )
 
@@ -70,7 +70,7 @@ func (controller *ApiController) getAuthUrl(c *gin.Context) {
 	var err error
 	var state string
 
-	authOptionsClaims := dto.AuthOptionsClaims{}
+	authOptionsClaims := authorizerapi.AuthOptionsClaims{}
 	err = c.Bind(&authOptionsClaims)
 	expireAt := time.Now().Add(controller.config.authStateLifetime).Truncate(jwt.TimePrecision)
 	if err == nil {
@@ -84,7 +84,7 @@ func (controller *ApiController) getAuthUrl(c *gin.Context) {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Wrong request data"})
 	} else {
-		response := dto.GetAuthUrlResponse{
+		response := authorizerapi.GetAuthUrlResponse{
 			AuthUrl:  controller.oauthClient.GetOauthUrl(controller.oauthRedirectUrl, state),
 			ExpireAt: expireAt,
 		}
@@ -95,7 +95,7 @@ func (controller *ApiController) getAuthUrl(c *gin.Context) {
 
 func (controller *ApiController) completeAuth(c *gin.Context) {
 
-	var authOptionsClaims dto.AuthOptionsClaims
+	var authOptionsClaims authorizerapi.AuthOptionsClaims
 	var tokenResponse kneu.OauthTokenResponse
 	var userMeResponse kneu.UserMeResponse
 
@@ -149,7 +149,7 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 		return
 	}
 
-	err = controller.finishAuthorization(authOptionsClaims, dto.Student{
+	err = controller.finishAuthorization(authOptionsClaims, authorizerapi.Student{
 		Id:         userMeResponse.StudentId,
 		LastName:   userMeResponse.LastName,
 		FirstName:  userMeResponse.FirstName,
@@ -167,7 +167,7 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 	}
 }
 
-func (controller *ApiController) successRedirect(c *gin.Context, claims dto.AuthOptionsClaims) {
+func (controller *ApiController) successRedirect(c *gin.Context, claims authorizerapi.AuthOptionsClaims) {
 	redirectUri := claims.RedirectUri
 	if redirectUri == "" {
 		redirectUri = controller.config.publicUrl + "/close.html"
@@ -202,7 +202,7 @@ func (controller *ApiController) completeAdminAuth(c *gin.Context) {
 
 		err = errors.New("not enough rights")
 		if adminUserid == authOptionsClaims.KneuUserId {
-			err = controller.finishAuthorization(authOptionsClaims, dto.Student{
+			err = controller.finishAuthorization(authOptionsClaims, authorizerapi.Student{
 				Id:         uint(studentId),
 				LastName:   "Адмін",
 				FirstName:  "Адмін#" + strconv.FormatUint(studentId, 10),
@@ -219,7 +219,7 @@ func (controller *ApiController) completeAdminAuth(c *gin.Context) {
 	controller.errorResponse(c, err.Error())
 }
 
-func (controller *ApiController) finishAuthorization(claims dto.AuthOptionsClaims, student dto.Student) error {
+func (controller *ApiController) finishAuthorization(claims authorizerapi.AuthOptionsClaims, student authorizerapi.Student) error {
 	event := events.UserAuthorizedEvent{
 		Client:       claims.Client,
 		ClientUserId: claims.ClientUserId,
@@ -240,7 +240,7 @@ func (controller *ApiController) finishAuthorization(claims dto.AuthOptionsClaim
 	)
 }
 
-func (controller *ApiController) buildState(authOptionsClaims dto.AuthOptionsClaims) (state string, err error) {
+func (controller *ApiController) buildState(authOptionsClaims authorizerapi.AuthOptionsClaims) (state string, err error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS512, &authOptionsClaims)
 	state, err = token.SignedString(controller.config.jwtSecretKey)
 	return
@@ -248,7 +248,7 @@ func (controller *ApiController) buildState(authOptionsClaims dto.AuthOptionsCla
 
 var jwtParser = jwt.NewParser(jwt.WithValidMethods([]string{"HS512"}))
 
-func (controller *ApiController) parseState(state string) (claims dto.AuthOptionsClaims, err error) {
+func (controller *ApiController) parseState(state string) (claims authorizerapi.AuthOptionsClaims, err error) {
 	_, err = jwtParser.ParseWithClaims(
 		state, &claims,
 		func(token *jwt.Token) (interface{}, error) {

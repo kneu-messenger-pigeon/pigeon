@@ -8,9 +8,9 @@ import (
 	"github.com/berejant/go-kneu"
 	kneuMocks "github.com/berejant/go-kneu/mocks"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
-	"github.com/kneu-messenger-pigeon/pigeon/services/authorizer/dto"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -90,13 +90,13 @@ func TestGetAuthUrl(t *testing.T) {
 
 		assert.Equal(t, http.StatusOK, w.Code)
 
-		response := dto.GetAuthUrlResponse{}
+		response := authorizerapi.GetAuthUrlResponse{}
 		err := json.NewDecoder(w.Body).Decode(&response)
 		assert.NoError(t, err)
 
 		assert.Equal(t, expectedOauthUrl, response.AuthUrl)
 
-		authOptionsClaims := dto.AuthOptionsClaims{}
+		authOptionsClaims := authorizerapi.AuthOptionsClaims{}
 		_, err = jwtParser.ParseWithClaims(
 			receivedState, &authOptionsClaims,
 			func(token *jwt.Token) (interface{}, error) {
@@ -212,7 +212,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			router := (controller).setupRouter()
 
-			authOptionsClaims := dto.AuthOptionsClaims{
+			authOptionsClaims := authorizerapi.AuthOptionsClaims{
 				RegisteredClaims: jwt.RegisteredClaims{
 					Issuer:    "pigeonAuthorizer",
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
@@ -301,7 +301,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			router := (controller).setupRouter()
 
-			authOptionsClaims := dto.AuthOptionsClaims{
+			authOptionsClaims := authorizerapi.AuthOptionsClaims{
 				RegisteredClaims: jwt.RegisteredClaims{
 					Issuer:    "pigeonAuthorizer",
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
@@ -348,7 +348,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			router := (controller).setupRouter()
 
-			authOptionsClaims := dto.AuthOptionsClaims{
+			authOptionsClaims := authorizerapi.AuthOptionsClaims{
 				RegisteredClaims: jwt.RegisteredClaims{
 					Issuer:    "pigeonAuthorizer",
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
@@ -427,7 +427,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			router := (controller).setupRouter()
 
-			authOptionsClaims := dto.AuthOptionsClaims{
+			authOptionsClaims := authorizerapi.AuthOptionsClaims{
 				RegisteredClaims: jwt.RegisteredClaims{
 					Issuer:    "pigeonAuthorizer",
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
@@ -475,7 +475,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			router := (controller).setupRouter()
 
-			authOptionsClaims := dto.AuthOptionsClaims{
+			authOptionsClaims := authorizerapi.AuthOptionsClaims{
 				RegisteredClaims: jwt.RegisteredClaims{
 					Issuer:    "pigeonAuthorizer",
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour * 6)),
@@ -562,7 +562,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			router := (controller).setupRouter()
 
-			authOptionsClaims := dto.AuthOptionsClaims{
+			authOptionsClaims := authorizerapi.AuthOptionsClaims{
 				RegisteredClaims: jwt.RegisteredClaims{
 					Issuer:    "pigeonAuthorizer",
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
@@ -623,7 +623,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			router := (controller).setupRouter()
 
-			authOptionsClaims := dto.AuthOptionsClaims{
+			authOptionsClaims := authorizerapi.AuthOptionsClaims{
 				RegisteredClaims: jwt.RegisteredClaims{
 					Issuer:    "pigeonAuthorizer",
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
@@ -718,7 +718,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			router := (controller).setupRouter()
 
-			authOptionsClaims := dto.AuthOptionsClaims{
+			authOptionsClaims := authorizerapi.AuthOptionsClaims{
 				RegisteredClaims: jwt.RegisteredClaims{
 					Issuer:    "pigeonAuthorizer",
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
@@ -767,7 +767,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			router := (controller).setupRouter()
 
-			authOptionsClaims := dto.AuthOptionsClaims{
+			authOptionsClaims := authorizerapi.AuthOptionsClaims{
 				RegisteredClaims: jwt.RegisteredClaims{
 					Issuer:    "pigeonAuthorizer",
 					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
@@ -841,7 +841,7 @@ func TestCompleteAdminAuth(t *testing.T) {
 
 		router := (controller).setupRouter()
 
-		authOptionsClaims := dto.AuthOptionsClaims{
+		authOptionsClaims := authorizerapi.AuthOptionsClaims{
 			RegisteredClaims: jwt.RegisteredClaims{
 				Issuer:    "pigeonAuthorizer",
 				ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
@@ -876,7 +876,7 @@ func TestCompleteAdminAuth(t *testing.T) {
 
 		router := (controller).setupRouter()
 
-		authOptionsClaims := dto.AuthOptionsClaims{
+		authOptionsClaims := authorizerapi.AuthOptionsClaims{
 			RegisteredClaims: jwt.RegisteredClaims{
 				Issuer:    "pigeonAuthorizer",
 				ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),

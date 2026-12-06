@@ -11,6 +11,7 @@ Services, libraries and tests of KNEU Messenger Pigeon in one Go module,
 | `pkg/dekanatevents` | Events captured from the Dekanat web UI |
 | `pkg/scoreapi` | Types of the score-storage-api API |
 | `pkg/scoreclient` | Client of score-storage-api |
+| `pkg/authorizerapi` | Types of the authorizer API |
 | `pkg/authorizerclient` | Client of authorizer |
 | `pkg/clientframework` | Framework of messenger clients (telegram-app) |
 | `pkg/filestorage` | A value kept in a file, cached in memory |
