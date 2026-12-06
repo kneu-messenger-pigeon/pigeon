@@ -1,6 +1,8 @@
 ARG GO_VERSION=${GO_VERSION:-1.27}
 
-FROM --platform=${BUILDPLATFORM:-linux/amd64}  golang:${GO_VERSION}-alpine AS builder
+# The builder runs on the build host's platform, natively, and cross-compiles for the target
+# platform of the image; only the final stage is of the target platform.
+FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS builder
 ARG USER=nobody
 # directory of the service's main package, relative to the repository root (the build context)
 ARG SERVICE_PATH=.
@@ -16,7 +18,9 @@ RUN --mount=type=bind,source=go.sum,target=go.sum \
     --mount=type=cache,target=/root/.cache/go-build \
     go mod download
 
-# Build the binary.
+# Build the binary for the target platform. TARGETOS and TARGETARCH are declared only here, so
+# that the steps above do not depend on the target platform and run once for all of them.
+ARG TARGETOS TARGETARCH
 RUN --mount=type=bind,target=. \
     --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
@@ -25,7 +29,7 @@ RUN --mount=type=bind,target=. \
 
 
 # build a small image
-FROM --platform=${BUILDPLATFORM:-linux/amd64}  alpine
+FROM alpine
 ARG USER=nobody
 
 ENV TZ=Europe/Kyiv
