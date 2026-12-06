@@ -1,8 +1,11 @@
 name: Run browser integration test
 
 # Runs the browser tests of realtime-capture (testing/realtime-capture-browser-integration-tests)
-# against the Dekanat test site over VPN: weekly during the semesters, after each deploy of
-# realtime-capture, and after release.yaml rebuilt the tests' image.
+# against the Dekanat test site over VPN. They depend on a system outside this project, the
+# Dekanat, so they run only when what they test changed, and by hand:
+# - after each deploy of realtime-capture, which dispatches realtime-capture-deployed;
+# - from release.yaml, after a push to main changed the event schema in pkg/dekanatevents
+#   or the tests themselves. Updates of modules or Go rebuild their image but do not run them.
 # Secrets and the VPN config come from the environment browser-e2e: the VPN keys are its secrets
 # OVPN_CLIENT_KEY and OVPN_TLS_CRYPT_KEY, the config without them is its variable OVPN_CONFIG.
 #
@@ -13,12 +16,10 @@ name: Run browser integration test
 #
 # Since 2026-12-06 they run here only; the workflow of the old repository
 # realtime-capture-browser-integration-tests is disabled. Without the repository variable
-# RELEASE_TO_PRODUCTION set to true, to roll back to the old repositories, the scheduled and
-# dispatched runs here are skipped.
+# RELEASE_TO_PRODUCTION set to true, to roll back to the old repositories, the dispatched runs
+# here are skipped.
 
 on:
-  schedule:
-    - cron: '40 0 * 3-6,10-12 MON'
   workflow_dispatch:
   workflow_call:
   repository_dispatch:
@@ -37,8 +38,7 @@ jobs:
   integration-check:
     name: Integration check
     if: >-
-      ${{ vars.RELEASE_TO_PRODUCTION == 'true' ||
-      (github.event_name != 'schedule' && github.event_name != 'repository_dispatch') }}
+      ${{ vars.RELEASE_TO_PRODUCTION == 'true' || github.event_name != 'repository_dispatch' }}
     runs-on: ubuntu-latest
     environment: browser-e2e
     env:
