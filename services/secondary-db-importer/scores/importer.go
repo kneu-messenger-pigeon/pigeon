@@ -29,7 +29,8 @@ type ImportTask struct {
 	endDatetime   time.Time
 }
 
-// ScoreQuery uses `UNIQUE INDEX UNQ1_T_EV_9 ON T_EV_9 (ID_OBJ, XI_2, XI_4)` to have sequential student-score in result
+// ScoreQuery uses `UNIQUE INDEX UNQ1_T_EV_9 ON T_EV_9 (ID_OBJ, XI_2, XI_4)` to have sequential student-score in result:
+// the halves of one student's lesson come in adjacent rows, which executeImportTask folds into one events.ScoreEvent.
 const ScoreQuery = `SELECT ID, ID_OBJ AS STUDENT_ID,
 	XI_2 AS LESSON_ID, XI_4 as LESSON_PART,
 	ID_T_PD_CMS AS DISCIPLINE_ID, XI_5 as SEMESTER, 
@@ -130,7 +131,9 @@ func (importer *ScoresImporter) executeImportTask(task ImportTask) (err error) {
 	var messages []kafka.Message
 	var nextErr error
 	writeMessages := func(threshold int) bool {
-		if len(messages) != 0 && len(messages) >= threshold {
+		// A failed write stops the import, which is then retried for the whole range:
+		// do not try the writer again with the event that was still folding when the write failed.
+		if nextErr == nil && len(messages) != 0 && len(messages) >= threshold {
 			nextErr = importer.writer.WriteMessages(context.Background(), messages...)
 			messages = []kafka.Message{}
 			if err == nil && nextErr != nil {
@@ -150,40 +153,57 @@ func (importer *ScoresImporter) executeImportTask(task ImportTask) (err error) {
 		importer.out, "Start import scores for interval %s - %s \n",
 		task.startDatetime.Format(dateFormat), task.endDatetime.Format(dateFormat),
 	)
-	var event events.ScoreEvent
-	event.SyncedAt = time.Now()
-	event.ScoreSource = events.Secondary
+	syncedAt := time.Now()
 	message := kafka.Message{
 		Key: []byte(events.ScoreEventName),
 	}
+	eventCount := 0
+	addMessage := func(event events.ScoreEvent, isFinished bool) {
+		if isFinished {
+			eventCount++
+			message.Value, _ = json.Marshal(event)
+			messages = append(messages, message)
+		}
+	}
+	// The folder joins the adjacent rows of each (student, lesson) into one event,
+	// and gives it back finished once a row of the next (student, lesson) comes.
+	var folder events.ScoreEventFolder
 	i := 0
 	for rows.Next() && writeMessages(importer.writeThreshold) {
 		i++
+		var header events.ScoreHeader
+		var part events.ScorePart
 		err = rows.Scan(
-			&event.Id, &event.StudentId,
-			&event.LessonId, &event.LessonPart,
-			&event.DisciplineId, &event.Semester,
-			&event.Value, &event.IsAbsent,
-			&event.UpdatedAt, &event.IsDeleted,
+			&part.Id, &header.StudentId,
+			&header.LessonId, &part.LessonPart,
+			&header.DisciplineId, &header.Semester,
+			&part.Value, &part.IsAbsent,
+			&part.UpdatedAt, &part.IsDeleted,
 		)
 
 		if err == nil {
-			event.Year = importer.year
-			message.Value, _ = json.Marshal(event)
-			messages = append(messages, message)
+			header.Year = importer.year
+			header.SyncedAt = syncedAt
+			header.ScoreSource = events.Secondary
+			addMessage(folder.Add(header, part))
 		}
 	}
 	if err == nil && rows.Err() != nil {
 		err = rows.Err()
 	}
 
+	// The last event has no next row to finish it, so flush it. After a read error it is written too,
+	// like the events finished before the error: it holds only rows that were read fine.
+	// First write the batch that reached the threshold, so that the last event does not make it bigger.
+	writeMessages(importer.writeThreshold)
+	addMessage(folder.Flush())
 	writeMessages(0)
 	fmt.Fprintf(
 		importer.out,
-		"Finish import scores for interval %s - %s: imported %d scores (err: %v) in %d ms. \n",
+		"Finish import scores for interval %s - %s: imported %d scores as %d events (err: %v) in %d ms. \n",
 		task.startDatetime.Format(dateFormat), task.endDatetime.Format(dateFormat),
-		i, err,
-		int(time.Since(event.SyncedAt).Milliseconds()),
+		i, eventCount, err,
+		int(time.Since(syncedAt).Milliseconds()),
 	)
 
 	return

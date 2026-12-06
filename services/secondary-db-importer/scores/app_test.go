@@ -65,5 +65,5 @@ func TestRun(t *testing.T) {
 	assert.Equal(t, expectedError, err)
 	assert.NoError(t, dbMock.ExpectationsWereMet())
 	assert.Contains(t, out.String(), "Run 3 workers")
-	assert.Contains(t, out.String(), "imported 1 scores")
+	assert.Contains(t, out.String(), "imported 1 scores as 1 events")
 }

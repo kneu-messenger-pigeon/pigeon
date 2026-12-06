@@ -147,40 +147,51 @@ func (importer *DeletedScoresImporter) doPullDeletedScores(query string, lessonI
 	message := kafka.Message{
 		Key: []byte(events.ScoreEventName),
 	}
-
-	var event events.ScoreEvent
-	event.SyncedAt = time.Now()
-	event.ScoreSource = events.Realtime
+	addMessage := func(event events.ScoreEvent, isFinished bool) {
+		if isFinished {
+			message.Value, _ = json.Marshal(event)
+			messages = append(messages, message)
+		}
+	}
+	// The query orders the rows by ID_OBJ, XI_2, XI_4, so the folder puts both halves of one (student, lesson)
+	// into one event, and one message.
+	var folder events.ScoreEventFolder
+	syncedAt := time.Now()
+	recordsCount := 0
 
 	customGroupLessonId := sql.NullInt32{}
 
 	for rows.Next() {
+		header := events.ScoreHeader{SyncedAt: syncedAt, ScoreSource: events.Realtime}
+		var part events.ScorePart
 		err = rows.Scan(
-			&event.Id, &event.StudentId,
-			&event.LessonId, &event.LessonPart,
+			&part.Id, &header.StudentId,
+			&header.LessonId, &part.LessonPart,
 			&customGroupLessonId,
-			&event.DisciplineId, &event.Semester,
-			&event.Value, &event.IsAbsent,
-			&event.UpdatedAt, &event.IsDeleted,
+			&header.DisciplineId, &header.Semester,
+			&part.Value, &part.IsAbsent,
+			&part.UpdatedAt, &part.IsDeleted,
 		)
 		if err != nil {
 			fmt.Fprintf(importer.out, "[%s] Error with fetching score: %s \n", t(), err)
 			continue
 		}
-		event.Year = importer.currentYear.GetYear()
-		message.Value, _ = json.Marshal(event)
-		messages = append(messages, message)
-		if event.IsDeleted {
-			lessonUpdatedMap[event.LessonId] = true
+		recordsCount++
+		header.Year = importer.currentYear.GetYear()
+		addMessage(folder.Add(header, part))
+		if part.IsDeleted {
+			lessonUpdatedMap[header.LessonId] = true
 			if customGroupLessonId.Valid {
 				customLessonUpdatedMap[uint(customGroupLessonId.Int32)] = true
 			}
 		}
 	}
+	// the last group has no next row to finish it
+	addMessage(folder.Flush())
 	err = nil
 	fmt.Fprintf(
-		importer.out, "[%s] Finished importing deleted scores for %d lessons - get %d records \n", t(),
-		len(lessonIds), len(messages),
+		importer.out, "[%s] Finished importing deleted scores for %d lessons - get %d records in %d score events \n", t(),
+		len(lessonIds), recordsCount, len(messages),
 	)
 
 	if len(messages) != 0 {

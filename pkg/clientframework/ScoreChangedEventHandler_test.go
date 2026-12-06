@@ -2,6 +2,7 @@ package clientframework
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
@@ -31,26 +32,32 @@ func TestScoreChangedEventHandler_GetExpectedEventType(t *testing.T) {
 func TestScoreChangedEventHandler_Handle(t *testing.T) {
 	t.Run("success_created_scores_no_previous_message", func(t *testing.T) {
 		event := events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
-				Id:           112233,
+			ScoreHeader: events.ScoreHeader{
 				StudentId:    123,
 				LessonId:     150,
-				LessonPart:   1,
 				DisciplineId: 234,
 				Year:         2028,
 				Semester:     1,
-				ScoreValue: events.ScoreValue{
-					Value:     2.5,
-					IsAbsent:  false,
-					IsDeleted: false,
-				},
-				UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
-				SyncedAt:  time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
+				SyncedAt:     time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
 			},
-			Previous: events.ScoreValue{
-				Value:     0,
-				IsAbsent:  false,
-				IsDeleted: true,
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+						ScoreValue: events.ScoreValue{
+							Value:     2.5,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						Value:     0,
+						IsAbsent:  false,
+						IsDeleted: true,
+					},
+				},
 			},
 		}
 
@@ -95,12 +102,14 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 		scoreChangeEventComposer := mocks.NewScoreChangeEventComposerInterface(t)
 		scoreChangeEventComposer.On("SavePreviousScore", &event).Return()
-		scoreChangeEventComposer.On("BothPreviousScoresSaved", &event).Return(false)
 		scoreChangeEventComposer.On("Compose", &event, &disciplineScore.Score).Return(previousScore)
 
+		// state Set is the last call of the handler goroutine: once it is made, the controller was called for every chat
+		handlerDone := make(chan struct{})
 		stateStorage := mocks.NewScoreChangedStateStorageInterface(t)
 		stateStorage.On("Get", event.StudentId, event.LessonId).Once().Return("")
-		stateStorage.On("Set", event.StudentId, event.LessonId, mock.Anything).Once().Return()
+		stateStorage.On("Set", event.StudentId, event.LessonId, mock.Anything).Once().
+			Run(func(mock.Arguments) { close(handlerDone) }).Return()
 
 		messageIdStorage := mocks.NewScoreChangedMessageIdStorageInterface(t)
 		messageIdStorage.On("GetAll", event.StudentId, event.LessonId).Return(models.ScoreChangedMessageMap{})
@@ -119,44 +128,174 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			serviceContainer: &ServiceContainer{
 				ClientController: clientController,
 			},
-			waitingForAnotherScoreTime: time.Millisecond * 100,
 		}
 
 		clientController.On("ScoreChangedAction", chatIds[0], "", &disciplineScore, previousScore).
-			Return(nil, expectedMessageIds[0])
+			Once().Return(nil, expectedMessageIds[0])
 		clientController.On("ScoreChangedAction", chatIds[1], "", &disciplineScore, previousScore).
-			Return(nil, expectedMessageIds[1])
+			Once().Return(nil, expectedMessageIds[1])
+
+		handleStartedAt := time.Now()
+		err := handler.Handle(&event)
+		assert.NoError(t, err)
+		waitClosed(t, handlerDone)
+		// The event carries only the first half. Before the halves were grouped, the handler slept here
+		// (1 s by default) in case the second half came in another event.
+		assert.Less(t, time.Since(handleStartedAt), time.Second)
+	})
+
+	t.Run("success_created_both_halves_in_one_event", func(t *testing.T) {
+		event := events.ScoreChangedEvent{
+			ScoreHeader: events.ScoreHeader{
+				StudentId:    123,
+				LessonId:     150,
+				DisciplineId: 234,
+				Year:         2028,
+				Semester:     1,
+				SyncedAt:     time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
+			},
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+						ScoreValue: events.ScoreValue{
+							Value: 2.5,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						IsDeleted: true,
+					},
+				},
+				{
+					ScorePart: events.ScorePart{
+						Id:         112234,
+						LessonPart: 2,
+						ScoreValue: events.ScoreValue{
+							Value: 3,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						IsDeleted: true,
+					},
+				},
+			},
+		}
+
+		disciplineScore := scoreapi.DisciplineScore{
+			Discipline: scoreapi.Discipline{
+				Id:   int(event.DisciplineId),
+				Name: "Капітал!",
+			},
+			Score: scoreapi.Score{
+				Lesson: scoreapi.Lesson{
+					Id:   int(event.LessonId),
+					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
+					Type: scoreapi.LessonType{
+						Id:        5,
+						ShortName: "МК",
+						LongName:  "Модульний контроль.",
+					},
+				},
+				FirstScore:  floatPointer(2.5),
+				SecondScore: floatPointer(3),
+			},
+		}
+
+		// neither half existed before the event
+		expectedPreviousScore := &scoreapi.Score{
+			Lesson: disciplineScore.Score.Lesson,
+		}
+
+		chatId := "test-chat-id-1"
+		expectedMessageId := "chat-message-id-1"
+
+		userRepository := mocks.NewUserRepositoryInterface(t)
+		userRepository.On("GetClientUserIds", event.StudentId).Return([]string{chatId})
+
+		scoreClient := scoreMocks.NewClientInterface(t)
+		scoreClient.On("GetStudentScore", uint32(event.StudentId), int(event.DisciplineId), int(event.LessonId)).
+			Once().Return(disciplineScore, nil)
+
+		redisClient := redis.NewClient(&redis.Options{
+			Network: "tcp",
+			Addr:    miniredis.RunT(t).Addr(),
+		})
+
+		// state Set is the last call of the handler goroutine
+		handlerDone := make(chan struct{})
+		stateStorage := mocks.NewScoreChangedStateStorageInterface(t)
+		stateStorage.On("Get", event.StudentId, event.LessonId).Once().Return("")
+		stateStorage.On("Set", event.StudentId, event.LessonId, mock.Anything).Once().
+			Run(func(mock.Arguments) { close(handlerDone) }).Return()
+
+		messageIdStorage := mocks.NewScoreChangedMessageIdStorageInterface(t)
+		messageIdStorage.On("GetAll", event.StudentId, event.LessonId).Return(models.ScoreChangedMessageMap{})
+		messageIdStorage.On("Set", event.StudentId, event.LessonId, chatId, expectedMessageId).Once().Return()
+
+		// one message for both halves
+		clientController := mocks.NewClientControllerInterface(t)
+		clientController.On("ScoreChangedAction", chatId, "", &disciplineScore, expectedPreviousScore).
+			Once().Return(nil, expectedMessageId)
+
+		handler := ScoreChangedEventHandler{
+			out:         &bytes.Buffer{},
+			debugLogger: &DebugLogger{},
+			repository:  userRepository,
+			scoreClient: scoreClient,
+			scoreChangedEventComposer: &ScoreChangeEventComposer{
+				out:           &bytes.Buffer{},
+				redis:         redisClient,
+				storageExpire: time.Minute * 5,
+			},
+			scoreChangedStateStorage:     stateStorage,
+			scoreChangedMessageIdStorage: messageIdStorage,
+			serviceContainer: &ServiceContainer{
+				ClientController: clientController,
+			},
+		}
 
 		err := handler.Handle(&event)
-		// wait for async coroutine call
-		time.Sleep(time.Millisecond * 40)
-		clientController.AssertNotCalled(t, "ScoreChangedAction", chatIds[0], "", &disciplineScore, previousScore)
-		time.Sleep(handler.waitingForAnotherScoreTime)
 		assert.NoError(t, err)
+		waitClosed(t, handlerDone)
+
+		// the previous values of both halves are saved from the one event
+		assert.Equal(
+			t, map[string]string{"f": IsDeletedScoreValue, "s": IsDeletedScoreValue},
+			redisClient.HGetAll(context.Background(), "SC:150:123").Val(),
+		)
 	})
 
 	t.Run("success_created_scores_has_previous_message", func(t *testing.T) {
 		event := events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
-				Id:           112233,
+			ScoreHeader: events.ScoreHeader{
 				StudentId:    123,
 				LessonId:     150,
-				LessonPart:   1,
 				DisciplineId: 234,
 				Year:         2028,
 				Semester:     1,
-				ScoreValue: events.ScoreValue{
-					Value:     2.5,
-					IsAbsent:  false,
-					IsDeleted: false,
-				},
-				UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
-				SyncedAt:  time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
+				SyncedAt:     time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
 			},
-			Previous: events.ScoreValue{
-				Value:     0,
-				IsAbsent:  false,
-				IsDeleted: true,
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+						ScoreValue: events.ScoreValue{
+							Value:     2.5,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						Value:     0,
+						IsAbsent:  false,
+						IsDeleted: true,
+					},
+				},
 			},
 		}
 		disciplineScore := scoreapi.DisciplineScore{
@@ -200,7 +339,6 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 		scoreChangeEventComposer := mocks.NewScoreChangeEventComposerInterface(t)
 		scoreChangeEventComposer.On("SavePreviousScore", &event).Return()
-		scoreChangeEventComposer.On("BothPreviousScoresSaved", &event).Return(false)
 		scoreChangeEventComposer.On("Compose", &event, &disciplineScore.Score).Return(previousScore)
 
 		stateStorage := mocks.NewScoreChangedStateStorageInterface(t)
@@ -243,26 +381,32 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 	t.Run("success_created_scores_remove_previous_message", func(t *testing.T) {
 		event := events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
-				Id:           112233,
+			ScoreHeader: events.ScoreHeader{
 				StudentId:    123,
 				LessonId:     150,
-				LessonPart:   1,
 				DisciplineId: 234,
 				Year:         2028,
 				Semester:     1,
-				ScoreValue: events.ScoreValue{
-					Value:     2.5,
-					IsAbsent:  false,
-					IsDeleted: false,
-				},
-				UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
-				SyncedAt:  time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
+				SyncedAt:     time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
 			},
-			Previous: events.ScoreValue{
-				Value:     0,
-				IsAbsent:  false,
-				IsDeleted: true,
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+						ScoreValue: events.ScoreValue{
+							Value:     2.5,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						Value:     0,
+						IsAbsent:  false,
+						IsDeleted: true,
+					},
+				},
 			},
 		}
 		disciplineScore := scoreapi.DisciplineScore{
@@ -306,7 +450,6 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 		scoreChangeEventComposer := mocks.NewScoreChangeEventComposerInterface(t)
 		scoreChangeEventComposer.On("SavePreviousScore", &event).Return()
-		scoreChangeEventComposer.On("BothPreviousScoresSaved", &event).Return(false)
 		scoreChangeEventComposer.On("Compose", &event, &disciplineScore.Score).Return(previousScore)
 
 		stateStorage := mocks.NewScoreChangedStateStorageInterface(t)
@@ -353,26 +496,32 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		out := &bytes.Buffer{}
 
 		event := events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
-				Id:           112233,
+			ScoreHeader: events.ScoreHeader{
 				StudentId:    123,
 				LessonId:     150,
-				LessonPart:   1,
 				DisciplineId: 234,
 				Year:         2028,
 				Semester:     1,
-				ScoreValue: events.ScoreValue{
-					Value:     2.5,
-					IsAbsent:  false,
-					IsDeleted: false,
-				},
-				UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
-				SyncedAt:  time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
+				SyncedAt:     time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
 			},
-			Previous: events.ScoreValue{
-				Value:     0,
-				IsAbsent:  false,
-				IsDeleted: true,
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+						ScoreValue: events.ScoreValue{
+							Value:     2.5,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						Value:     0,
+						IsAbsent:  false,
+						IsDeleted: true,
+					},
+				},
 			},
 		}
 
@@ -420,7 +569,6 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 		scoreChangeEventComposer := mocks.NewScoreChangeEventComposerInterface(t)
 		scoreChangeEventComposer.On("SavePreviousScore", &event).Return()
-		scoreChangeEventComposer.On("BothPreviousScoresSaved", &event).Return(false)
 		scoreChangeEventComposer.On("Compose", &event, &disciplineScore.Score).Return(previousScore)
 
 		// state Set is the last call of the handler goroutine: once it is made, all errors are written to out
@@ -454,16 +602,12 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			serviceContainer: &ServiceContainer{
 				ClientController: clientController,
 			},
-			waitingForAnotherScoreTime: time.Millisecond * 500,
 		}
 
-		handleStartedAt := time.Now()
 		err := handler.Handle(&event)
 		assert.NoError(t, err)
 		// wait for async coroutine call
 		waitClosed(t, handlerDone)
-		// the handler waits waitingForAnotherScoreTime before calling the controller
-		assert.GreaterOrEqual(t, time.Since(handleStartedAt), handler.waitingForAnotherScoreTime)
 
 		assert.Contains(t, out.String(), expectedError.Error())
 		assert.Equal(t, 2, strings.Count(out.String(), expectedError.Error()))
@@ -474,12 +618,18 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		expectedError := errors.New("test expected error")
 
 		event := &events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
-				Id:           112233,
+			ScoreHeader: events.ScoreHeader{
 				StudentId:    456,
 				LessonId:     150,
-				LessonPart:   1,
 				DisciplineId: 234,
+			},
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+					},
+				},
 			},
 		}
 
@@ -495,7 +645,6 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 		scoreChangeEventComposer := mocks.NewScoreChangeEventComposerInterface(t)
 		scoreChangeEventComposer.On("SavePreviousScore", event).Return()
-		scoreChangeEventComposer.On("BothPreviousScoresSaved", event).Return(false)
 
 		out := newChanWriter()
 
@@ -517,7 +666,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 	t.Run("success_no_chat_ids", func(t *testing.T) {
 		event := &events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
+			ScoreHeader: events.ScoreHeader{
 				StudentId: 456,
 			},
 		}
@@ -551,26 +700,32 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 	t.Run("same_change_state_no_send_message", func(t *testing.T) {
 		event := events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
-				Id:           112233,
+			ScoreHeader: events.ScoreHeader{
 				StudentId:    123,
 				LessonId:     150,
-				LessonPart:   1,
 				DisciplineId: 234,
 				Year:         2028,
 				Semester:     1,
-				ScoreValue: events.ScoreValue{
-					Value:     2.5,
-					IsAbsent:  false,
-					IsDeleted: false,
-				},
-				UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
-				SyncedAt:  time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
+				SyncedAt:     time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
 			},
-			Previous: events.ScoreValue{
-				Value:     0,
-				IsAbsent:  false,
-				IsDeleted: true,
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+						ScoreValue: events.ScoreValue{
+							Value:     2.5,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						Value:     0,
+						IsAbsent:  false,
+						IsDeleted: true,
+					},
+				},
 			},
 		}
 
@@ -608,7 +763,6 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 		scoreChangeEventComposer := mocks.NewScoreChangeEventComposerInterface(t)
 		scoreChangeEventComposer.On("SavePreviousScore", &event).Return()
-		scoreChangeEventComposer.On("BothPreviousScoresSaved", &event).Return(false)
 		scoreChangeEventComposer.On("Compose", &event, &disciplineScore.Score).Return(previousScore)
 
 		previousState := CalculateState(&disciplineScore.Score, previousScore)
@@ -640,50 +794,62 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 	t.Run("success_created_scores_race_condition", func(t *testing.T) {
 		event1 := events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
-				Id:           112233,
+			ScoreHeader: events.ScoreHeader{
 				StudentId:    123,
 				LessonId:     150,
-				LessonPart:   1,
 				DisciplineId: 234,
 				Year:         2028,
 				Semester:     1,
-				ScoreValue: events.ScoreValue{
-					Value:     2.5,
-					IsAbsent:  false,
-					IsDeleted: false,
-				},
-				UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
-				SyncedAt:  time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
+				SyncedAt:     time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
 			},
-			Previous: events.ScoreValue{
-				Value:     0,
-				IsAbsent:  false,
-				IsDeleted: true,
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+						ScoreValue: events.ScoreValue{
+							Value:     2.5,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						Value:     0,
+						IsAbsent:  false,
+						IsDeleted: true,
+					},
+				},
 			},
 		}
 
 		event2 := events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
-				Id:           event1.Id,
-				Year:         event1.Year,
-				Semester:     event1.Semester,
+			ScoreHeader: events.ScoreHeader{
 				StudentId:    event1.StudentId,
 				LessonId:     event1.LessonId,
 				DisciplineId: event1.DisciplineId,
-				LessonPart:   2,
-				ScoreValue: events.ScoreValue{
-					Value:     3,
-					IsAbsent:  false,
-					IsDeleted: false,
-				},
-				UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
-				SyncedAt:  time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
+				Year:         event1.Year,
+				Semester:     event1.Semester,
+				SyncedAt:     time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
 			},
-			Previous: events.ScoreValue{
-				Value:     0,
-				IsAbsent:  false,
-				IsDeleted: true,
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         event1.Parts[0].Id,
+						LessonPart: 2,
+						ScoreValue: events.ScoreValue{
+							Value:     3,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						Value:     0,
+						IsAbsent:  false,
+						IsDeleted: true,
+					},
+				},
 			},
 		}
 
