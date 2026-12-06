@@ -28,6 +28,7 @@ services:
 
   init-kafka:
     image: ghcr.io/kneu-messenger-pigeon/init-kafka:main
+    restart: on-failure
     environment:
       - KAFKA_HOST=redpanda:9092
     depends_on:
