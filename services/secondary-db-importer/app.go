@@ -88,9 +88,10 @@ func runApp(ctx context.Context, out io.Writer) error {
 
 func newWriter(config Config, topic string) *kafka.Writer {
 	return &kafka.Writer{
-		Addr:     kafka.TCP(config.kafkaHost),
-		Topic:    topic,
-		Balancer: &kafka.LeastBytes{},
+		Addr:        kafka.TCP(config.kafkaHost),
+		Topic:       topic,
+		Balancer:    &kafka.LeastBytes{},
+		Compression: events.WriterCompression,
 	}
 }
 

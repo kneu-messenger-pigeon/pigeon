@@ -38,9 +38,10 @@ func runApp(out io.Writer) error {
 	scoresChangesFeedWriter := NewScoresChangesFeedWriter(
 		out,
 		&kafka.Writer{
-			Addr:     kafka.TCP(config.kafkaHost),
-			Topic:    events.ScoresChangesFeedTopic,
-			Balancer: &kafka.Murmur2Balancer{},
+			Addr:        kafka.TCP(config.kafkaHost),
+			Topic:       events.ScoresChangesFeedTopic,
+			Balancer:    &kafka.Murmur2Balancer{},
+			Compression: events.WriterCompression,
 		},
 		newLessonExistChecker(redisClient),
 	)

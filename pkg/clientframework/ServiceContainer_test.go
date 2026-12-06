@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/redis/go-redis/v9"
+	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"
@@ -50,6 +52,7 @@ func TestNewServiceContainer(t *testing.T) {
 
 		assert.NotEmpty(t, serviceContainer.UserLogoutHandler)
 		assert.NotEmpty(t, serviceContainer.UserLogoutHandler.writer)
+		assert.Equal(t, events.WriterCompression, serviceContainer.UserLogoutHandler.writer.(*kafka.Writer).Compression)
 		assert.Equal(t, config.clientName, serviceContainer.UserLogoutHandler.Client)
 		assert.Equal(t, out, serviceContainer.UserLogoutHandler.out)
 
