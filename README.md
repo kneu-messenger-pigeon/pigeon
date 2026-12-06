@@ -51,7 +51,9 @@ The `test` build tag excludes each service's `main.go` from the tests.
   deploy them. Run it by hand to rebuild all the images or some of them.
 - **[Browser tests](.github/workflows/run-browser-integration-tests.yaml)** of
   realtime-capture: weekly during the semesters, after each deploy of
-  realtime-capture and after their image changes.
+  realtime-capture and after their image changes. They and the integration test of
+  pigeon-deploy share the SQS queue of realtime events, so they never run at the same
+  time: Release dispatches pigeon-deploy only after them.
 - **[openvpn-connect](.github/actions/openvpn-connect/action.yml)**: the action that
   connects a job to an OpenVPN server, with the keys from secrets. The browser tests use it,
   and so do the integration test and the deploy of pigeon-deploy, as

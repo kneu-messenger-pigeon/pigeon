@@ -147,7 +147,9 @@ jobs:
 
   dispatch-pigeon-deploy:
     name: Dispatch image-built to pigeon-deploy
-    needs: [images, build]
+    # After the browser tests when they run, whatever their result: they and the integration test
+    # of pigeon-deploy share the SQS queue of realtime events, so they cannot run at the same time.
+    needs: [images, build, browser-tests]
     # pigeon-deploy takes the digests of all the images, so one dispatch covers every image built
     if: >-
       ${{ !cancelled() && needs.build.result != 'skipped' &&

@@ -6,9 +6,15 @@ name: Run browser integration test
 # Secrets and the VPN config come from the environment browser-e2e: the VPN keys are its secrets
 # OVPN_CLIENT_KEY and OVPN_TLS_CRYPT_KEY, the config without them is its variable OVPN_CONFIG.
 #
-# Until the cutover the old repository realtime-capture-browser-integration-tests runs them:
-# here the scheduled and dispatched runs are skipped while the repository variable
-# RELEASE_TO_PRODUCTION is not true.
+# They are not to run at the same time as the integration test of pigeon-deploy: both use the
+# SQS queue of realtime events of the integration-testing environment, which that test purges
+# and sends to, so each takes the other's events. release.yaml dispatches pigeon-deploy only
+# after them.
+#
+# Since 2026-12-06 they run here only; the workflow of the old repository
+# realtime-capture-browser-integration-tests is disabled. Without the repository variable
+# RELEASE_TO_PRODUCTION set to true, to roll back to the old repositories, the scheduled and
+# dispatched runs here are skipped.
 
 on:
   schedule:
