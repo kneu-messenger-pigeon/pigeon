@@ -1,5 +1,5 @@
-[![Release](https://github.com/kneu-messenger-pigeon/healthcheck-pinger/actions/workflows/release.yaml/badge.svg)](https://github.com/kneu-messenger-pigeon/healthcheck-pinger/actions/workflows/release.yaml)
-[![codecov](https://codecov.io/github/kneu-messenger-pigeon/healthcheck-pinger/branch/main/graph/badge.svg?token=yMS8HoUIPK)](https://codecov.io/github/kneu-messenger-pigeon/healthcheck-pinger)
+[![Release](https://github.com/kneu-messenger-pigeon/pigeon/actions/workflows/release.yaml/badge.svg)](https://github.com/kneu-messenger-pigeon/pigeon/actions/workflows/release.yaml)
+[![codecov](https://codecov.io/gh/kneu-messenger-pigeon/pigeon/graph/badge.svg?token=3WPXiKvvKA&component=healthcheck-pinger)](https://app.codecov.io/gh/kneu-messenger-pigeon/pigeon/tree/main/services/healthcheck-pinger)
 
 ### Run
 ```shell

@@ -1,2 +1,2 @@
-[![Test](https://github.com/kneu-messenger-pigeon/score-api/actions/workflows/test.yaml/badge.svg)](https://github.com/kneu-messenger-pigeon/score-api/actions/workflows/test.yaml)
-[![codecov](https://codecov.io/gh/kneu-messenger-pigeon/score-api/branch/main/graph/badge.svg?token=LJQQU7MSW9)](https://codecov.io/gh/kneu-messenger-pigeon/score-api)
+[![Release](https://github.com/kneu-messenger-pigeon/pigeon/actions/workflows/release.yaml/badge.svg)](https://github.com/kneu-messenger-pigeon/pigeon/actions/workflows/release.yaml)
+[![codecov](https://codecov.io/gh/kneu-messenger-pigeon/pigeon/graph/badge.svg?token=3WPXiKvvKA&component=scoreapi)](https://app.codecov.io/gh/kneu-messenger-pigeon/pigeon/tree/main/pkg/scoreapi)

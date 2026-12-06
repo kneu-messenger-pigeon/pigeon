@@ -8,3 +8,65 @@ coverage:
     patch:
       default:
         informational: true
+
+# Generated code has no tests of its own, and the tests under testing/ drive real systems
+# from pigeon-deploy, not the tests of this module.
+ignore:
+  - "**/mocks/**"
+  - "**/mock_*.go"
+  - "**/*.pb.go"
+  - "testing/**"
+
+# A component for each unit of pkg/ and services/ that has statements, with the packages nested
+# in it. A README's badge shows its unit's coverage with ?component=<component_id>, so the ids
+# are not to change.
+component_management:
+  individual_components:
+    - component_id: authorizerclient
+      name: pkg/authorizerclient
+      paths: ["pkg/authorizerclient/**"]
+    - component_id: clientframework
+      name: pkg/clientframework
+      paths: ["pkg/clientframework/**"]
+    - component_id: dekanatevents
+      name: pkg/dekanatevents
+      paths: ["pkg/dekanatevents/**"]
+    - component_id: events
+      name: pkg/events
+      paths: ["pkg/events/**"]
+    - component_id: filestorage
+      name: pkg/filestorage
+      paths: ["pkg/filestorage/**"]
+    - component_id: scoreapi
+      name: pkg/scoreapi
+      paths: ["pkg/scoreapi/**"]
+    - component_id: scoreclient
+      name: pkg/scoreclient
+      paths: ["pkg/scoreclient/**"]
+    - component_id: victoriametricsinit
+      name: pkg/victoriametricsinit
+      paths: ["pkg/victoriametricsinit/**"]
+    - component_id: authorizer
+      name: services/authorizer
+      paths: ["services/authorizer/**"]
+    - component_id: healthcheck-pinger
+      name: services/healthcheck-pinger
+      paths: ["services/healthcheck-pinger/**"]
+    - component_id: init-kafka
+      name: services/init-kafka
+      paths: ["services/init-kafka/**"]
+    - component_id: realtime-importer
+      name: services/realtime-importer
+      paths: ["services/realtime-importer/**"]
+    - component_id: score-storage-api
+      name: services/score-storage-api
+      paths: ["services/score-storage-api/**"]
+    - component_id: secondary-db-importer
+      name: services/secondary-db-importer
+      paths: ["services/secondary-db-importer/**"]
+    - component_id: storage-writer
+      name: services/storage-writer
+      paths: ["services/storage-writer/**"]
+    - component_id: telegram-app
+      name: services/telegram-app
+      paths: ["services/telegram-app/**"]
