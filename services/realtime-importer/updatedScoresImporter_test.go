@@ -519,7 +519,7 @@ func TestPullUpdatedScoresFoldsHalves(t *testing.T) {
 				maxLessonId: maxLessonIdSetter,
 			}
 
-			assert.NoError(t, updatedScoresImporter.pullUpdatedScores())
+			assert.NoError(t, updatedScoresImporter.pullUpdatedScores(nil))
 			assert.NoError(t, dbMock.ExpectationsWereMet())
 			for lessonId, updatedAt := range lessonUpdatedAt {
 				assert.Equal(t, updatedAt.Unix(), updatedScoresImporter.cache.Get(lessonId, false))
@@ -537,6 +537,681 @@ func TestPullUpdatedScoresFoldsHalves(t *testing.T) {
 			)
 		})
 	}
+}
+
+// scoreEventsWriter records the score events of every WriteMessages call, so that a test of several polls can check
+// what each poll wrote. SyncedAt, the time of the read, is checked to be set and then cleared,
+// as the expected events leave it zero.
+type scoreEventsWriter struct {
+	t      *testing.T
+	writes [][]events.ScoreEvent
+}
+
+func (writer *scoreEventsWriter) WriteMessages(_ context.Context, messages ...kafka.Message) error {
+	var written []events.ScoreEvent
+	for _, message := range messages {
+		var event events.ScoreEvent
+		assert.Equal(writer.t, events.ScoreEventName, string(message.Key))
+		assert.NoError(writer.t, json.Unmarshal(message.Value, &event))
+		assert.False(writer.t, event.SyncedAt.IsZero(), "SyncedAt is not set")
+		event.SyncedAt = time.Time{}
+		written = append(written, event)
+	}
+	writer.writes = append(writer.writes, written)
+	return nil
+}
+
+func (writer *scoreEventsWriter) Close() error {
+	return nil
+}
+
+// TestPullUpdatedScoresHoldsCutGroups runs the polls of each case one by one and checks what each of them writes
+// (see "Holding a cut group" in updatedScoresImporter.go).
+func TestPullUpdatedScoresHoldsCutGroups(t *testing.T) {
+	now := time.Now()
+	lastRegDate := time.Date(
+		now.Year(), now.Month(), now.Day(),
+		now.Hour(), now.Minute(), now.Second(),
+		0, now.Location(),
+	).Add(-time.Minute * 20)
+
+	group := func(studentId uint, lessonId uint, parts ...events.ScorePart) events.ScoreEvent {
+		return events.ScoreEvent{
+			ScoreHeader: events.ScoreHeader{
+				StudentId: studentId, LessonId: lessonId, DisciplineId: 110,
+				Year: 2030, Semester: 2, ScoreSource: events.Realtime,
+			},
+			Parts: parts,
+		}
+	}
+	half := func(id uint, lessonPart uint8, value float32, updatedAfter time.Duration) events.ScorePart {
+		return events.ScorePart{
+			Id: id, LessonPart: lessonPart, ScoreValue: events.ScoreValue{Value: value},
+			UpdatedAt: lastRegDate.Add(updatedAfter),
+		}
+	}
+	// scoreEdit is an edit event of the lesson that says, by previousScores, which halves the save changed.
+	// A custom group event has no discipline.
+	scoreEdit := func(lessonId string, disciplineId string, previousScores map[int]map[uint8]string) dekanatevents.ScoreEditEvent {
+		return dekanatevents.ScoreEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
+				Timestamp: lastRegDate.Unix(), HasChanges: true,
+				LessonId: lessonId, DisciplineId: disciplineId, Semester: "1",
+			},
+			PreviousScores: previousScores,
+		}
+	}
+	bothHalvesOfStudent10 := map[int]map[uint8]string{10: {1: "", 2: "4"}}
+	customGroupLesson := sql.NullInt32{Int32: 515410, Valid: true}
+
+	type poll struct {
+		// ageExpectations makes the kept expectations, and the record of the holds, older by this before the poll
+		ageExpectations time.Duration
+		// soon makes the poll start right after the one before it. Otherwise it starts minScoreGroupHoldTime later,
+		// as the polls of Execute are a poll interval apart.
+		soon  bool
+		queue []dekanatevents.ScoreEditEvent
+		// rows are the rows that the poll reads, as the groups they make
+		rows []events.ScoreEvent
+		// written is what the poll writes to Kafka, nothing if empty
+		written []events.ScoreEvent
+	}
+
+	testCases := []struct {
+		name string
+		// the custom group lesson of every row, if any
+		customGroupLessonId sql.NullInt32
+		polls               []poll
+		// how the holds of the case end
+		completed, released uint64
+	}{
+		{
+			name: "a cut group is held and completed by the next poll",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+					rows:  []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+				},
+				{
+					rows: []events.ScoreEvent{group(10, 130, half(502, 2, 4, time.Second+time.Millisecond*20))},
+					written: []events.ScoreEvent{
+						group(10, 130, half(501, 1, 3, time.Second), half(502, 2, 4, time.Second+time.Millisecond*20)),
+					},
+				},
+			},
+			completed: 1,
+		},
+		{
+			name: "a hold is released by the next poll when the other half does not come, and only then",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+					rows: []events.ScoreEvent{
+						group(10, 130, half(501, 1, 3, time.Second)),
+						group(11, 130, half(503, 1, 5, time.Second), half(504, 2, 5, time.Second)),
+					},
+					written: []events.ScoreEvent{
+						group(11, 130, half(503, 1, 5, time.Second), half(504, 2, 5, time.Second)),
+					},
+				},
+				{
+					// this poll holds a group of its own: it releases only the group of the poll before
+					queue: []dekanatevents.ScoreEditEvent{
+						scoreEdit("131", "110", map[int]map[uint8]string{12: {1: "", 2: ""}}),
+					},
+					rows:    []events.ScoreEvent{group(12, 131, half(505, 2, 1, time.Second*2))},
+					written: []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+				},
+				{
+					written: []events.ScoreEvent{group(12, 131, half(505, 2, 1, time.Second*2))},
+				},
+			},
+			released: 2,
+		},
+		{
+			name: "the halves read later win over the held ones",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+					rows:  []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+				},
+				{
+					// the held half was written again, before the other one
+					rows: []events.ScoreEvent{
+						group(10, 130, half(501, 1, 5, time.Second*2), half(502, 2, 4, time.Second*2+time.Millisecond*20)),
+					},
+					written: []events.ScoreEvent{
+						group(10, 130, half(501, 1, 5, time.Second*2), half(502, 2, 4, time.Second*2+time.Millisecond*20)),
+					},
+				},
+			},
+			completed: 1,
+		},
+		{
+			name: "a poll that starts sooner than minScoreGroupHoldTime after the hold keeps holding",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+					rows:  []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+				},
+				{
+					// the forced poll on the tick of the regular one: it reads the held half again, but not the other one
+					soon: true,
+					rows: []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+				},
+				{
+					soon: true,
+				},
+				{
+					written: []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+				},
+			},
+			released: 1,
+		},
+		{
+			name: "a (student, lesson) is held once per scoreChangeExpectationTTL",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+					rows:  []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+				},
+				{
+					rows: []events.ScoreEvent{group(20, 140, half(601, 1, 2, time.Second*3))},
+					written: []events.ScoreEvent{
+						group(20, 140, half(601, 1, 2, time.Second*3)),
+						group(10, 130, half(501, 1, 3, time.Second)),
+					},
+				},
+				{
+					// the other half came too late for its group, and the event still expects it
+					rows:    []events.ScoreEvent{group(10, 130, half(502, 2, 4, time.Second*4))},
+					written: []events.ScoreEvent{group(10, 130, half(502, 2, 4, time.Second*4))},
+				},
+				{
+					// a save after the TTL is held again
+					ageExpectations: scoreChangeExpectationTTL,
+					queue:           []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+					rows:            []events.ScoreEvent{group(10, 130, half(503, 1, 5, time.Second*15))},
+				},
+				{
+					written: []events.ScoreEvent{group(10, 130, half(503, 1, 5, time.Second*15))},
+				},
+			},
+			released: 2,
+		},
+		{
+			name: "the next poll reads the held half again, with the other half",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+					rows:  []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+				},
+				{
+					rows: []events.ScoreEvent{
+						group(10, 130, half(501, 1, 3, time.Millisecond*1500), half(502, 2, 4, time.Millisecond*1520)),
+					},
+					written: []events.ScoreEvent{
+						group(10, 130, half(501, 1, 3, time.Millisecond*1500), half(502, 2, 4, time.Millisecond*1520)),
+					},
+				},
+			},
+			completed: 1,
+		},
+		{
+			name: "the next poll reads the held half again, alone: the hold ends, and the row read again is not held again",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+					rows:  []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+				},
+				{
+					rows:    []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+					written: []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+				},
+				{
+					rows:    []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+					written: []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+				},
+			},
+			released: 1,
+		},
+		{
+			name: "no hold of a row read again, even when the event comes after the row",
+			polls: []poll{
+				{
+					rows:    []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+					written: []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+				},
+				{
+					queue:   []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+					rows:    []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+					written: []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Millisecond*1500))},
+				},
+			},
+		},
+		{
+			name: "no hold when the events do not say what changed, or say that nothing did",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{
+						scoreEdit("130", "110", nil),
+						scoreEdit("130", "110", map[int]map[uint8]string{}),
+					},
+					rows:    []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+					written: []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+				},
+			},
+		},
+		{
+			name: "no hold when the other half did not change",
+			polls: []poll{
+				{
+					// the half 2 of another student, or of another lesson, is not the other half
+					queue: []dekanatevents.ScoreEditEvent{
+						scoreEdit("130", "110", map[int]map[uint8]string{10: {1: ""}, 11: {2: ""}}),
+						scoreEdit("131", "110", bothHalvesOfStudent10),
+					},
+					rows:    []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+					written: []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+				},
+			},
+		},
+		{
+			name: "no hold when the group has both halves",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+					rows: []events.ScoreEvent{
+						group(10, 130, half(501, 1, 3, time.Second), half(502, 2, 4, time.Second)),
+					},
+					written: []events.ScoreEvent{
+						group(10, 130, half(501, 1, 3, time.Second), half(502, 2, 4, time.Second)),
+					},
+				},
+			},
+		},
+		{
+			name:                "a custom group event names the lesson by CUSTOM_GROUP_LESSON_ID",
+			customGroupLessonId: customGroupLesson,
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("515410", "-1", bothHalvesOfStudent10)},
+					rows:  []events.ScoreEvent{group(10, 450, half(502, 2, 4, time.Second))},
+				},
+				{
+					// the held half 2 goes after the half 1 that completes it
+					rows: []events.ScoreEvent{group(10, 450, half(501, 1, 3, time.Second+time.Millisecond*20))},
+					written: []events.ScoreEvent{
+						group(10, 450, half(501, 1, 3, time.Second+time.Millisecond*20), half(502, 2, 4, time.Second)),
+					},
+				},
+			},
+			completed: 1,
+		},
+		{
+			name:                "no hold when a custom group event names the LESSON_ID, or a regular group event the CUSTOM_GROUP_LESSON_ID",
+			customGroupLessonId: customGroupLesson,
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{
+						scoreEdit("450", "-1", bothHalvesOfStudent10),
+						scoreEdit("515410", "110", bothHalvesOfStudent10),
+					},
+					rows:    []events.ScoreEvent{group(10, 450, half(501, 1, 3, time.Second))},
+					written: []events.ScoreEvent{group(10, 450, half(501, 1, 3, time.Second))},
+				},
+			},
+		},
+		{
+			name: "no hold of a regular group lesson by a custom group event",
+			polls: []poll{
+				{
+					queue:   []dekanatevents.ScoreEditEvent{scoreEdit("130", "-1", bothHalvesOfStudent10)},
+					rows:    []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+					written: []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+				},
+			},
+		},
+		{
+			name: "an expectation is kept after its event left the queue",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+				},
+				{
+					ageExpectations: scoreChangeExpectationTTL - time.Second,
+					rows:            []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+				},
+				{
+					rows: []events.ScoreEvent{group(10, 130, half(502, 2, 4, time.Second+time.Millisecond*20))},
+					written: []events.ScoreEvent{
+						group(10, 130, half(501, 1, 3, time.Second), half(502, 2, 4, time.Second+time.Millisecond*20)),
+					},
+				},
+			},
+			completed: 1,
+		},
+		{
+			name: "an expectation is forgotten after scoreChangeExpectationTTL",
+			polls: []poll{
+				{
+					queue: []dekanatevents.ScoreEditEvent{scoreEdit("130", "110", bothHalvesOfStudent10)},
+				},
+				{
+					ageExpectations: scoreChangeExpectationTTL,
+					rows:            []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+					written:         []events.ScoreEvent{group(10, 130, half(501, 1, 3, time.Second))},
+				},
+			},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var out bytes.Buffer
+
+			db, dbMock, _ := sqlmock.New()
+			fileStorageMock := fileStorageMocks.NewInterface(t)
+			writer := &scoreEventsWriter{t: t}
+
+			// every row read reports its lesson id, held or not
+			maxLessonIdSetter := mocks.NewMaxLessonIdSetterInterface(t)
+			lessonRecords := map[uint]int{}
+			for _, poll := range testCase.polls {
+				for _, event := range poll.rows {
+					lessonRecords[event.LessonId] += len(event.Parts)
+				}
+			}
+			for lessonId, count := range lessonRecords {
+				maxLessonIdSetter.On("Set", lessonId).Times(count).Return(nil)
+			}
+
+			updatedScoresImporter := &UpdatedScoresImporter{
+				out:         &out,
+				db:          db,
+				cache:       NewTimeCache(1),
+				writer:      writer,
+				storage:     fileStorageMock,
+				currentYear: NewMockCurrentYearGetter(t, 2030),
+				maxLessonId: maxLessonIdSetter,
+				lastRegDate: lastRegDate,
+			}
+			completed, released := heldScoreGroupsCompletedTotal.Get(), heldScoreGroupsReleasedTotal.Get()
+
+			for i, poll := range testCase.polls {
+				// The bookkeeping follows every row read, held or not: the watermark is the newest REGDATE,
+				// and the timestamp of a lesson is the newest REGDATE of its rows.
+				watermark := updatedScoresImporter.lastRegDate
+				lessonUpdatedAt := map[uint]time.Time{}
+				for _, event := range poll.rows {
+					for _, part := range event.Parts {
+						if part.UpdatedAt.After(watermark) {
+							watermark = part.UpdatedAt
+						}
+						if part.UpdatedAt.After(lessonUpdatedAt[event.LessonId]) {
+							lessonUpdatedAt[event.LessonId] = part.UpdatedAt
+						}
+					}
+				}
+				if !watermark.Equal(updatedScoresImporter.lastRegDate) {
+					fileStorageMock.On("Set", timeToBytes(watermark)).Once().Return(nil)
+				}
+
+				dbMock.ExpectBegin()
+				dbMock.ExpectQuery(regexp.QuoteMeta(UpdateScoreQuery)).
+					WithArgs(updatedScoresImporter.lastRegDate.Format(FirebirdTimeFormat)).
+					WillReturnRows(scoreEventRows(testCase.customGroupLessonId, poll.rows...))
+				dbMock.ExpectRollback()
+
+				for j := range updatedScoresImporter.expectations {
+					updatedScoresImporter.expectations[j].polledAt = updatedScoresImporter.expectations[j].polledAt.Add(-poll.ageExpectations)
+				}
+				for key, heldAt := range updatedScoresImporter.recentlyHeld {
+					updatedScoresImporter.recentlyHeld[key] = heldAt.Add(-poll.ageExpectations)
+				}
+				if !poll.soon {
+					for key, held := range updatedScoresImporter.heldGroups {
+						held.heldAt = held.heldAt.Add(-minScoreGroupHoldTime)
+						updatedScoresImporter.heldGroups[key] = held
+					}
+				}
+				writer.writes = nil
+
+				assert.NoError(t, updatedScoresImporter.pullUpdatedScores(poll.queue))
+
+				if len(poll.written) == 0 {
+					assert.Emptyf(t, writer.writes, "poll %d must write nothing", i+1)
+				} else {
+					assert.Equalf(t, [][]events.ScoreEvent{poll.written}, writer.writes, "poll %d", i+1)
+				}
+				assert.Truef(
+					t, watermark.Equal(updatedScoresImporter.lastRegDate),
+					"poll %d: the watermark is %s, not %s", i+1, updatedScoresImporter.lastRegDate, watermark,
+				)
+				for lessonId, updatedAt := range lessonUpdatedAt {
+					assert.Equalf(t, updatedAt.Unix(), updatedScoresImporter.cache.Get(lessonId, false), "poll %d", i+1)
+					if testCase.customGroupLessonId.Valid {
+						assert.Equalf(
+							t, updatedAt.Unix(),
+							updatedScoresImporter.cache.Get(uint(testCase.customGroupLessonId.Int32), true), "poll %d", i+1,
+						)
+					}
+				}
+			}
+
+			assert.NoError(t, dbMock.ExpectationsWereMet())
+			assert.Empty(t, updatedScoresImporter.heldGroups, "the last poll of each case holds nothing")
+			assert.Equal(t, completed+testCase.completed, heldScoreGroupsCompletedTotal.Get(), "completed holds")
+			assert.Equal(t, released+testCase.released, heldScoreGroupsReleasedTotal.Get(), "released holds")
+		})
+	}
+}
+
+// newHoldingImporter returns an importer that reads the score rows of the given polls from the watermark lastRegDate,
+// with no check of the watermark and the lesson ids, which TestPullUpdatedScoresHoldsCutGroups checks.
+func newHoldingImporter(t *testing.T, lastRegDate time.Time) (*UpdatedScoresImporter, sqlmock.Sqlmock, *scoreEventsWriter) {
+	db, dbMock, _ := sqlmock.New()
+	fileStorageMock := fileStorageMocks.NewInterface(t)
+	fileStorageMock.On("Set", mock.Anything).Maybe().Return(nil)
+	maxLessonIdSetter := mocks.NewMaxLessonIdSetterInterface(t)
+	maxLessonIdSetter.On("Set", mock.Anything).Maybe().Return(nil)
+	writer := &scoreEventsWriter{t: t}
+
+	return &UpdatedScoresImporter{
+		out:         &bytes.Buffer{},
+		db:          db,
+		cache:       NewTimeCache(1),
+		writer:      writer,
+		storage:     fileStorageMock,
+		currentYear: NewMockCurrentYearGetter(t, 2030),
+		maxLessonId: maxLessonIdSetter,
+		lastRegDate: lastRegDate,
+	}, dbMock, writer
+}
+
+func expectScoreRowsPoll(dbMock sqlmock.Sqlmock, rows *sqlmock.Rows) {
+	dbMock.ExpectBegin()
+	dbMock.ExpectQuery(regexp.QuoteMeta(UpdateScoreQuery)).WillReturnRows(rows)
+	dbMock.ExpectRollback()
+}
+
+func TestPullUpdatedScoresHoldEdgeCases(t *testing.T) {
+	lastRegDate := time.Now().Truncate(time.Second).Add(-time.Minute * 20)
+	header := events.ScoreHeader{
+		StudentId: 10, LessonId: 450, DisciplineId: 110,
+		Year: 2030, Semester: 2, ScoreSource: events.Realtime,
+	}
+	firstHalf := events.ScorePart{
+		Id: 501, LessonPart: 1, ScoreValue: events.ScoreValue{Value: 3}, UpdatedAt: lastRegDate.Add(time.Second),
+	}
+	bothHalvesOf := func(lessonId string, disciplineId string) dekanatevents.ScoreEditEvent {
+		return dekanatevents.ScoreEditEvent{
+			CommonEventData: dekanatevents.CommonEventData{
+				Timestamp: lastRegDate.Unix(), HasChanges: true,
+				LessonId: lessonId, DisciplineId: disciplineId, Semester: "1",
+			},
+			PreviousScores: map[int]map[uint8]string{10: {1: "", 2: ""}},
+		}
+	}
+	ageHolds := func(importer *UpdatedScoresImporter) {
+		for key, held := range importer.heldGroups {
+			held.heldAt = held.heldAt.Add(-minScoreGroupHoldTime)
+			importer.heldGroups[key] = held
+		}
+	}
+
+	t.Run("a group is matched by the custom group lesson of its own rows, not of the next row", func(t *testing.T) {
+		for _, testCase := range []struct {
+			name                string
+			event               dekanatevents.ScoreEditEvent
+			groupCustomGroup    sql.NullInt32
+			nextRowCustomGroup  sql.NullInt32
+			expectGroupHeld     bool
+			expectWrittenEvents int
+		}{
+			{
+				name:                "custom group lesson, then a regular one",
+				event:               bothHalvesOf("515410", "-1"),
+				groupCustomGroup:    sql.NullInt32{Int32: 515410, Valid: true},
+				expectGroupHeld:     true,
+				expectWrittenEvents: 1,
+			},
+			{
+				name:                "regular lesson, then a custom group one",
+				event:               bothHalvesOf("515410", "-1"),
+				nextRowCustomGroup:  sql.NullInt32{Int32: 515410, Valid: true},
+				expectWrittenEvents: 2,
+			},
+		} {
+			t.Run(testCase.name, func(t *testing.T) {
+				importer, dbMock, writer := newHoldingImporter(t, lastRegDate)
+				rows := sqlmock.NewRows(scoreSelectExpectedColumns).
+					AddRow(
+						firstHalf.Id, header.StudentId, header.LessonId, firstHalf.LessonPart, testCase.groupCustomGroup,
+						header.DisciplineId, header.Semester, firstHalf.Value, false, firstHalf.UpdatedAt, false,
+					).
+					AddRow(
+						601, 11, 130, 1, testCase.nextRowCustomGroup,
+						header.DisciplineId, header.Semester, 5, false, firstHalf.UpdatedAt, false,
+					)
+				expectScoreRowsPoll(dbMock, rows)
+
+				assert.NoError(t, importer.pullUpdatedScores([]dekanatevents.ScoreEditEvent{testCase.event}))
+				assert.Equal(t, testCase.expectGroupHeld, len(importer.heldGroups) == 1)
+				if assert.Len(t, writer.writes, 1) {
+					assert.Len(t, writer.writes[0], testCase.expectWrittenEvents)
+				}
+				assert.NoError(t, dbMock.ExpectationsWereMet())
+			})
+		}
+	})
+
+	t.Run("a held group survives a failed poll", func(t *testing.T) {
+		importer, dbMock, writer := newHoldingImporter(t, lastRegDate)
+		heldGroup := events.ScoreEvent{ScoreHeader: header, Parts: []events.ScorePart{firstHalf}}
+		expectScoreRowsPoll(dbMock, scoreEventRows(sql.NullInt32{}, heldGroup))
+		assert.NoError(t, importer.pullUpdatedScores([]dekanatevents.ScoreEditEvent{bothHalvesOf("450", "110")}))
+		assert.Len(t, importer.heldGroups, 1)
+
+		dbMock.ExpectBegin()
+		dbMock.ExpectQuery(regexp.QuoteMeta(UpdateScoreQuery)).WillReturnError(errors.New("connection lost"))
+		dbMock.ExpectRollback()
+		ageHolds(importer)
+		assert.Error(t, importer.pullUpdatedScores(nil))
+		assert.Len(t, importer.heldGroups, 1, "the failed poll keeps the held group")
+		assert.Empty(t, writer.writes)
+
+		expectScoreRowsPoll(dbMock, scoreEventRows(sql.NullInt32{}))
+		assert.NoError(t, importer.pullUpdatedScores(nil))
+		assert.Equal(t, [][]events.ScoreEvent{{heldGroup}}, writer.writes, "the next poll releases it")
+		assert.Empty(t, importer.heldGroups)
+		assert.NoError(t, dbMock.ExpectationsWereMet())
+	})
+}
+
+// Execute polls on the next tick while a group is held, without waiting for a new event or for the forced poll.
+// The poll after the hold reads the other half, and the hold has already confirmed the event.
+func TestExecuteImportUpdatedScoresPollsWhileGroupHeld(t *testing.T) {
+	var out syncBuffer
+	now := time.Now()
+	lastRegDate := time.Date(
+		now.Year(), now.Month(), now.Day(),
+		now.Hour(), now.Minute(), now.Second(),
+		0, now.Location(),
+	).Add(-time.Minute * 20)
+
+	header := events.ScoreHeader{
+		StudentId: 10, LessonId: 130, DisciplineId: 110,
+		Year: 2030, Semester: 2, ScoreSource: events.Realtime,
+	}
+	firstHalf := events.ScorePart{
+		Id: 501, LessonPart: 1, ScoreValue: events.ScoreValue{Value: 3}, UpdatedAt: lastRegDate.Add(time.Second),
+	}
+	secondHalf := events.ScorePart{
+		Id: 502, LessonPart: 2, ScoreValue: events.ScoreValue{Value: 4},
+		UpdatedAt: lastRegDate.Add(time.Second + time.Millisecond*20),
+	}
+
+	scoreEditEvent := dekanatevents.ScoreEditEvent{
+		CommonEventData: dekanatevents.CommonEventData{
+			Timestamp: firstHalf.UpdatedAt.Unix(), HasChanges: true,
+			LessonId: "130", DisciplineId: "110", Semester: "1",
+		},
+		PreviousScores: map[int]map[uint8]string{10: {1: "", 2: ""}},
+	}
+
+	db, dbMock, _ := sqlmock.New()
+	dbMock.MatchExpectationsInOrder(true)
+	dbMock.ExpectBegin()
+	dbMock.ExpectQuery(regexp.QuoteMeta(UpdateScoreQuery)).
+		WithArgs(lastRegDate.Format(FirebirdTimeFormat)).
+		WillReturnRows(scoreEventRows(sql.NullInt32{}, events.ScoreEvent{ScoreHeader: header, Parts: []events.ScorePart{firstHalf}}))
+	dbMock.ExpectRollback()
+	dbMock.ExpectBegin()
+	dbMock.ExpectQuery(regexp.QuoteMeta(UpdateScoreQuery)).
+		WithArgs(firstHalf.UpdatedAt.Format(FirebirdTimeFormat)).
+		WillReturnRows(scoreEventRows(sql.NullInt32{}, events.ScoreEvent{ScoreHeader: header, Parts: []events.ScorePart{secondHalf}}))
+	dbMock.ExpectRollback()
+
+	fileStorageMock := fileStorageMocks.NewInterface(t)
+	fileStorageMock.On("Set", timeToBytes(firstHalf.UpdatedAt)).Once().Return(nil)
+	fileStorageMock.On("Set", timeToBytes(secondHalf.UpdatedAt)).Once().Return(nil)
+
+	// AddEvent and the two rows
+	maxLessonIdSetter := mocks.NewMaxLessonIdSetterInterface(t)
+	maxLessonIdSetter.On("Set", header.LessonId).Times(3).Return(nil)
+
+	writer := &scoreEventsWriter{t: t}
+	updatedScoresImporter := &UpdatedScoresImporter{
+		out:         &out,
+		db:          db,
+		cache:       NewTimeCache(1),
+		writer:      writer,
+		storage:     fileStorageMock,
+		currentYear: NewMockCurrentYearGetter(t, header.Year),
+		maxLessonId: maxLessonIdSetter,
+		lastRegDate: lastRegDate,
+	}
+	updatedScoresImporter.AddEvent(scoreEditEvent)
+
+	// Execute starts its forced poll ticker after this timer, so the timer fires first.
+	forcedPollDue := make(chan struct{})
+	defer time.AfterFunc(defaultForcePollInterval, func() { close(forcedPollDue) }).Stop()
+	confirmed := runExecute(updatedScoresImporter.Execute, updatedScoresImporter.GetConfirmed(), func() {
+		assert.True(
+			t, out.waitFor("Check new scores changes after", 2, forcedPollDue),
+			"Expect the poll after the hold on the next tick, before the forced poll",
+		)
+		assert.True(t, out.waitFor("Finished importing updated scores", 2, nil))
+	})
+
+	assert.Equal(t, []dekanatevents.ScoreEditEvent{scoreEditEvent}, confirmed, "Expect the event confirmed by the held row")
+	assert.Equal(
+		t, [][]events.ScoreEvent{{{ScoreHeader: header, Parts: []events.ScorePart{firstHalf, secondHalf}}}}, writer.writes,
+		"Expect one message with both halves",
+	)
+	assert.NoError(t, dbMock.ExpectationsWereMet())
+	assert.Contains(t, out.String(), "get 1 updated records in 0 score events, 1 held")
 }
 
 func TestImportUpdatedScoresLesson(t *testing.T) {
