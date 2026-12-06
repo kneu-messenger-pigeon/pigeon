@@ -72,15 +72,17 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 	}
 
 	lessonsWriter := &kafka.Writer{
-		Addr:     kafka.TCP(appConfig.kafkaHost),
-		Topic:    events.RawLessonsTopic,
-		Balancer: &kafka.LeastBytes{},
+		Addr:        kafka.TCP(appConfig.kafkaHost),
+		Topic:       events.RawLessonsTopic,
+		Balancer:    &kafka.LeastBytes{},
+		Compression: events.WriterCompression,
 	}
 
 	scoresWriter := &kafka.Writer{
-		Addr:     kafka.TCP(appConfig.kafkaHost),
-		Topic:    events.RawScoresTopic,
-		Balancer: &kafka.LeastBytes{},
+		Addr:        kafka.TCP(appConfig.kafkaHost),
+		Topic:       events.RawScoresTopic,
+		Balancer:    &kafka.LeastBytes{},
+		Compression: events.WriterCompression,
 	}
 
 	currentYearWatcher := &CurrentYearWatcher{

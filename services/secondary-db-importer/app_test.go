@@ -126,6 +126,7 @@ func TestNewWriter(t *testing.T) {
 	assert.Equal(t, "redpanda:9092", writer.Addr.String())
 	assert.Equal(t, events.RawScoresTopic, writer.Topic)
 	assert.IsType(t, &kafka.LeastBytes{}, writer.Balancer)
+	assert.Equal(t, events.WriterCompression, writer.Compression)
 }
 
 func TestNewMetaEventsReader(t *testing.T) {

@@ -57,9 +57,10 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 		out:    out,
 		Client: config.clientName,
 		writer: &kafka.Writer{
-			Addr:     kafka.TCP(config.kafkaHost),
-			Topic:    events.AuthorizedUsersTopic,
-			Balancer: &kafka.LeastBytes{},
+			Addr:        kafka.TCP(config.kafkaHost),
+			Topic:       events.AuthorizedUsersTopic,
+			Balancer:    &kafka.LeastBytes{},
+			Compression: events.WriterCompression,
 		},
 	}
 
