@@ -14,10 +14,7 @@ authorizer                                  services/authorizer
 gateway                                     services/gateway
 healthcheck-pinger                          services/healthcheck-pinger                     root
 init-kafka                                  services/init-kafka                             root
-# root until pigeon-deploy gives its production volume to nobody (chown 65534): root created the
-# files there with mode 0644, and pkg/filestorage rewrites them in place, so the user nobody could
-# read them but not write them.
-realtime-importer                           services/realtime-importer                      root
+realtime-importer                           services/realtime-importer
 score-storage-api                           services/score-storage-api
 secondary-db-importer                       services/secondary-db-importer
 storage-writer                              services/storage-writer
