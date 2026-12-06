@@ -5,11 +5,30 @@ import (
 	"github.com/h2non/gock"
 	"github.com/stretchr/testify/assert"
 	"log"
+	"net/http"
 	"os/exec"
 	"syscall"
 	"testing"
 	"time"
 )
+
+// runMain runs main() until it has sent the given number of pings. main() checks
+// the containers and pings in a loop until SIGINT. Sent on a timer, the signal could
+// interrupt a check still in progress, so the gock observer sends it while main()
+// sends the last ping, matched or not: main() then returns instead of waiting for
+// the next tick, and a wrong ping fails the test rather than hanging it.
+func runMain(pings int) {
+	sent := 0
+	gock.Observe(func(*http.Request, gock.Mock) {
+		sent++
+		if sent == pings {
+			_ = syscall.Kill(syscall.Getpid(), syscall.SIGINT)
+		}
+	})
+	defer gock.Observe(nil)
+
+	main()
+}
 
 func TestMainFunc(t *testing.T) {
 	runWithDockerCompose := func(t *testing.T, testCase string) {
@@ -30,12 +49,7 @@ func TestMainFunc(t *testing.T) {
 		}
 
 		time.Sleep(time.Second * 2)
-		go func() {
-			time.Sleep(time.Millisecond * 200)
-			_ = syscall.Kill(syscall.Getpid(), syscall.SIGINT)
-		}()
-
-		main()
+		runMain(1)
 
 		cmd = exec.Command(
 			"docker", "compose",
@@ -122,12 +136,7 @@ func TestMainFunc(t *testing.T) {
 		t.Setenv("HEALTHCHECK_PING_URL", mockHealthCheckIo)
 		t.Setenv("INTERVAL", "2")
 
-		go func() {
-			time.Sleep(time.Second * 3)
-			_ = syscall.Kill(syscall.Getpid(), syscall.SIGINT)
-		}()
-
-		main()
+		runMain(2)
 		assert.True(t, gock.IsDone())
 	})
 
@@ -146,12 +155,7 @@ func TestMainFunc(t *testing.T) {
 		t.Setenv("HEALTHCHECK_PING_URL", mockHealthCheckIo)
 		t.Setenv("INTERVAL", "10")
 
-		go func() {
-			time.Sleep(time.Millisecond * 200)
-			_ = syscall.Kill(syscall.Getpid(), syscall.SIGINT)
-		}()
-
-		main()
+		runMain(1)
 		assert.True(t, gock.IsDone())
 	})
 }
