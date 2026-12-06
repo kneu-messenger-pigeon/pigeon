@@ -2,6 +2,12 @@ name: Test
 
 # Vets and tests the whole module on pull requests (incl. Renovate ones, which are merged
 # automatically only when checks pass) and, through release.yaml, on push to main.
+#
+# `go test` reruns only the tests the change affects: the build cache of the last run on main
+# holds the results of the others, which it reuses while their packages, the packages those
+# depend on, and the environment variables and files the tests read are the same (see
+# `go help test`). Their coverage comes from the cache too, so coverage.out covers the whole
+# module either way.
 
 on:
   pull_request:
@@ -17,13 +23,32 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # go test compares the files the tests read by their size and modification time, which
+      # a checkout sets to the time of the checkout
+      - name: Give the files modification times of their content
+        run: build/set-mtimes.sh
+
       - name: Set up Go
+        id: go
         uses: actions/setup-go@v7
         with:
           # go.mod is the single source of the Go version
           go-version-file: go.mod
           # take the latest patch release of the declared minor version
           check-latest: true
+          # The cache of setup-go keeps what the first run after a change of go.sum saved, which
+          # is not updated after; the build cache below follows main instead.
+          cache: false
+
+      # The one the last run on main saved. A pull request does not save its own: GitHub would
+      # keep it for that pull request alone, and it would hold little more than main's. A Go
+      # release builds everything anew, so the key holds the Go version.
+      - name: Restore the Go build cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ~/.cache/go-build # go env GOCACHE
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ github.sha }}
+          restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-
 
       - name: Set timezone
         run: sudo timedatectl set-timezone "Europe/Kyiv"
@@ -36,6 +61,14 @@ jobs:
 
       - name: Test
         run: go test -tags test -coverprofile coverage.out -covermode atomic ./...
+
+      # go trims the entries not used for 5 days itself
+      - name: Save the Go build cache
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.cache/go-build
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ github.sha }}
 
       - uses: codecov/codecov-action@v7
         with:

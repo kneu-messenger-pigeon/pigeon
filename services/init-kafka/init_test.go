@@ -18,7 +18,9 @@ func TestInitKafka(t *testing.T) {
 kafka-topics.sh --bootstrap-server localhost:9092 --topic "meta-events" --describe`
 
 		containerName := "test-kafka-success"
-		healthCheckFilename := "tests/healthcheck.sh"
+		// out of the package: `go test` does not cache the result of a test that has just written a
+		// file of the package it reads
+		healthCheckFilename := t.TempDir() + "/healthcheck.sh"
 		port := "17092"
 
 		cmd := exec.Command(
