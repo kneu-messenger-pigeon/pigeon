@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"regexp"
 	"strconv"
@@ -29,6 +30,55 @@ var scoreSelectExpectedColumns = []string{
 	"SCORE", "IS_ABSENT", "REGDATE", "IS_DELETED",
 }
 
+// scoreEventRows returns the T_EV_9 rows that ScoreSelect reads for the given events: one row per half,
+// in the order of the events and their parts, the order ScoreSelectOrderBy gives.
+func scoreEventRows(customGroupLessonId sql.NullInt32, scoreEvents ...events.ScoreEvent) *sqlmock.Rows {
+	rows := sqlmock.NewRows(scoreSelectExpectedColumns)
+	for _, event := range scoreEvents {
+		for _, part := range event.Parts {
+			rows.AddRow(
+				part.Id, event.StudentId, event.LessonId, part.LessonPart,
+				customGroupLessonId,
+				event.DisciplineId, event.Semester, part.Value, part.IsAbsent,
+				part.UpdatedAt, part.IsDeleted,
+			)
+		}
+	}
+	return rows
+}
+
+// matchScoreEventMessages returns the WriteMessages arguments that match one message per expected event, in order.
+//
+// SyncedAt is the time of the read, unknown to the test, so the expected events leave it zero. It is checked instead
+// to be what storage-writer relies on (it releases the events whose SyncedAt is older than an hour): set, the same
+// for every message of the call, and taken by the read under test, so not before the mocks were set up
+// (when this is called) and not after WriteMessages was called. The rest of the event is compared exactly.
+func matchScoreEventMessages(t *testing.T, expected ...events.ScoreEvent) []any {
+	notBefore := time.Now()
+	// testify matches the arguments of a call in order, so the first message sets the SyncedAt of the call
+	var callSyncedAt time.Time
+	arguments := []any{mock.MatchedBy(func(ctx context.Context) bool { return true })}
+	for i, expectedEvent := range expected {
+		arguments = append(arguments, mock.MatchedBy(func(message kafka.Message) bool {
+			var actualEvent events.ScoreEvent
+			_ = json.Unmarshal(message.Value, &actualEvent)
+			syncedAt := actualEvent.SyncedAt
+			actualEvent.SyncedAt = time.Time{}
+			if i == 0 {
+				callSyncedAt = syncedAt
+			}
+
+			return assert.Equal(t, events.ScoreEventName, string(message.Key)) &&
+				assert.False(t, syncedAt.IsZero(), "SyncedAt is not set") &&
+				assert.Truef(t, syncedAt.Equal(callSyncedAt), "SyncedAt %s differs from %s of the first message", syncedAt, callSyncedAt) &&
+				assert.Falsef(t, syncedAt.Before(notBefore), "SyncedAt %s is before the mocks were set up at %s", syncedAt, notBefore) &&
+				assert.Falsef(t, syncedAt.After(time.Now()), "SyncedAt %s is after WriteMessages was called", syncedAt) &&
+				assert.Equalf(t, expectedEvent, actualEvent, "Unexpected event: %v \n", actualEvent)
+		}))
+	}
+	return arguments
+}
+
 func timeToBytes(t time.Time) []byte {
 	b, _ := t.MarshalBinary()
 	return b
@@ -37,8 +87,6 @@ func timeToBytes(t time.Time) []byte {
 func TestExecuteImportUpdatedScores(t *testing.T) {
 	var out syncBuffer
 	var expectedEvent events.ScoreEvent
-
-	var matchContext = mock.MatchedBy(func(ctx context.Context) bool { return true })
 
 	lastRegDate := time.Now().Add(-time.Minute * 20)
 	lastRegDate = lastRegDate.Add(-time.Duration(lastRegDate.Nanosecond()))
@@ -56,33 +104,26 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 		0, syncedAtRewrite.Location(),
 	)
 
-	expectScoreEventMessage := func(expected events.ScoreEvent) func(kafka.Message) bool {
-		return func(message kafka.Message) bool {
-			var actualEvent events.ScoreEvent
-			_ = json.Unmarshal(message.Value, &actualEvent)
-			actualEvent.SyncedAt = syncedAtRewrite
-
-			return assert.Equal(t, events.ScoreEventName, string(message.Key)) &&
-				assert.Equalf(t, expected, actualEvent, "Unexpected event: %v \n", actualEvent)
-		}
-	}
-
 	testScoreUpdated := func(t *testing.T, lessonId int, customGroupLessonId int) {
 		out.Reset()
 		expectedEvent = events.ScoreEvent{
-			Id:           501,
-			LessonId:     uint(lessonId),
-			DisciplineId: 110,
-			Year:         2030,
-			Semester:     2,
-			ScoreValue: events.ScoreValue{
-				Value:     3,
-				IsAbsent:  false,
-				IsDeleted: true,
+			ScoreHeader: events.ScoreHeader{
+				LessonId:     uint(lessonId),
+				DisciplineId: 110,
+				Year:         2030,
+				Semester:     2,
+				ScoreSource:  events.Realtime,
 			},
-			SyncedAt:    syncedAtRewrite,
-			UpdatedAt:   syncedAtRewrite,
-			ScoreSource: events.Realtime,
+			Parts: []events.ScorePart{{
+				Id:         501,
+				LessonPart: 1,
+				ScoreValue: events.ScoreValue{
+					Value:     3,
+					IsAbsent:  false,
+					IsDeleted: true,
+				},
+				UpdatedAt: syncedAtRewrite,
+			}},
 		}
 
 		updatedScoreEvent := dekanatevents.ScoreEditEvent{
@@ -106,14 +147,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 			Valid: customGroupLessonId != 0,
 		}
 
-		rows := sqlmock.NewRows(scoreSelectExpectedColumns).AddRow(
-			expectedEvent.Id, expectedEvent.StudentId,
-			expectedEvent.LessonId, expectedEvent.LessonPart,
-			customGroupLessonIdSql,
-			expectedEvent.DisciplineId, expectedEvent.Semester,
-			expectedEvent.Value, expectedEvent.IsAbsent,
-			expectedEvent.UpdatedAt, expectedEvent.IsDeleted,
-		)
+		rows := scoreEventRows(customGroupLessonIdSql, expectedEvent)
 
 		db, dbMock, _ := sqlmock.New()
 		dbMock.MatchExpectationsInOrder(true)
@@ -128,13 +162,12 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 
 		fileStorageMock := fileStorageMocks.NewInterface(t)
 		fileStorageMock.On("Get").Times(1).Return(nil, nil)
-		fileStorageMock.On("Set", timeToBytes(expectedEvent.UpdatedAt)).Once().Return(nil)
+		fileStorageMock.On("Set", timeToBytes(expectedEvent.Parts[0].UpdatedAt)).Once().Return(nil)
 
 		writerMock := eventsMocks.NewWriterInterface(t)
 		writerMock.On(
 			"WriteMessages",
-			matchContext,
-			mock.MatchedBy(expectScoreEventMessage(expectedEvent)),
+			matchScoreEventMessages(t, expectedEvent)...,
 		).Return(nil)
 
 		maxLessonIdSetterTimes := 1
@@ -191,17 +224,21 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 	t.Run("Score not created in DB", func(t *testing.T) {
 		TestScoreNotCreated := func(t *testing.T, hasChanges bool) {
 			expectedEvent = events.ScoreEvent{
-				Id:           501,
-				LessonId:     130,
-				DisciplineId: 110,
-				Semester:     2,
-				ScoreValue: events.ScoreValue{
-					Value:     3,
-					IsAbsent:  false,
-					IsDeleted: false,
+				ScoreHeader: events.ScoreHeader{
+					LessonId:     130,
+					DisciplineId: 110,
+					Semester:     2,
+					ScoreSource:  events.Realtime,
 				},
-				SyncedAt:    syncedAtRewrite,
-				ScoreSource: events.Realtime,
+				Parts: []events.ScorePart{{
+					Id:         501,
+					LessonPart: 1,
+					ScoreValue: events.ScoreValue{
+						Value:     3,
+						IsAbsent:  false,
+						IsDeleted: false,
+					},
+				}},
 			}
 
 			updateScoreEvent := dekanatevents.ScoreEditEvent{
@@ -276,18 +313,22 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 		expectedError := errors.New("expected error")
 
 		expectedEvent = events.ScoreEvent{
-			Id:           501,
-			LessonId:     130,
-			DisciplineId: 110,
-			Semester:     2,
-			ScoreValue: events.ScoreValue{
-				Value:     3,
-				IsAbsent:  false,
-				IsDeleted: false,
+			ScoreHeader: events.ScoreHeader{
+				LessonId:     130,
+				DisciplineId: 110,
+				Semester:     2,
+				ScoreSource:  events.Realtime,
 			},
-			SyncedAt:    syncedAtRewrite,
-			UpdatedAt:   syncedAtRewrite.Add(-time.Minute),
-			ScoreSource: events.Realtime,
+			Parts: []events.ScorePart{{
+				Id:         501,
+				LessonPart: 1,
+				ScoreValue: events.ScoreValue{
+					Value:     3,
+					IsAbsent:  false,
+					IsDeleted: false,
+				},
+				UpdatedAt: syncedAtRewrite.Add(-time.Minute),
+			}},
 		}
 
 		updateScoreEvent := dekanatevents.ScoreEditEvent{
@@ -307,16 +348,11 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 		dbMock.ExpectQuery(regexp.QuoteMeta(UpdateScoreQuery)).WithArgs(
 			lastRegDate.Format(FirebirdTimeFormat),
 		).WillReturnRows(
-			sqlmock.NewRows(scoreSelectExpectedColumns).AddRow(
-				expectedEvent.Id, expectedEvent.StudentId, expectedEvent.LessonId, expectedEvent.LessonPart,
-				sql.NullInt32{}, // custom group lesson id
-				expectedEvent.DisciplineId, expectedEvent.Semester, expectedEvent.Value, expectedEvent.IsAbsent,
-				expectedEvent.UpdatedAt, expectedEvent.IsDeleted,
-			).AddRow(
+			scoreEventRows(sql.NullInt32{}, expectedEvent).AddRow(
 				nil, expectedEvent.StudentId, expectedEvent.LessonId, false,
 				sql.NullInt32{}, // custom group lesson id
-				expectedEvent.DisciplineId, "", expectedEvent.Value, expectedEvent.IsAbsent,
-				nil, expectedEvent.IsDeleted,
+				expectedEvent.DisciplineId, "", expectedEvent.Parts[0].Value, expectedEvent.Parts[0].IsAbsent,
+				nil, expectedEvent.Parts[0].IsDeleted,
 			),
 		)
 		dbMock.ExpectRollback()
@@ -324,14 +360,13 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 		fileStorageMock := fileStorageMocks.NewInterface(t)
 		fileStorageMock.On("Get").Once().Return(timeToBytes(lastRegDate), nil)
 		fileStorageMock.On(
-			"Set", timeToBytes(expectedEvent.UpdatedAt),
+			"Set", timeToBytes(expectedEvent.Parts[0].UpdatedAt),
 		).Once().Return(nil)
 
 		writerMock := eventsMocks.NewWriterInterface(t)
 		writerMock.On(
 			"WriteMessages",
-			matchContext,
-			mock.MatchedBy(expectScoreEventMessage(expectedEvent)),
+			matchScoreEventMessages(t, expectedEvent)...,
 		).Return(expectedError)
 
 		maxLessonIdSetter := mocks.NewMaxLessonIdSetterInterface(t)
@@ -362,6 +397,148 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 	})
 }
 
+func TestPullUpdatedScoresFoldsHalves(t *testing.T) {
+	now := time.Now()
+	lastRegDate := time.Date(
+		now.Year(), now.Month(), now.Day(),
+		now.Hour(), now.Minute(), now.Second(),
+		0, now.Location(),
+	).Add(-time.Minute * 20)
+
+	header := func(studentId uint, lessonId uint) events.ScoreHeader {
+		return events.ScoreHeader{
+			StudentId: studentId, LessonId: lessonId, DisciplineId: 110,
+			Year: 2030, Semester: 2, ScoreSource: events.Realtime,
+		}
+	}
+	// REGDATE keeps fractions of a second, and the halves of one save are milliseconds apart
+	half := func(id uint, lessonPart uint8, value float32, updatedAfter time.Duration) events.ScorePart {
+		return events.ScorePart{
+			Id: id, LessonPart: lessonPart, ScoreValue: events.ScoreValue{Value: value},
+			UpdatedAt: lastRegDate.Add(updatedAfter),
+		}
+	}
+
+	testCases := []struct {
+		name     string
+		expected []events.ScoreEvent
+		// the custom group lesson id of every row, if any
+		customGroupLessonId sql.NullInt32
+	}{
+		{
+			name: "single half",
+			expected: []events.ScoreEvent{
+				{ScoreHeader: header(10, 130), Parts: []events.ScorePart{half(501, 2, 3, time.Second)}},
+			},
+		},
+		{
+			name: "both halves fold into one message",
+			expected: []events.ScoreEvent{
+				{ScoreHeader: header(10, 130), Parts: []events.ScorePart{
+					half(501, 1, 3, time.Second), half(502, 2, 4, time.Second+time.Millisecond*22),
+				}},
+			},
+		},
+		{
+			name: "adjacent lessons of one student",
+			expected: []events.ScoreEvent{
+				{ScoreHeader: header(10, 130), Parts: []events.ScorePart{
+					half(501, 1, 3, time.Second*3), half(502, 2, 4, time.Second),
+				}},
+				{ScoreHeader: header(10, 131), Parts: []events.ScorePart{half(503, 1, 5, time.Second*2)}},
+			},
+		},
+		{
+			name: "adjacent students of one custom group lesson, the last group flushed with both halves",
+			expected: []events.ScoreEvent{
+				{ScoreHeader: header(10, 130), Parts: []events.ScorePart{half(501, 2, 3, time.Second*4)}},
+				{ScoreHeader: header(11, 130), Parts: []events.ScorePart{
+					half(504, 1, 2, time.Second), half(505, 2, 1, time.Second*2),
+				}},
+				{ScoreHeader: header(12, 130), Parts: []events.ScorePart{
+					half(506, 1, 0, time.Second), half(507, 2, 5, time.Second),
+				}},
+			},
+			customGroupLessonId: sql.NullInt32{Int32: 515410, Valid: true},
+		},
+	}
+
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var out bytes.Buffer
+
+			// the per-row bookkeeping the grouping must keep: the watermark is the max REGDATE of all rows,
+			// the timestamp of a lesson is the newest REGDATE of its rows (not that of its last row: the rows are
+			// ordered by student), and every row reports its lesson id
+			records := 0
+			nextLastRegDate := lastRegDate
+			lessonUpdatedAt := map[uint]time.Time{}
+			lessonRecords := map[uint]int{}
+			for _, event := range testCase.expected {
+				for _, part := range event.Parts {
+					records++
+					if part.UpdatedAt.After(nextLastRegDate) {
+						nextLastRegDate = part.UpdatedAt
+					}
+					if part.UpdatedAt.After(lessonUpdatedAt[event.LessonId]) {
+						lessonUpdatedAt[event.LessonId] = part.UpdatedAt
+					}
+					lessonRecords[event.LessonId]++
+				}
+			}
+
+			db, dbMock, _ := sqlmock.New()
+			dbMock.ExpectBegin()
+			dbMock.ExpectQuery(regexp.QuoteMeta(UpdateScoreQuery)).
+				WithArgs(lastRegDate.Format(FirebirdTimeFormat)).
+				WillReturnRows(scoreEventRows(testCase.customGroupLessonId, testCase.expected...))
+			dbMock.ExpectRollback()
+
+			fileStorageMock := fileStorageMocks.NewInterface(t)
+			fileStorageMock.On("Get").Once().Return(timeToBytes(lastRegDate), nil)
+			fileStorageMock.On("Set", timeToBytes(nextLastRegDate)).Once().Return(nil)
+
+			writerMock := eventsMocks.NewWriterInterface(t)
+			writerMock.On(
+				"WriteMessages",
+				matchScoreEventMessages(t, testCase.expected...)...,
+			).Once().Return(nil)
+
+			maxLessonIdSetter := mocks.NewMaxLessonIdSetterInterface(t)
+			for lessonId, count := range lessonRecords {
+				maxLessonIdSetter.On("Set", lessonId).Times(count).Return(nil)
+			}
+
+			updatedScoresImporter := &UpdatedScoresImporter{
+				out:         &out,
+				db:          db,
+				cache:       NewTimeCache(1),
+				writer:      writerMock,
+				storage:     fileStorageMock,
+				currentYear: NewMockCurrentYearGetter(t, 2030),
+				maxLessonId: maxLessonIdSetter,
+			}
+
+			assert.NoError(t, updatedScoresImporter.pullUpdatedScores())
+			assert.NoError(t, dbMock.ExpectationsWereMet())
+			for lessonId, updatedAt := range lessonUpdatedAt {
+				assert.Equal(t, updatedAt.Unix(), updatedScoresImporter.cache.Get(lessonId, false))
+				if testCase.customGroupLessonId.Valid {
+					// the rows of the custom group lesson are those of its one lesson, so it has the same timestamp
+					assert.Equal(
+						t, updatedAt.Unix(),
+						updatedScoresImporter.cache.Get(uint(testCase.customGroupLessonId.Int32), true),
+					)
+				}
+			}
+			assert.Contains(
+				t, out.String(),
+				fmt.Sprintf("get %d updated records in %d score events", records, len(testCase.expected)),
+			)
+		})
+	}
+}
+
 func TestImportUpdatedScoresLesson(t *testing.T) {
 	var out bytes.Buffer
 
@@ -371,16 +548,21 @@ func TestImportUpdatedScoresLesson(t *testing.T) {
 		expectedError := errors.New("expected error")
 
 		expectedEvent := events.ScoreEvent{
-			Id:           501,
-			LessonId:     130,
-			DisciplineId: 110,
-			Semester:     2,
-			ScoreValue: events.ScoreValue{
-				Value:     3,
-				IsAbsent:  false,
-				IsDeleted: false,
+			ScoreHeader: events.ScoreHeader{
+				LessonId:     130,
+				DisciplineId: 110,
+				Semester:     2,
+				ScoreSource:  events.Realtime,
 			},
-			ScoreSource: events.Realtime,
+			Parts: []events.ScorePart{{
+				Id:         501,
+				LessonPart: 1,
+				ScoreValue: events.ScoreValue{
+					Value:     3,
+					IsAbsent:  false,
+					IsDeleted: false,
+				},
+			}},
 		}
 
 		updateScoreEvent := dekanatevents.ScoreEditEvent{

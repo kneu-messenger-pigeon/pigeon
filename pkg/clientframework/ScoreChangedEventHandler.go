@@ -6,7 +6,6 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient"
 	"io"
-	"time"
 )
 
 type ScoreChangedEventHandler struct {
@@ -19,7 +18,6 @@ type ScoreChangedEventHandler struct {
 	scoreChangedStateStorage     ScoreChangedStateStorageInterface
 	scoreChangedMessageIdStorage ScoreChangedMessageIdStorageInterface
 	multiMutex                   MultiMutex
-	waitingForAnotherScoreTime   time.Duration
 }
 
 type ScoreChangedEventPayload struct {
@@ -58,6 +56,8 @@ func (handler *ScoreChangedEventHandler) Handle(s any) error {
 
 	handler.scoreChangedEventComposer.SavePreviousScore(event)
 
+	// The event carries every changed half of the lesson, so the controller is called at once:
+	// there is no second half of the same change to wait for.
 	go handler.callControllerAction(event, &chatIds)
 	return nil
 }
@@ -65,10 +65,6 @@ func (handler *ScoreChangedEventHandler) Handle(s any) error {
 func (handler *ScoreChangedEventHandler) callControllerAction(
 	event *events.ScoreChangedEvent, chatIds *[]string,
 ) {
-	if !handler.scoreChangedEventComposer.BothPreviousScoresSaved(event) {
-		time.Sleep(handler.waitingForAnotherScoreTime)
-	}
-
 	// each score could be identified by lessonId and studentId
 	mutex := handler.multiMutex.Get((event.LessonId & event.StudentId) * (event.LessonId | event.StudentId))
 	mutex.Lock()

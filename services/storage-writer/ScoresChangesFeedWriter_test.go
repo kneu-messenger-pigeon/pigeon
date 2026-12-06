@@ -16,8 +16,12 @@ import (
 
 func TestScoresChangesFeedWriterAddToQueue(t *testing.T) {
 	t.Run("sourceRealtime", func(t *testing.T) {
-		scoreEvent := events.ScoreEvent{
-			ScoreSource: events.Realtime,
+		scoreEvent := events.ScoreChangedEvent{
+			ScoreHeader: events.ScoreHeader{ScoreSource: events.Realtime},
+			Parts: []events.ScorePartChange{
+				{ScorePart: events.ScorePart{LessonPart: 1}},
+				{ScorePart: events.ScorePart{LessonPart: 2}},
+			},
 		}
 
 		lessonExistChecker := NewMockLessonExistCheckerInterface(t)
@@ -32,15 +36,19 @@ func TestScoresChangesFeedWriterAddToQueue(t *testing.T) {
 		}
 		// the counter is a package-level metric: check the increment, not the absolute value (go test -count > 1)
 		countBefore := realtimeScoresChangesCount.Get()
-		scoresChangesFeedWriter.addToQueue(scoreEvent, events.ScoreValue{})
+		scoresChangesFeedWriter.addToQueue(scoreEvent)
 
 		assert.Equal(t, 1, len(scoresChangesFeedWriter.readyQueue.queue))
-		assert.Equal(t, countBefore+1, realtimeScoresChangesCount.Get())
+		// one event, but two changed halves
+		assert.Equal(t, countBefore+2, realtimeScoresChangesCount.Get())
 	})
 
 	t.Run("sourceSecondary", func(t *testing.T) {
-		scoreEvent := events.ScoreEvent{
-			ScoreSource: events.Secondary,
+		scoreEvent := events.ScoreChangedEvent{
+			ScoreHeader: events.ScoreHeader{ScoreSource: events.Secondary},
+			Parts: []events.ScorePartChange{
+				{ScorePart: events.ScorePart{LessonPart: 2}},
+			},
 		}
 
 		lessonExistChecker := NewMockLessonExistCheckerInterface(t)
@@ -55,7 +63,7 @@ func TestScoresChangesFeedWriterAddToQueue(t *testing.T) {
 		}
 		// the counter is a package-level metric: check the increment, not the absolute value (go test -count > 1)
 		countBefore := secondaryScoresChangesCount.Get()
-		scoresChangesFeedWriter.addToQueue(scoreEvent, events.ScoreValue{})
+		scoresChangesFeedWriter.addToQueue(scoreEvent)
 
 		assert.Equal(t, 1, len(scoresChangesFeedWriter.readyQueue.queue))
 		assert.Equal(t, countBefore+1, secondaryScoresChangesCount.Get())
@@ -69,27 +77,50 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 		out := &bytes.Buffer{}
 
 		expectedEvent := events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
-				Id:           112233,
+			ScoreHeader: events.ScoreHeader{
 				StudentId:    123,
 				LessonId:     150,
-				LessonPart:   1,
 				DisciplineId: 234,
 				Year:         2028,
 				Semester:     1,
 				ScoreSource:  events.Realtime,
-				ScoreValue: events.ScoreValue{
-					Value:     2.5,
-					IsAbsent:  false,
-					IsDeleted: false,
-				},
-				UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
-				SyncedAt:  time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
+				SyncedAt:     time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
 			},
-			Previous: events.ScoreValue{
-				Value:     0,
-				IsAbsent:  false,
-				IsDeleted: true,
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+						ScoreValue: events.ScoreValue{
+							Value:     2.5,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						Value:     0,
+						IsAbsent:  false,
+						IsDeleted: true,
+					},
+				},
+				{
+					ScorePart: events.ScorePart{
+						Id:         112234,
+						LessonPart: 2,
+						ScoreValue: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  true,
+							IsDeleted: false,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 41, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						Value:     3,
+						IsAbsent:  false,
+						IsDeleted: false,
+					},
+				},
 			},
 		}
 
@@ -100,6 +131,13 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 
 		expectedEventMessage := func(message kafka.Message) bool {
 			assert.Equal(t, events.ScoreChangedEventName, events.GetEventName(message.Key))
+
+			// the payload is the grouped event: the halves are in Parts, not at the top level
+			var payload map[string]any
+			_ = json.Unmarshal(message.Value, &payload)
+			assert.Contains(t, payload, "Parts")
+			assert.NotContains(t, payload, "LessonPart")
+			assert.NotContains(t, payload, "Previous")
 
 			var actualEvent events.ScoreChangedEvent
 			_ = json.Unmarshal(message.Value, &actualEvent)
@@ -118,10 +156,19 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 		).Return(true)
 
 		// should not be written to Kafka while the writer is running: its lesson does not exist
-		notExistsLessonScoreEvent := events.ScoreEvent{
-			LessonId:  112233,
-			UpdatedAt: time.Date(2024, time.Month(3), 5, 14, 30, 40, 0, time.Local),
-			SyncedAt:  time.Now().UTC(),
+		notExistsLessonScoreEvent := events.ScoreChangedEvent{
+			ScoreHeader: events.ScoreHeader{
+				LessonId: 112233,
+				SyncedAt: time.Now().UTC(),
+			},
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						LessonPart: 1,
+						UpdatedAt:  time.Date(2024, time.Month(3), 5, 14, 30, 40, 0, time.Local),
+					},
+				},
+			},
 		}
 
 		// receives a value when the lesson of notExistsLessonScoreEvent is checked (if the previous one is consumed)
@@ -149,9 +196,9 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 			close(executeDone)
 		}()
 
-		scoresChangesFeedWriter.addToQueue(expectedEvent.ScoreEvent, expectedEvent.Previous)
+		scoresChangesFeedWriter.addToQueue(expectedEvent)
 		if withWaiting {
-			scoresChangesFeedWriter.addToQueue(notExistsLessonScoreEvent, events.ScoreValue{})
+			scoresChangesFeedWriter.addToQueue(notExistsLessonScoreEvent)
 		}
 
 		// Timeouts only guard against a hang: every wait below is for an event that must happen.
@@ -199,7 +246,7 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 			default:
 				t.Fatal("the waiting event is not written on stop")
 			}
-			assert.Equal(t, notExistsLessonScoreEvent, secondReceivedEvent.ScoreEvent)
+			assert.Equal(t, notExistsLessonScoreEvent, secondReceivedEvent)
 		}
 
 		assert.Empty(t, receivedEvents)
@@ -219,26 +266,32 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 	t.Run("writeFeed - error write to Kafka", func(t *testing.T) {
 		expectedError := errors.New("expected error")
 		expectedEvent := events.ScoreChangedEvent{
-			ScoreEvent: events.ScoreEvent{
-				Id:           112233,
+			ScoreHeader: events.ScoreHeader{
 				StudentId:    123,
 				LessonId:     150,
-				LessonPart:   1,
 				DisciplineId: 234,
 				Year:         2028,
 				Semester:     1,
-				ScoreValue: events.ScoreValue{
-					Value:     2.5,
-					IsAbsent:  false,
-					IsDeleted: false,
-				},
-				UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
-				SyncedAt:  time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
+				SyncedAt:     time.Date(2028, time.Month(11), 18, 14, 35, 13, 0, time.Local),
 			},
-			Previous: events.ScoreValue{
-				Value:     0,
-				IsAbsent:  false,
-				IsDeleted: true,
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+						ScoreValue: events.ScoreValue{
+							Value:     2.5,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+						UpdatedAt: time.Date(2028, time.Month(11), 18, 14, 30, 40, 0, time.Local),
+					},
+					Previous: events.ScoreValue{
+						Value:     0,
+						IsAbsent:  false,
+						IsDeleted: true,
+					},
+				},
 			},
 		}
 
@@ -274,7 +327,7 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 		}
 		writer.On("WriteMessages", matchContext, mock.MatchedBy(expectedEventMessage)).Return(expectedError)
 
-		scoresChangesFeedWriter.addToQueue(expectedEvent.ScoreEvent, expectedEvent.Previous)
+		scoresChangesFeedWriter.addToQueue(expectedEvent)
 		scoresChangesFeedWriter.execute(ctx)
 		<-ctx.Done()
 

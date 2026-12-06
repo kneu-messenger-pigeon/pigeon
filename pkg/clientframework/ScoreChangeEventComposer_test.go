@@ -27,26 +27,32 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 	t.Run("empty_storage_single_event", func(t *testing.T) {
 		t.Run("create_and_delete_score", func(t *testing.T) {
 			createdEvent := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     150,
-					LessonPart:   1,
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     2.5,
-						IsAbsent:  false,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     0,
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1,
+							ScoreValue: events.ScoreValue{
+								Value:     2.5,
+								IsAbsent:  false,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
@@ -64,26 +70,32 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			deletedEvent := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     150,
-					LessonPart:   1,
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     0,
-						IsAbsent:  false,
-						IsDeleted: true,
-					},
-					UpdatedAt: updatedAt.Add(time.Second),
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     0,
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1,
+							ScoreValue: events.ScoreValue{
+								Value:     0,
+								IsAbsent:  false,
+								IsDeleted: true,
+							},
+							UpdatedAt: updatedAt.Add(time.Second),
+						},
+						Previous: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
@@ -120,26 +132,32 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 		t.Run("only_first_lesson_part__score_with_empty_storage", func(t *testing.T) {
 			event := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     150,
-					LessonPart:   1,
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     2.5,
-						IsAbsent:  false,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     1,
-					IsAbsent:  false,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1,
+							ScoreValue: events.ScoreValue{
+								Value:     2.5,
+								IsAbsent:  false,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     1,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
@@ -158,7 +176,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			expectedPreviousScore := scoreapi.Score{
 				Lesson:     currentScore.Lesson,
-				FirstScore: &event.Previous.Value,
+				FirstScore: &event.Parts[0].Previous.Value,
 			}
 
 			out := &bytes.Buffer{}
@@ -169,6 +187,10 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			composer.SavePreviousScore(event)
+			storageKey := composer.getStorageKey(event)
+			assert.Equal(t, map[string]string{"f": "1"}, composer.redis.HGetAll(context.Background(), storageKey).Val())
+			assert.Equal(t, expectedExpire, composer.redis.TTL(context.Background(), storageKey).Val())
+
 			actualPreviousScore := composer.Compose(event, currentScore)
 			assert.Equal(t, expectedPreviousScore, *actualPreviousScore)
 			assert.Empty(t, out.String())
@@ -176,26 +198,32 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 		t.Run("only_second_lesson_part_score_with_empty_storage", func(t *testing.T) {
 			event := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    143,
 					LessonId:     154,
-					LessonPart:   2,
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     2.5,
-						IsAbsent:  false,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     1,
-					IsAbsent:  false,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 2,
+							ScoreValue: events.ScoreValue{
+								Value:     2.5,
+								IsAbsent:  false,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     1,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
@@ -214,7 +242,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			expectedPreviousScore := scoreapi.Score{
 				Lesson:      currentScore.Lesson,
-				SecondScore: &event.Previous.Value,
+				SecondScore: &event.Parts[0].Previous.Value,
 			}
 
 			out := &bytes.Buffer{}
@@ -233,26 +261,32 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 		t.Run("both_lesson_parts_scores_with_empty_storage", func(t *testing.T) {
 			event := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    143,
 					LessonId:     154,
-					LessonPart:   2,
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     2.5,
-						IsAbsent:  false,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     1.5,
-					IsAbsent:  false,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 2,
+							ScoreValue: events.ScoreValue{
+								Value:     2.5,
+								IsAbsent:  false,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     1.5,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
@@ -290,26 +324,112 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			assert.Empty(t, out.String())
 		})
 
-		t.Run("add_absent_event_with_empty_storage", func(t *testing.T) {
+		t.Run("both_lesson_parts_changed_in_one_event_with_empty_storage", func(t *testing.T) {
 			event := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    143,
 					LessonId:     154,
-					LessonPart:   2,
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						IsAbsent:  true,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1,
+							ScoreValue: events.ScoreValue{
+								Value: 2.5,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value: 1.5,
+						},
+					},
+					{
+						ScorePart: events.ScorePart{
+							Id:         112234,
+							LessonPart: 2,
+							ScoreValue: events.ScoreValue{
+								Value: 3,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							IsDeleted: true,
+						},
+					},
+				},
+			}
+
+			currentScore := &scoreapi.Score{
+				Lesson: scoreapi.Lesson{
+					Id:   int(event.LessonId),
+					Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
+					Type: scoreapi.LessonType{
+						Id:        5,
+						ShortName: "МК",
+						LongName:  "Модульний контроль.",
+					},
+				},
+				FirstScore:  floatPointer(2.5),
+				SecondScore: floatPointer(3),
+			}
+
+			// the first half was 1.5 and the second one did not exist: both come from the one event
+			expectedPreviousScore := scoreapi.Score{
+				Lesson:     currentScore.Lesson,
+				FirstScore: floatPointer(1.5),
+			}
+
+			out := &bytes.Buffer{}
+			composer := ScoreChangeEventComposer{
+				out:           out,
+				redis:         newMiniRedis(t),
+				storageExpire: expectedExpire,
+			}
+
+			composer.SavePreviousScore(event)
+			storageKey := composer.getStorageKey(event)
+			assert.Equal(
+				t, map[string]string{"f": "1.5", "s": IsDeletedScoreValue},
+				composer.redis.HGetAll(context.Background(), storageKey).Val(),
+			)
+			assert.Equal(t, expectedExpire, composer.redis.TTL(context.Background(), storageKey).Val())
+
+			actualPreviousScore := composer.Compose(event, currentScore)
+			assert.Equal(t, expectedPreviousScore, *actualPreviousScore)
+			assert.Empty(t, out.String())
+		})
+
+		t.Run("add_absent_event_with_empty_storage", func(t *testing.T) {
+			event := &events.ScoreChangedEvent{
+				ScoreHeader: events.ScoreHeader{
+					StudentId:    143,
+					LessonId:     154,
+					DisciplineId: 234,
+					Year:         2028,
+					Semester:     1,
+					SyncedAt:     updatedAt.Add(time.Second * 3),
+				},
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 2,
+							ScoreValue: events.ScoreValue{
+								IsAbsent:  true,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
@@ -348,24 +468,30 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 		t.Run("remove_absent_event_with_empty_storage", func(t *testing.T) {
 			event := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    143,
 					LessonId:     154,
-					LessonPart:   1,
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     2,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					IsAbsent:  true,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1,
+							ScoreValue: events.ScoreValue{
+								Value:     2,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							IsAbsent:  true,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
@@ -407,42 +533,126 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 		t.Run("wrong_lesson_part", func(t *testing.T) {
 			event := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    143,
 					LessonId:     154,
-					LessonPart:   5,
 					DisciplineId: 234,
-					UpdatedAt:    updatedAt,
 				},
-				Previous: events.ScoreValue{
-					Value:     2,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 5,
+							UpdatedAt:  updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     2,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
+			out := &bytes.Buffer{}
+			composer := ScoreChangeEventComposer{
+				out:           out,
+				redis:         newMiniRedis(t),
+				storageExpire: expectedExpire,
+			}
+
+			composer.SavePreviousScore(event)
+			assert.Contains(t, out.String(), "Wrong lesson part")
+			assert.Zero(t, composer.redis.Exists(context.Background(), composer.getStorageKey(event)).Val())
+		})
+
+		t.Run("no_lesson_parts", func(t *testing.T) {
+			event := &events.ScoreChangedEvent{
+				ScoreHeader: events.ScoreHeader{
+					StudentId:    143,
+					LessonId:     154,
+					DisciplineId: 234,
+				},
+			}
+
+			// no Redis client: any Redis call would panic
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
 				out: out,
 			}
 
 			composer.SavePreviousScore(event)
-			assert.Contains(t, out.String(), "Wrong lesson part")
+			assert.Contains(t, out.String(), "Score changed event has no lesson parts, storedKey SC:154:143")
+		})
+
+		t.Run("wrong_lesson_part_next_to_good_one", func(t *testing.T) {
+			event := &events.ScoreChangedEvent{
+				ScoreHeader: events.ScoreHeader{
+					StudentId:    143,
+					LessonId:     154,
+					DisciplineId: 234,
+				},
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 2,
+							UpdatedAt:  updatedAt,
+						},
+						Previous: events.ScoreValue{
+							IsAbsent: true,
+						},
+					},
+					{
+						ScorePart: events.ScorePart{
+							Id:         112234,
+							LessonPart: 5,
+							UpdatedAt:  updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value: 2,
+						},
+					},
+				},
+			}
+
+			out := &bytes.Buffer{}
+			composer := ScoreChangeEventComposer{
+				out:           out,
+				redis:         newMiniRedis(t),
+				storageExpire: expectedExpire,
+			}
+
+			composer.SavePreviousScore(event)
+			assert.Contains(t, out.String(), "Wrong lesson part 5")
+
+			// the good half is still saved
+			storageKey := composer.getStorageKey(event)
+			assert.Equal(
+				t, map[string]string{"s": IsAbsentScoreValue},
+				composer.redis.HGetAll(context.Background(), storageKey).Val(),
+			)
+			assert.Equal(t, expectedExpire, composer.redis.TTL(context.Background(), storageKey).Val())
 		})
 
 		t.Run("redis_error", func(t *testing.T) {
 			event := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    143,
 					LessonId:     154,
-					LessonPart:   1,
 					DisciplineId: 234,
-					UpdatedAt:    updatedAt,
 				},
-				Previous: events.ScoreValue{
-					Value:     2,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1,
+							UpdatedAt:  updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     2,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
@@ -477,6 +687,118 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 		})
 	})
 
+	t.Run("storage_ttl", func(t *testing.T) {
+		event := &events.ScoreChangedEvent{
+			ScoreHeader: events.ScoreHeader{
+				StudentId:    143,
+				LessonId:     154,
+				DisciplineId: 234,
+				Year:         2028,
+				Semester:     1,
+				SyncedAt:     updatedAt.Add(time.Second * 3),
+			},
+			Parts: []events.ScorePartChange{
+				{
+					ScorePart: events.ScorePart{
+						Id:         112233,
+						LessonPart: 1,
+						ScoreValue: events.ScoreValue{
+							Value: 2.5,
+						},
+						UpdatedAt: updatedAt,
+					},
+					Previous: events.ScoreValue{
+						Value: 1.5,
+					},
+				},
+				{
+					ScorePart: events.ScorePart{
+						Id:         112234,
+						LessonPart: 2,
+						ScoreValue: events.ScoreValue{
+							Value: 3,
+						},
+						UpdatedAt: updatedAt,
+					},
+					Previous: events.ScoreValue{
+						IsDeleted: true,
+					},
+				},
+			},
+		}
+
+		t.Run("first_part_newly_set_second_part_stored", func(t *testing.T) {
+			out := &bytes.Buffer{}
+			composer := ScoreChangeEventComposer{
+				out:           out,
+				redis:         newMiniRedis(t),
+				storageExpire: expectedExpire,
+			}
+
+			ctx := context.Background()
+			storageKey := composer.getStorageKey(event)
+			composer.redis.HSet(ctx, storageKey, ScoreSecondFieldName, "2")
+			composer.redis.Expire(ctx, storageKey, time.Second*10)
+
+			composer.SavePreviousScore(event)
+
+			assert.Equal(
+				t, map[string]string{"f": "1.5", "s": "2"},
+				composer.redis.HGetAll(ctx, storageKey).Val(),
+			)
+			// the first half is newly saved, so the timeframe is refreshed although the second half was stored
+			assert.Equal(t, expectedExpire, composer.redis.TTL(ctx, storageKey).Val())
+			assert.Empty(t, out.String())
+		})
+
+		t.Run("nothing_newly_set_key_without_ttl", func(t *testing.T) {
+			out := &bytes.Buffer{}
+			composer := ScoreChangeEventComposer{
+				out:           out,
+				redis:         newMiniRedis(t),
+				storageExpire: expectedExpire,
+			}
+
+			// both halves are stored, but the Expire after their HSETNX was lost
+			ctx := context.Background()
+			storageKey := composer.getStorageKey(event)
+			composer.redis.HSet(ctx, storageKey, ScoreFirstFieldName, "1", ScoreSecondFieldName, "2")
+
+			composer.SavePreviousScore(event)
+
+			assert.Equal(
+				t, map[string]string{"f": "1", "s": "2"},
+				composer.redis.HGetAll(ctx, storageKey).Val(),
+			)
+			assert.Equal(t, expectedExpire, composer.redis.TTL(ctx, storageKey).Val())
+			assert.Empty(t, out.String())
+		})
+
+		t.Run("nothing_newly_set_key_with_ttl", func(t *testing.T) {
+			out := &bytes.Buffer{}
+			composer := ScoreChangeEventComposer{
+				out:           out,
+				redis:         newMiniRedis(t),
+				storageExpire: expectedExpire,
+			}
+
+			ctx := context.Background()
+			storageKey := composer.getStorageKey(event)
+			composer.redis.HSet(ctx, storageKey, ScoreFirstFieldName, "1", ScoreSecondFieldName, "2")
+			composer.redis.Expire(ctx, storageKey, time.Second*10)
+
+			composer.SavePreviousScore(event)
+
+			assert.Equal(
+				t, map[string]string{"f": "1", "s": "2"},
+				composer.redis.HGetAll(ctx, storageKey).Val(),
+			)
+			// no previous value is newly saved, so the timeframe is not extended
+			assert.Equal(t, time.Second*10, composer.redis.TTL(ctx, storageKey).Val())
+			assert.Empty(t, out.String())
+		})
+	})
+
 	t.Run("multiple_events", func(t *testing.T) {
 		t.Run("score1_then_score2_then_score1_remove_score1_remove_score2", func(t *testing.T) {
 			composer := ScoreChangeEventComposer{
@@ -506,31 +828,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step1Score1 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   1, // score1
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     2.5,
-						IsAbsent:  false,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     0,
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1, // score1
+							ScoreValue: events.ScoreValue{
+								Value:     2.5,
+								IsAbsent:  false,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step1Score1)
-			assert.False(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step1ActualPreviousScore := composer.Compose(step1Score1, step1CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step1ActualPreviousScore)
@@ -545,31 +872,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step2Score2 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   2, // score2
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     1.5,
-						IsAbsent:  false,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     0,
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 2, // score2
+							ScoreValue: events.ScoreValue{
+								Value:     1.5,
+								IsAbsent:  false,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step2Score2)
-			assert.True(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step2ActualPreviousScore := composer.Compose(step2Score2, step2CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step2ActualPreviousScore)
@@ -581,31 +913,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step3RemoveScore1 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   1, // score1
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     0,
-						IsAbsent:  false,
-						IsDeleted: true,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     step1Score1.Value,
-					IsAbsent:  false,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1, // score1
+							ScoreValue: events.ScoreValue{
+								Value:     0,
+								IsAbsent:  false,
+								IsDeleted: true,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     step1Score1.Parts[0].Value,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step3RemoveScore1)
-			assert.True(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step3ActualPreviousScore := composer.Compose(step3RemoveScore1, step3CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step3ActualPreviousScore)
@@ -617,31 +954,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step4RemoveScore2 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   2, // score2
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     0,
-						IsAbsent:  false,
-						IsDeleted: true,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     step2Score2.Value,
-					IsAbsent:  false,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 2, // score2
+							ScoreValue: events.ScoreValue{
+								Value:     0,
+								IsAbsent:  false,
+								IsDeleted: true,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     step2Score2.Parts[0].Value,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step4RemoveScore2)
-			assert.True(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step4ActualPreviousScore := composer.Compose(step4RemoveScore2, step4CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step4ActualPreviousScore)
@@ -677,31 +1019,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step1Score1 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   1, // score1
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     2.5,
-						IsAbsent:  false,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     0,
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1, // score1
+							ScoreValue: events.ScoreValue{
+								Value:     2.5,
+								IsAbsent:  false,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step1Score1)
-			assert.False(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step1ActualPreviousScore := composer.Compose(step1Score1, step1CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step1ActualPreviousScore)
@@ -715,31 +1062,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step2Score2 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   2, // score2
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     1.5,
-						IsAbsent:  false,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     0,
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 2, // score2
+							ScoreValue: events.ScoreValue{
+								Value:     1.5,
+								IsAbsent:  false,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step2Score2)
-			assert.True(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step2ActualPreviousScore := composer.Compose(step2Score2, step2CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step2ActualPreviousScore)
@@ -753,31 +1105,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step3RemoveScore1 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   1, // score1
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     0,
-						IsAbsent:  true,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     step1Score1.Value,
-					IsAbsent:  false,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1, // score1
+							ScoreValue: events.ScoreValue{
+								Value:     0,
+								IsAbsent:  true,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     step1Score1.Parts[0].Value,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step3RemoveScore1)
-			assert.True(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step3ActualPreviousScore := composer.Compose(step3RemoveScore1, step3CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step3ActualPreviousScore)
@@ -813,31 +1170,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step1Score1 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   1, // score1
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     0,
-						IsAbsent:  true,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     0,
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1, // score1
+							ScoreValue: events.ScoreValue{
+								Value:     0,
+								IsAbsent:  true,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step1Score1)
-			assert.False(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step1ActualPreviousScore := composer.Compose(step1Score1, step1CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step1ActualPreviousScore)
@@ -850,31 +1212,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step2Score2 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   2, // score2
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     0,
-						IsAbsent:  true,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     0,
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 2, // score2
+							ScoreValue: events.ScoreValue{
+								Value:     0,
+								IsAbsent:  true,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step2Score2)
-			assert.True(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step2ActualPreviousScore := composer.Compose(step2Score2, step2CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step2ActualPreviousScore)
@@ -886,31 +1253,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step3RemoveScore1 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   1, // score1
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     0,
-						IsAbsent:  false,
-						IsDeleted: true,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     step1Score1.Value,
-					IsAbsent:  true,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1, // score1
+							ScoreValue: events.ScoreValue{
+								Value:     0,
+								IsAbsent:  false,
+								IsDeleted: true,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     step1Score1.Parts[0].Value,
+							IsAbsent:  true,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step3RemoveScore1)
-			assert.True(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step3ActualPreviousScore := composer.Compose(step3RemoveScore1, step3CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step3ActualPreviousScore)
@@ -922,35 +1294,166 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step4RemoveScore2 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   2, // score2
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     0,
-						IsAbsent:  false,
-						IsDeleted: true,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     step2Score2.Value,
-					IsAbsent:  true,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 2, // score2
+							ScoreValue: events.ScoreValue{
+								Value:     0,
+								IsAbsent:  false,
+								IsDeleted: true,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     step2Score2.Parts[0].Value,
+							IsAbsent:  true,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step4RemoveScore2)
-			assert.True(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step4ActualPreviousScore := composer.Compose(step4RemoveScore2, step4CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step4ActualPreviousScore)
 			/** End step4 */
+		})
+
+		t.Run("score1_and_score2_then_remove_score1_and_score2", func(t *testing.T) {
+			miniRedis := miniredis.RunT(t)
+			composer := ScoreChangeEventComposer{
+				out: &bytes.Buffer{},
+				redis: redis.NewClient(&redis.Options{
+					Network: "tcp",
+					Addr:    miniRedis.Addr(),
+				}),
+				storageExpire: expectedExpire,
+			}
+
+			lesson := scoreapi.Lesson{
+				Id:   150,
+				Date: time.Date(2023, time.Month(2), 12, 0, 0, 0, 0, time.Local),
+				Type: scoreapi.LessonType{
+					Id:        5,
+					ShortName: "МК",
+					LongName:  "Модульний контроль.",
+				},
+			}
+
+			header := events.ScoreHeader{
+				StudentId:    123,
+				LessonId:     uint(lesson.Id),
+				DisciplineId: 234,
+				Year:         2028,
+				Semester:     1,
+				SyncedAt:     updatedAt.Add(time.Second * 3),
+			}
+
+			// the lesson had no scores before step1, and that stays the previous score for the whole timeframe
+			expectedPreviousScore := scoreapi.Score{
+				Lesson: lesson,
+			}
+
+			/** Start step1 */
+			step1CurrentScore := &scoreapi.Score{
+				Lesson:      lesson,
+				FirstScore:  floatPointer(2.5),
+				SecondScore: floatPointer(1.5),
+			}
+
+			step1CreateBoth := &events.ScoreChangedEvent{
+				ScoreHeader: header,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1,
+							ScoreValue: events.ScoreValue{
+								Value: 2.5,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							IsDeleted: true,
+						},
+					},
+					{
+						ScorePart: events.ScorePart{
+							Id:         112234,
+							LessonPart: 2,
+							ScoreValue: events.ScoreValue{
+								Value: 1.5,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							IsDeleted: true,
+						},
+					},
+				},
+			}
+
+			composer.SavePreviousScore(step1CreateBoth)
+			step1ActualPreviousScore := composer.Compose(step1CreateBoth, step1CurrentScore)
+			assert.Equal(t, expectedPreviousScore, *step1ActualPreviousScore)
+			/** End step1 */
+
+			miniRedis.FastForward(time.Second * 10)
+
+			/** Start step2 */
+			step2CurrentScore := &scoreapi.Score{
+				Lesson: lesson,
+			}
+
+			step2RemoveBoth := &events.ScoreChangedEvent{
+				ScoreHeader: header,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1,
+							ScoreValue: events.ScoreValue{
+								IsDeleted: true,
+							},
+							UpdatedAt: updatedAt.Add(time.Second * 10),
+						},
+						Previous: step1CreateBoth.Parts[0].ScoreValue,
+					},
+					{
+						ScorePart: events.ScorePart{
+							Id:         112234,
+							LessonPart: 2,
+							ScoreValue: events.ScoreValue{
+								IsDeleted: true,
+							},
+							UpdatedAt: updatedAt.Add(time.Second * 10),
+						},
+						Previous: step1CreateBoth.Parts[1].ScoreValue,
+					},
+				},
+			}
+
+			composer.SavePreviousScore(step2RemoveBoth)
+			step2ActualPreviousScore := composer.Compose(step2RemoveBoth, step2CurrentScore)
+			assert.Equal(t, expectedPreviousScore, *step2ActualPreviousScore)
+
+			// no previous value was newly saved, so the timeframe started by step1 is not extended
+			assert.Equal(
+				t, expectedExpire-time.Second*10,
+				composer.redis.TTL(context.Background(), composer.getStorageKey(step2RemoveBoth)).Val(),
+			)
+			/** End step2 */
 		})
 
 		t.Run("absent1_then_absent2_then_score1", func(t *testing.T) {
@@ -986,31 +1489,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step1Score1 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   1, // score1
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     2.5,
-						IsAbsent:  false,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     0,
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1, // score1
+							ScoreValue: events.ScoreValue{
+								Value:     2.5,
+								IsAbsent:  false,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step1Score1)
-			assert.False(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step1ActualPreviousScore := composer.Compose(step1Score1, step1CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step1ActualPreviousScore)
@@ -1024,31 +1532,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step2Score2 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   2, // score2
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     1.5,
-						IsAbsent:  false,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     0,
-					IsAbsent:  false,
-					IsDeleted: true,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 2, // score2
+							ScoreValue: events.ScoreValue{
+								Value:     1.5,
+								IsAbsent:  false,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     0,
+							IsAbsent:  false,
+							IsDeleted: true,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step2Score2)
-			assert.True(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step2ActualPreviousScore := composer.Compose(step2Score2, step2CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step2ActualPreviousScore)
@@ -1060,31 +1573,36 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			}
 
 			step3RemoveScore1 := &events.ScoreChangedEvent{
-				ScoreEvent: events.ScoreEvent{
-					Id:           112233,
+				ScoreHeader: events.ScoreHeader{
 					StudentId:    123,
 					LessonId:     uint(lesson.Id),
-					LessonPart:   1, // score1
 					DisciplineId: 234,
 					Year:         2028,
 					Semester:     1,
-					ScoreValue: events.ScoreValue{
-						Value:     0,
-						IsAbsent:  true,
-						IsDeleted: false,
-					},
-					UpdatedAt: updatedAt,
-					SyncedAt:  updatedAt.Add(time.Second * 3),
+					SyncedAt:     updatedAt.Add(time.Second * 3),
 				},
-				Previous: events.ScoreValue{
-					Value:     step1Score1.Value,
-					IsAbsent:  false,
-					IsDeleted: false,
+				Parts: []events.ScorePartChange{
+					{
+						ScorePart: events.ScorePart{
+							Id:         112233,
+							LessonPart: 1, // score1
+							ScoreValue: events.ScoreValue{
+								Value:     0,
+								IsAbsent:  true,
+								IsDeleted: false,
+							},
+							UpdatedAt: updatedAt,
+						},
+						Previous: events.ScoreValue{
+							Value:     step1Score1.Parts[0].Value,
+							IsAbsent:  false,
+							IsDeleted: false,
+						},
+					},
 				},
 			}
 
 			composer.SavePreviousScore(step3RemoveScore1)
-			assert.True(t, composer.BothPreviousScoresSaved(step1Score1))
 
 			step3ActualPreviousScore := composer.Compose(step3RemoveScore1, step3CurrentScore)
 			assert.Equal(t, expectedPreviousScore, *step3ActualPreviousScore)

@@ -17,7 +17,7 @@ const DefaultScoresChangesFeedWriterWaitingTimeout = time.Hour
 
 type ScoresChangesFeedWriterInterface interface {
 	execute(ctx context.Context)
-	addToQueue(event events.ScoreEvent, previousValue events.ScoreValue)
+	addToQueue(changedEvent events.ScoreChangedEvent)
 }
 
 type ScoresChangesFeedWriter struct {
@@ -146,22 +146,19 @@ func (writer *ScoresChangesFeedWriter) checkWaiting(force bool) {
 	}
 }
 
-func (writer *ScoresChangesFeedWriter) addToQueue(event events.ScoreEvent, previousValue events.ScoreValue) {
-	changedEvent := events.ScoreChangedEvent{
-		ScoreEvent: event,
-		Previous:   previousValue,
-	}
-
+func (writer *ScoresChangesFeedWriter) addToQueue(changedEvent events.ScoreChangedEvent) {
 	if writer.isEventReady(&changedEvent) {
 		writer.readyQueue.append(&changedEvent)
 	} else {
 		writer.waitingQueue.append(&changedEvent)
 	}
 
-	if event.ScoreSource == events.Realtime {
-		realtimeScoresChangesCount.Inc()
-	} else if event.ScoreSource == events.Secondary {
-		secondaryScoresChangesCount.Inc()
+	// The counters count changed halves, as they did when each event carried one half,
+	// so that grouping the halves does not change what they measure.
+	if changedEvent.ScoreSource == events.Realtime {
+		realtimeScoresChangesCount.Add(len(changedEvent.Parts))
+	} else if changedEvent.ScoreSource == events.Secondary {
+		secondaryScoresChangesCount.Add(len(changedEvent.Parts))
 	}
 }
 

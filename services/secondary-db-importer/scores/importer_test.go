@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"log"
-	"math/rand"
 	"regexp"
 	"testing"
 	"time"
@@ -22,114 +21,223 @@ var expectedColumns = []string{
 	"SCORE", "IS_ABSENT", "REGDATE", "IS_DELETED",
 }
 
+// scoreRows returns the rows of T_EV_9 the events are read from: one row per half, in the order of the events.
+func scoreRows(scoreEvents ...events.ScoreEvent) *sqlmock.Rows {
+	rows := sqlmock.NewRows(expectedColumns)
+	for _, event := range scoreEvents {
+		for _, part := range event.Parts {
+			rows.AddRow(
+				part.Id, event.StudentId, event.LessonId, part.LessonPart, event.DisciplineId, event.Semester,
+				part.Value, part.IsAbsent, part.UpdatedAt, part.IsDeleted,
+			)
+		}
+	}
+	return rows
+}
+
+// expectBatches expects one WriteMessages call per batch, in this order, with as many messages as the batch has events.
+// It returns the events the calls carried, decoded, to compare with the batches once the import is done.
+func expectBatches(
+	t *testing.T, writer *mocks.WriterInterface, writeErr error, batches ...[]events.ScoreEvent,
+) *[][]events.ScoreEvent {
+	matchContext := mock.MatchedBy(func(ctx context.Context) bool { return true })
+	written := &[][]events.ScoreEvent{}
+	for _, batch := range batches {
+		arguments := []interface{}{matchContext}
+		for range batch {
+			arguments = append(arguments, mock.Anything)
+		}
+
+		writer.On("WriteMessages", arguments...).Return(writeErr).Once().Run(func(args mock.Arguments) {
+			writtenBatch := make([]events.ScoreEvent, 0)
+			for _, argument := range args[1:] {
+				message := argument.(kafka.Message)
+				var event events.ScoreEvent
+				assert.Equal(t, events.ScoreEventName, string(message.Key))
+				assert.NoErrorf(t, json.Unmarshal(message.Value, &event), "Failed to parse as ScoreEvent: %v", message)
+				writtenBatch = append(writtenBatch, event)
+			}
+			*written = append(*written, writtenBatch)
+		})
+	}
+	return written
+}
+
+// assertBatches compares the written batches with the expected ones. All events of an import task carry one SyncedAt,
+// the time the task started: the expected events take it from the first written event.
+func assertBatches(t *testing.T, expected [][]events.ScoreEvent, written [][]events.ScoreEvent, startedAt time.Time) {
+	if !assert.NotEmpty(t, written) || !assert.NotEmpty(t, written[0]) {
+		return
+	}
+	syncedAt := written[0][0].SyncedAt
+	assert.Falsef(t, syncedAt.Before(startedAt), "SyncedAt %v is before the import started at %v", syncedAt, startedAt)
+	for _, batch := range expected {
+		for i := range batch {
+			batch[i].SyncedAt = syncedAt
+		}
+	}
+	assert.Equal(t, expected, written)
+}
+
 func TestImporterExecute(t *testing.T) {
 	var startDatetime time.Time
 	var endDatetime time.Time
 	var out syncBuffer
-	var event events.ScoreEvent
-	var matchContext = mock.MatchedBy(func(ctx context.Context) bool { return true })
 	var expectedError = errors.New("expected test error")
 	var year = 2030
 
-	t.Run("valid scores", func(t *testing.T) {
+	updatedAt := time.Date(2023, 3, 4, 10, 0, 0, 0, time.Local)
+	scorePart := func(id uint, lessonPart uint8, value events.ScoreValue) events.ScorePart {
+		return events.ScorePart{
+			Id:         id,
+			LessonPart: lessonPart,
+			ScoreValue: value,
+			UpdatedAt:  updatedAt.Add(time.Duration(id) * time.Millisecond),
+		}
+	}
+	scoreEvent := func(studentId uint, lessonId uint, parts ...events.ScorePart) events.ScoreEvent {
+		return events.ScoreEvent{
+			ScoreHeader: events.ScoreHeader{
+				StudentId:    studentId,
+				LessonId:     lessonId,
+				DisciplineId: 99,
+				Year:         year,
+				Semester:     2,
+				ScoreSource:  events.Secondary,
+			},
+			Parts: parts,
+		}
+	}
+
+	t.Run("grouped scores", func(t *testing.T) {
 		startDatetime = time.Date(2023, 3, 4, 4, 0, 0, 0, time.Local)
 		endDatetime = time.Date(2023, 3, 4, 12, 0, 0, 0, time.Local)
 
-		// Start  Init DB Mock
+		// one student's both halves, his next lesson with the second half only,
+		// then other students on the same lessons, which differ from their neighbours by the student only
+		firstStudentLesson20 := scoreEvent(
+			100001, 20,
+			scorePart(1, 1, events.ScoreValue{Value: 4.5}), scorePart(2, 2, events.ScoreValue{IsAbsent: true}),
+		)
+		firstStudentLesson21 := scoreEvent(100001, 21, scorePart(3, 2, events.ScoreValue{Value: 2}))
+		secondStudentLesson21 := scoreEvent(
+			100002, 21,
+			scorePart(4, 1, events.ScoreValue{Value: 1.5}), scorePart(5, 2, events.ScoreValue{IsDeleted: true}),
+		)
+		thirdStudentLesson21 := scoreEvent(100003, 21, scorePart(6, 1, events.ScoreValue{Value: 3, IsDeleted: true}))
+
+		// the last event of each case has no next row to finish it: it comes from the flush after the rows.
+		// imported is the log of the task: it counts the rows read and the events written apart,
+		// as the halves of a lesson are two rows of one event
+		testCases := []struct {
+			name           string
+			writeThreshold int
+			batches        [][]events.ScoreEvent
+			imported       string
+		}{
+			{
+				name:           "both halves of a lesson in one event",
+				writeThreshold: 3,
+				batches:        [][]events.ScoreEvent{{firstStudentLesson20}},
+				imported:       "imported 2 scores as 1 events",
+			},
+			{
+				name:           "a single half",
+				writeThreshold: 3,
+				batches:        [][]events.ScoreEvent{{firstStudentLesson21}},
+				imported:       "imported 1 scores as 1 events",
+			},
+			{
+				name:           "adjacent lessons and students",
+				writeThreshold: 10,
+				batches: [][]events.ScoreEvent{
+					{firstStudentLesson20, firstStudentLesson21, secondStudentLesson21, thirdStudentLesson21},
+				},
+				imported: "imported 6 scores as 4 events",
+			},
+			{
+				// the threshold is reached when the first half of secondStudentLesson21 is read,
+				// and the batch is written before its second half: the batch ends between events all the same
+				name:           "write threshold between the halves of a lesson",
+				writeThreshold: 2,
+				batches: [][]events.ScoreEvent{
+					{firstStudentLesson20, firstStudentLesson21},
+					{secondStudentLesson21, thirdStudentLesson21},
+				},
+				imported: "imported 6 scores as 4 events",
+			},
+			{
+				// the threshold is reached when the last row is read: the flushed event goes in the next batch
+				name:           "write threshold reached by the last row",
+				writeThreshold: 2,
+				batches: [][]events.ScoreEvent{
+					{firstStudentLesson20, firstStudentLesson21},
+					{thirdStudentLesson21},
+				},
+				imported: "imported 4 scores as 3 events",
+			},
+		}
+
+		for _, testCase := range testCases {
+			t.Run(testCase.name, func(t *testing.T) {
+				var readEvents []events.ScoreEvent
+				for _, batch := range testCase.batches {
+					readEvents = append(readEvents, batch...)
+				}
+
+				db, dbMock, err := sqlmock.New()
+				if err != nil {
+					log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
+				}
+				dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(
+					startDatetime.Format(dateFormat), endDatetime.Format(dateFormat),
+				).WillReturnRows(scoreRows(readEvents...))
+
+				writer := mocks.NewWriterInterface(t)
+				written := expectBatches(t, writer, nil, testCase.batches...)
+
+				// the output of this case only: the same counts logged by an earlier case must not pass for it
+				var caseOut syncBuffer
+				importer := ScoresImporter{
+					out:            &caseOut,
+					db:             db,
+					writer:         writer,
+					writeThreshold: testCase.writeThreshold,
+					workerPoolSize: 1,
+					chunkInterval:  time.Hour * 8,
+				}
+
+				startedAt := time.Now()
+				err = importer.execute(startDatetime, endDatetime, year)
+
+				assert.NoError(t, err)
+				err = dbMock.ExpectationsWereMet()
+				assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
+				assertBatches(t, testCase.batches, *written, startedAt)
+				assert.Contains(t, caseOut.String(), testCase.imported)
+			})
+		}
+	})
+
+	t.Run("no scores", func(t *testing.T) {
+		startDatetime = time.Date(2023, 3, 4, 4, 0, 0, 0, time.Local)
+		endDatetime = time.Date(2023, 3, 4, 12, 0, 0, 0, time.Local)
+
 		db, dbMock, err := sqlmock.New()
 		if err != nil {
 			log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
 		}
-
-		expectedEvents := make([]events.ScoreEvent, 0)
-		rows := sqlmock.NewRows(expectedColumns)
-
-		syncedAtRewrite := time.Now()
-		syncedAtRewrite = time.Date(
-			syncedAtRewrite.Year(), syncedAtRewrite.Month(), syncedAtRewrite.Day(),
-			syncedAtRewrite.Hour(), syncedAtRewrite.Minute(), syncedAtRewrite.Second(),
-			0, syncedAtRewrite.Location(),
-		)
-
-		updatedAt := syncedAtRewrite
-		for i := uint(100); i < 115; i++ {
-			updatedAt = updatedAt.Add(-time.Minute)
-			event = events.ScoreEvent{
-				Id:           i,
-				StudentId:    uint(rand.Intn(7e5) + 1e5),
-				LessonId:     uint(rand.Intn(1000) + 1),
-				LessonPart:   uint8(rand.Intn(1) + 1),
-				DisciplineId: 99,
-				Year:         year,
-				Semester:     uint8(rand.Intn(2) + 1),
-				ScoreValue: events.ScoreValue{
-					IsAbsent:  false,
-					IsDeleted: i%7 == 3,
-				},
-				UpdatedAt:   updatedAt,
-				SyncedAt:    syncedAtRewrite,
-				ScoreSource: events.Secondary,
-			}
-
-			if i%5 == 0 {
-				event.IsAbsent = true
-			} else {
-				event.Value = float32(rand.Intn(20)) / 10
-			}
-
-			rows = rows.AddRow(
-				event.Id, event.StudentId, event.LessonId, event.LessonPart, event.DisciplineId, event.Semester,
-				event.Value, event.IsAbsent, event.UpdatedAt, event.IsDeleted,
-			)
-
-			expectedEvents = append(expectedEvents, event)
-		}
-
 		dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(
 			startDatetime.Format(dateFormat), endDatetime.Format(dateFormat),
-		).WillReturnRows(rows)
-		// End Init DB Mock
+		).WillReturnRows(scoreRows())
 
-		// start Init Writer Mock and Expectation
 		writer := mocks.NewWriterInterface(t)
-
-		chunkSize := 3
-
-		messageArgumentMatcher := func(offset int) func(kafka.Message) bool {
-			argumentExpectedEvent := make([]events.ScoreEvent, 0)
-			for i := offset; i < len(expectedEvents); i += chunkSize {
-				argumentExpectedEvent = append(argumentExpectedEvent, expectedEvents[i])
-			}
-
-			return func(message kafka.Message) bool {
-				err = json.Unmarshal(message.Value, &event)
-				origSyncedAt := event.SyncedAt
-				event.SyncedAt = syncedAtRewrite
-
-				return assert.Equal(t, events.ScoreEventName, string(message.Key)) &&
-					assert.NoErrorf(t, err, "Failed to parse as ScoreEvent: %v", message) &&
-					assert.Containsf(
-						t, argumentExpectedEvent, event,
-						"Unexpected event: %v,\n  expected: %v \n", event, argumentExpectedEvent,
-					) &&
-					assert.Greater(t, origSyncedAt, syncedAtRewrite)
-			}
-		}
-
-		writer.On(
-			"WriteMessages",
-			matchContext,
-			mock.MatchedBy(messageArgumentMatcher(0)),
-			mock.MatchedBy(messageArgumentMatcher(1)),
-			mock.MatchedBy(messageArgumentMatcher(2)),
-		).Return(nil)
-		// End Init Writer Mock and Expectation
 
 		importer := ScoresImporter{
 			out:            &out,
 			db:             db,
 			writer:         writer,
-			writeThreshold: chunkSize,
+			writeThreshold: 3,
 			workerPoolSize: 1,
 			chunkInterval:  time.Hour * 8,
 		}
@@ -137,12 +245,10 @@ func TestImporterExecute(t *testing.T) {
 		err = importer.execute(startDatetime, endDatetime, year)
 
 		assert.NoError(t, err)
-
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
-		writer.AssertNumberOfCalls(t, "WriteMessages", 5)
-
-		writer.AssertExpectations(t)
+		writer.AssertNotCalled(t, "WriteMessages")
+		assert.Contains(t, out.String(), "imported 0 scores as 0 events")
 	})
 
 	t.Run("sql error", func(t *testing.T) {
@@ -193,12 +299,10 @@ func TestImporterExecute(t *testing.T) {
 			log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
 		}
 
-		expectedId := uint(20)
-		rows := sqlmock.NewRows(expectedColumns).AddRow(
-			expectedId, 224455, 111, 1, 99, 1,
-			2, false, time.Time{}, false,
-		).AddRow(
-			expectedId, nil, 111, 1, nil, 1,
+		// the row before the error is still folding when the error comes: it is flushed and written
+		readEvent := scoreEvent(224455, 111, scorePart(20, 1, events.ScoreValue{Value: 2}))
+		rows := scoreRows(readEvent).AddRow(
+			21, nil, 111, 2, nil, 1,
 			2, -33, time.Time{}, nil,
 		)
 
@@ -211,20 +315,8 @@ func TestImporterExecute(t *testing.T) {
 
 		// start Init Writer Mock and Expectation
 		writer := mocks.NewWriterInterface(t)
-
-		writer.On(
-			"WriteMessages",
-			matchContext,
-			mock.MatchedBy(func(message kafka.Message) bool {
-				err = json.Unmarshal(message.Value, &event)
-				return assert.Equal(t, events.ScoreEventName, string(message.Key)) &&
-					assert.NoErrorf(t, err, "Failed to parse as DisciplineEvent: %v", message) &&
-					assert.Equal(
-						t, expectedId, event.Id,
-						"Expected id: %v, actual: %d", expectedId, event.Id,
-					)
-			}),
-		).Return(nil)
+		expectedBatches := [][]events.ScoreEvent{{readEvent}}
+		written := expectBatches(t, writer, nil, expectedBatches...)
 		// End Init Writer Mock and Expectation
 
 		importer := ScoresImporter{
@@ -236,6 +328,7 @@ func TestImporterExecute(t *testing.T) {
 			chunkInterval:  time.Hour * 8,
 		}
 
+		startedAt := time.Now()
 		err = importer.execute(startDatetime, endDatetime, year)
 
 		assert.Error(t, err)
@@ -244,8 +337,56 @@ func TestImporterExecute(t *testing.T) {
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
 		writer.AssertNumberOfCalls(t, "WriteMessages", 1)
+		assertBatches(t, expectedBatches, *written, startedAt)
+	})
 
-		writer.AssertExpectations(t)
+	t.Run("scan error", func(t *testing.T) {
+		startDatetime = time.Date(2023, 3, 5, 4, 0, 0, 0, time.Local)
+		endDatetime = time.Date(2023, 3, 5, 6, 0, 0, 0, time.Local)
+
+		db, dbMock, err := sqlmock.New()
+		if err != nil {
+			log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
+		}
+
+		// finishedEvent is written in the loop before the error, foldingEvent is flushed after it,
+		// and the row after the failed one is not read
+		finishedEvent := scoreEvent(224455, 111, scorePart(20, 1, events.ScoreValue{Value: 2}))
+		foldingEvent := scoreEvent(224455, 112, scorePart(21, 1, events.ScoreValue{Value: 3}))
+		rows := scoreRows(finishedEvent, foldingEvent).AddRow(
+			22, nil, 112, 2, 99, 2,
+			2, false, updatedAt, false,
+		).AddRow(
+			23, 224456, 111, 1, 99, 2,
+			2, false, updatedAt, false,
+		)
+
+		dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(
+			startDatetime.Format(dateFormat), endDatetime.Format(dateFormat),
+		).WillReturnRows(rows)
+
+		writer := mocks.NewWriterInterface(t)
+		expectedBatches := [][]events.ScoreEvent{{finishedEvent}, {foldingEvent}}
+		written := expectBatches(t, writer, nil, expectedBatches...)
+
+		importer := ScoresImporter{
+			out:            &out,
+			db:             db,
+			writer:         writer,
+			writeThreshold: 1,
+			workerPoolSize: 1,
+			chunkInterval:  time.Hour * 8,
+		}
+
+		startedAt := time.Now()
+		err = importer.execute(startDatetime, endDatetime, year)
+
+		assert.ErrorContains(t, err, "converting NULL to uint is unsupported")
+
+		err = dbMock.ExpectationsWereMet()
+		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
+		writer.AssertNumberOfCalls(t, "WriteMessages", 2)
+		assertBatches(t, expectedBatches, *written, startedAt)
 	})
 
 	t.Run("writer error", func(t *testing.T) {
@@ -258,10 +399,12 @@ func TestImporterExecute(t *testing.T) {
 			log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
 		}
 
-		expectedId := uint(20)
-		rows := sqlmock.NewRows(expectedColumns).AddRow(
-			expectedId, 224455, 111, 1, 99, 1,
-			2, false, time.Time{}, false,
+		// the write of the first event fails while the second is folding: neither the second nor the third is written
+		firstEvent := scoreEvent(224455, 111, scorePart(20, 1, events.ScoreValue{Value: 2}))
+		rows := scoreRows(
+			firstEvent,
+			scoreEvent(224455, 112, scorePart(21, 1, events.ScoreValue{Value: 3})),
+			scoreEvent(224455, 113, scorePart(22, 1, events.ScoreValue{Value: 4})),
 		)
 
 		dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(
@@ -271,12 +414,8 @@ func TestImporterExecute(t *testing.T) {
 
 		// start Init Writer Mock and Expectation
 		writer := mocks.NewWriterInterface(t)
-
-		writer.On(
-			"WriteMessages",
-			matchContext,
-			mock.Anything,
-		).Return(expectedError)
+		expectedBatches := [][]events.ScoreEvent{{firstEvent}}
+		written := expectBatches(t, writer, expectedError, expectedBatches...)
 		// End Init Writer Mock and Expectation
 
 		importer := ScoresImporter{
@@ -288,6 +427,7 @@ func TestImporterExecute(t *testing.T) {
 			chunkInterval:  time.Hour * 8,
 		}
 
+		startedAt := time.Now()
 		err = importer.execute(startDatetime, endDatetime, year)
 
 		assert.Error(t, err)
@@ -296,8 +436,7 @@ func TestImporterExecute(t *testing.T) {
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
 		writer.AssertNumberOfCalls(t, "WriteMessages", 1)
-
-		writer.AssertExpectations(t)
+		assertBatches(t, expectedBatches, *written, startedAt)
 	})
 
 	t.Run("db ping fails", func(t *testing.T) {

@@ -14,9 +14,9 @@ type MockScoresChangesFeedWriterInterface struct {
 	mock.Mock
 }
 
-// addToQueue provides a mock function with given fields: event, previousValue
-func (_m *MockScoresChangesFeedWriterInterface) addToQueue(event events.ScoreEvent, previousValue events.ScoreValue) {
-	_m.Called(event, previousValue)
+// addToQueue provides a mock function with given fields: changedEvent
+func (_m *MockScoresChangesFeedWriterInterface) addToQueue(changedEvent events.ScoreChangedEvent) {
+	_m.Called(changedEvent)
 }
 
 // execute provides a mock function with given fields: ctx

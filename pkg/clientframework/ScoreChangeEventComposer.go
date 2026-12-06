@@ -27,41 +27,52 @@ func (composer *ScoreChangeEventComposer) SavePreviousScore(event *events.ScoreC
 	ctx := context.Background()
 	storageScoreKey := composer.getStorageKey(event)
 
-	/** Start section: Write new previous value to storage if there is no other value */
-	var changedScoreFieldName string
-	if event.LessonPart == 1 {
-		changedScoreFieldName = ScoreFirstFieldName
-	} else if event.LessonPart == 2 {
-		changedScoreFieldName = ScoreSecondFieldName
-	} else {
-		_, _ = fmt.Fprintf(composer.out, "Wrong lesson part, storedKey %s, event:  %v", storageScoreKey, event)
+	if len(event.Parts) == 0 {
+		_, _ = fmt.Fprintf(
+			composer.out, "Score changed event has no lesson parts, storedKey %s, event: %v", storageScoreKey, event,
+		)
 		return
 	}
 
-	var scoreValueToSet string
-	if event.Previous.IsDeleted {
-		scoreValueToSet = IsDeletedScoreValue
-	} else if event.Previous.IsAbsent {
-		scoreValueToSet = IsAbsentScoreValue
+	/** Start section: Write new previous value of each changed half to storage if there is no other value */
+	// The event carries every half of the lesson that changed, each with its own previous value,
+	// so the previous values of both halves are saved at once.
+	isFieldSet := false
+	for _, part := range event.Parts {
+		var changedScoreFieldName string
+		if part.LessonPart == 1 {
+			changedScoreFieldName = ScoreFirstFieldName
+		} else if part.LessonPart == 2 {
+			changedScoreFieldName = ScoreSecondFieldName
+		} else {
+			// a wrong half must not cost the previous value of the other half
+			_, _ = fmt.Fprintf(
+				composer.out, "Wrong lesson part %d, storedKey %s, event:  %v", part.LessonPart, storageScoreKey, event,
+			)
+			continue
+		}
+
+		var scoreValueToSet string
+		if part.Previous.IsDeleted {
+			scoreValueToSet = IsDeletedScoreValue
+		} else if part.Previous.IsAbsent {
+			scoreValueToSet = IsAbsentScoreValue
+		} else {
+			scoreValueToSet = strconv.FormatFloat(float64(part.Previous.Value), 'f', -1, 32)
+		}
+
+		result, redisErr := composer.redis.HSetNX(ctx, storageScoreKey, changedScoreFieldName, scoreValueToSet).Result()
+		isFieldSet = isFieldSet || result
+		composer.logRedisError(redisErr, storageScoreKey)
+	}
+
+	if isFieldSet {
+		composer.logRedisError(composer.redis.Expire(ctx, storageScoreKey, composer.storageExpire).Err(), storageScoreKey)
 	} else {
-		scoreValueToSet = strconv.FormatFloat(float64(event.Previous.Value), 'f', -1, 32)
+		// A key whose Expire was lost would never expire, as no later HSETNX sets a field again:
+		// EXPIRE NX gives such a key its TTL and leaves a key that has one as it is.
+		composer.logRedisError(composer.redis.ExpireNX(ctx, storageScoreKey, composer.storageExpire).Err(), storageScoreKey)
 	}
-
-	result, redisErr := composer.redis.HSetNX(ctx, storageScoreKey, changedScoreFieldName, scoreValueToSet).Result()
-	if result {
-		redisErr = composer.redis.Expire(ctx, storageScoreKey, composer.storageExpire).Err()
-	}
-
-	if redisErr != nil && redisErr != redis.Nil {
-		_, _ = fmt.Fprintf(
-			composer.out, "Redis error while composing changed scores: error %s, storageKey: %s",
-			redisErr.Error(), storageScoreKey,
-		)
-	}
-}
-
-func (composer *ScoreChangeEventComposer) BothPreviousScoresSaved(event *events.ScoreChangedEvent) bool {
-	return composer.redis.HLen(context.Background(), composer.getStorageKey(event)).Val() == 2
 }
 
 func (composer *ScoreChangeEventComposer) Compose(event *events.ScoreChangedEvent, currentScore *scoreapi.Score) *scoreapi.Score {
@@ -93,6 +104,15 @@ func (composer *ScoreChangeEventComposer) Compose(event *events.ScoreChangedEven
 
 func (composer *ScoreChangeEventComposer) getStorageKey(event *events.ScoreChangedEvent) string {
 	return fmt.Sprintf("SC:%d:%d", event.LessonId, event.StudentId)
+}
+
+func (composer *ScoreChangeEventComposer) logRedisError(redisErr error, storageScoreKey string) {
+	if redisErr != nil && redisErr != redis.Nil {
+		_, _ = fmt.Fprintf(
+			composer.out, "Redis error while composing changed scores: error %s, storageKey: %s",
+			redisErr.Error(), storageScoreKey,
+		)
+	}
 }
 
 func parseScore(input string) *float32 {

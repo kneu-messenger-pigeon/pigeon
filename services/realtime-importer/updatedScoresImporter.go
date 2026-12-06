@@ -136,43 +136,60 @@ func (importer *UpdatedScoresImporter) pullUpdatedScores() error {
 	message := kafka.Message{
 		Key: []byte(events.ScoreEventName),
 	}
-	var event events.ScoreEvent
-	event.SyncedAt = time.Now()
-	event.ScoreSource = events.Realtime
+	addMessage := func(event events.ScoreEvent, isFinished bool) {
+		if isFinished {
+			message.Value, _ = json.Marshal(event)
+			messages = append(messages, message)
+		}
+	}
+	// The query orders the rows by ID_OBJ, XI_2, XI_4, so the folder puts the halves of one (student, lesson)
+	// that this poll returned into one event, and one message.
+	var folder events.ScoreEventFolder
+	syncedAt := time.Now()
 	nextLastRegDate := importer.getLastRegDate()
+	recordsCount := 0
 
 	customGroupLessonId := sql.NullInt32{}
 
 	for rows.Next() {
+		header := events.ScoreHeader{SyncedAt: syncedAt, ScoreSource: events.Realtime}
+		var part events.ScorePart
 		err = rows.Scan(
-			&event.Id, &event.StudentId,
-			&event.LessonId, &event.LessonPart,
+			&part.Id, &header.StudentId,
+			&header.LessonId, &part.LessonPart,
 			&customGroupLessonId,
-			&event.DisciplineId, &event.Semester,
-			&event.Value, &event.IsAbsent,
-			&event.UpdatedAt, &event.IsDeleted,
+			&header.DisciplineId, &header.Semester,
+			&part.Value, &part.IsAbsent,
+			&part.UpdatedAt, &part.IsDeleted,
 		)
 		if err != nil {
 			fmt.Fprintf(importer.out, "[%s] Error with fetching score: %s \n", t(), err)
 			continue
 		}
-		event.Year = importer.currentYear.GetYear()
-		if event.UpdatedAt.After(nextLastRegDate) {
-			nextLastRegDate = event.UpdatedAt
+		recordsCount++
+		header.Year = importer.currentYear.GetYear()
+		if part.UpdatedAt.After(nextLastRegDate) {
+			nextLastRegDate = part.UpdatedAt
 		}
-		message.Value, _ = json.Marshal(event)
-		messages = append(messages, message)
-		lessonUpdatedMap[event.LessonId] = event.UpdatedAt
-		importer.maxLessonId.Set(event.LessonId)
+		addMessage(folder.Add(header, part))
+		// The rows are ordered by student, not by REGDATE, so the last row of a lesson need not be its newest one.
+		// Keep the newest REGDATE of each lesson: putIntoConfirmedIfSatisfy confirms an edit event by it,
+		// and an older one would leave unconfirmed an event whose rows this poll has imported.
+		if part.UpdatedAt.After(lessonUpdatedMap[header.LessonId]) {
+			lessonUpdatedMap[header.LessonId] = part.UpdatedAt
+		}
+		importer.maxLessonId.Set(header.LessonId)
 
-		if customGroupLessonId.Valid {
-			customLessonUpdatedMap[uint(customGroupLessonId.Int32)] = event.UpdatedAt
+		if customGroupLessonId.Valid && part.UpdatedAt.After(customLessonUpdatedMap[uint(customGroupLessonId.Int32)]) {
+			customLessonUpdatedMap[uint(customGroupLessonId.Int32)] = part.UpdatedAt
 		}
 	}
+	// the last group has no next row to finish it
+	addMessage(folder.Flush())
 	err = nil
 	fmt.Fprintf(
-		importer.out, "[%s] Finished importing updated scores since %s to %s - get %d updated records \n", t(),
-		importer.getLastRegDate().Format(FirebirdTimeFormat), nextLastRegDate.Format(FirebirdTimeFormat), len(messages),
+		importer.out, "[%s] Finished importing updated scores since %s to %s - get %d updated records in %d score events \n", t(),
+		importer.getLastRegDate().Format(FirebirdTimeFormat), nextLastRegDate.Format(FirebirdTimeFormat), recordsCount, len(messages),
 	)
 
 	if len(messages) != 0 {

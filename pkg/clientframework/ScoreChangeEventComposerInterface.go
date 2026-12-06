@@ -7,6 +7,5 @@ import (
 
 type ScoreChangeEventComposerInterface interface {
 	SavePreviousScore(event *events.ScoreChangedEvent)
-	BothPreviousScoresSaved(event *events.ScoreChangedEvent) bool
 	Compose(event *events.ScoreChangedEvent, currentScore *scoreapi.Score) (previousScore *scoreapi.Score)
 }
