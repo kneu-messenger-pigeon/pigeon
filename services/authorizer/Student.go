@@ -1,4 +1,4 @@
-package authorizerapi
+package main
 
 import "github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 
