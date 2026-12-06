@@ -37,6 +37,7 @@ jobs:
     outputs:
       names: ${{ steps.images.outputs.names }}
       matrix: ${{ steps.images.outputs.matrix }}
+      browser-tests: ${{ steps.browser-tests.outputs.run }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -67,6 +68,27 @@ jobs:
           echo "Images to build: ${names:-none}"
           echo "names=$names" >> "$GITHUB_OUTPUT"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+      # The browser tests depend on the Dekanat, a system outside this project, so they run only
+      # when a push changed what they test: the event schema in pkg/dekanatevents, or the tests,
+      # their README and unit tests aside. Their other build inputs (modules, Go, build/Dockerfile)
+      # rebuild their image without running them.
+      - name: Find whether to run the browser tests
+        id: browser-tests
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          run=false
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null ||
+              git diff --name-only --no-renames "$BEFORE" HEAD -- \
+                pkg/dekanatevents testing/realtime-capture-browser-integration-tests |
+              grep -qvE '(/README\.md|_test\.go)$'; then
+              run=true
+            fi
+          fi
+          echo "Run the browser tests: $run"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.image.name }}
@@ -147,7 +169,9 @@ jobs:
 
   dispatch-pigeon-deploy:
     name: Dispatch image-built to pigeon-deploy
-    needs: [images, build]
+    # After the browser tests when they run, whatever their result: they and the integration test
+    # of pigeon-deploy share the SQS queue of realtime events, so they cannot run at the same time.
+    needs: [images, build, browser-tests]
     # pigeon-deploy takes the digests of all the images, so one dispatch covers every image built
     if: >-
       ${{ !cancelled() && needs.build.result != 'skipped' &&
@@ -165,10 +189,13 @@ jobs:
   browser-tests:
     name: Browser tests
     needs: [images, build]
+    # when the push changed what they test (see the images job), after the images were built;
+    # no image to build is fine (a change of their docker-compose.yml), a failed test job is not
     if: >-
-      ${{ needs.build.result == 'success' &&
-      vars.RELEASE_TO_PRODUCTION == 'true' && github.ref == 'refs/heads/main' &&
-      contains(format(' {0} ', needs.images.outputs.names), ' realtime-capture-browser-integration-tests ') }}
+      ${{ !cancelled() && needs.images.outputs.browser-tests == 'true' &&
+      (needs.build.result == 'success' ||
+      (needs.build.result == 'skipped' && needs.images.outputs.matrix == '[]')) &&
+      vars.RELEASE_TO_PRODUCTION == 'true' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       packages: read
