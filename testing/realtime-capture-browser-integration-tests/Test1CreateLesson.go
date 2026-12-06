@@ -30,10 +30,10 @@ func Test1CreateLesson(t *testing.T) {
 	ctx, cancel := context.WithTimeout(chromeCtx, time.Second*15)
 	defer cancel()
 
-	err = chromedp.Run(ctx, chromedp.Tasks{
-		chromedp.Click(formXPath + `//button[text() = "Додати заняття"]`),
+	err = chromedp.Do(ctx,
+		chromedp.Click(formXPath+`//button[text() = "Додати заняття"]`),
 		chromedp.WaitVisible(`//h2[text() = "Вид заняття"]`),
-	})
+	)
 	assert.NoError(t, err, "Failed to click on 'Додати заняття' button")
 
 	ctx, cancel = context.WithTimeout(chromeCtx, time.Second*2)
@@ -55,10 +55,10 @@ func Test1CreateLesson(t *testing.T) {
 	dekanatReverseProxy.SwitchOffline()
 	defer dekanatReverseProxy.SwitchOnline()
 
-	err = chromedp.Run(ctx, chromedp.Tasks{
+	err = chromedp.Do(ctx,
 		chromedp.Click(`//button[contains(text(), "Зберегти")][1]`),
 		chromedp.WaitVisible(`//body`),
-	})
+	)
 	assert.NoError(t, err, "Failed to click on 'Зберегти' button")
 
 	expectBlockedPage(t)

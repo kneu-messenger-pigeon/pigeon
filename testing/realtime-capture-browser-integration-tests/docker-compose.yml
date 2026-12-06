@@ -15,8 +15,11 @@ services:
       - internet
       - no-internet
     environment:
-      - DEVTOOLS_WS_URL=ws://chrome-headless:9222/devtools/browser # for chromedp/headless-shell
-    #  - DEVTOOLS_WS_URL=ws://chrome-headless:3000/devtools/browser # for browserless/chrome
+      # The bare address of the debugging port: chromedp asks its /json/version for the websocket
+      # address of the browser. An address with another path, such as /devtools/browser with no id,
+      # it dials as it is.
+      - DEVTOOLS_WS_URL=ws://chrome-headless:9222 # for chromedp/headless-shell
+    #  - DEVTOOLS_WS_URL=ws://chrome-headless:3000 # for browserless/chrome
       - DEKANAT_WEB_HOST=${DEKANAT_WEB_HOST}
       - DEKANAT_DB_DSN=${DEKANAT_DB_DSN}
       - DEKANAT_SECRET=${DEKANAT_SECRET}

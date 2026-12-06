@@ -31,16 +31,16 @@ func Test2EditLesson(t *testing.T) {
 	ctx, cancel := context.WithTimeout(chromeCtx, time.Second*10)
 	defer cancel()
 
-	err = chromedp.Run(ctx, chromedp.Tasks{
+	err = chromedp.Do(ctx,
 		chromedp.Click(editLessonSelector),
 		chromedp.WaitVisible(`//body`),
-	})
+	)
 
 	verifyLessonOrScoreForm(t)
 	makeScreenshot("edit_lesson_form")
 
 	radioClickCtx, radioClickCancel := context.WithTimeout(ctx, time.Second*2)
-	err = chromedp.Run(radioClickCtx, chromedp.Click(`(//*[@name ="tzn" and not(@checked)])[1]`))
+	err = chromedp.Do(radioClickCtx, chromedp.Click(`(//*[@name ="tzn" and not(@checked)])[1]`))
 	radioClickCancel()
 
 	assert.NoError(t, err, "Failed to click on `Вид заняття` radio button")
@@ -55,10 +55,10 @@ func Test2EditLesson(t *testing.T) {
 	dekanatReverseProxy.SwitchOffline()
 	defer dekanatReverseProxy.SwitchOnline()
 
-	err = chromedp.Run(ctx, chromedp.Tasks{
+	err = chromedp.Do(ctx,
 		chromedp.Click(`//button[contains(text(), "Зберегти")][1]`),
 		chromedp.WaitVisible(`//body`),
-	})
+	)
 	assert.NoError(t, err, "Failed to click on 'Зберегти' button")
 
 	// assert

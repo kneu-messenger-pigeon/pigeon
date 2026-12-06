@@ -38,12 +38,10 @@ func LoginAndFetchGroupPageUrl(t *testing.T, teacherSession *TeacherSession) (lo
 }
 
 func chooseDiscipline() (err error) {
-	var currentLocation string
-
-	_ = chromedp.Run(chromeCtx, chromedp.Location(&currentLocation))
+	currentLocation, _ := chromedp.Run(chromeCtx, chromedp.Location())
 
 	if currentLocation != teacherSession.GroupPageUrl {
-		err = chromedp.Run(chromeCtx, chromedp.Navigate(teacherSession.GroupPageUrl))
+		err = chromedp.Do(chromeCtx, chromedp.Navigate(teacherSession.GroupPageUrl))
 		makeScreenshot("return_to_group_page")
 		if err != nil {
 			return err

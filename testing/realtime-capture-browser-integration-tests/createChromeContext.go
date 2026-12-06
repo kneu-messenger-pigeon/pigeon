@@ -9,6 +9,7 @@ import (
 	"regexp"
 
 	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/remote"
 )
 
 func createChromeContext(chromeWsUrl string) (context.Context, context.CancelFunc) {
@@ -47,12 +48,14 @@ func createRemoteChromeAllocator(chromeWsUrl string) (context.Context, context.C
 	devtoolsWsURL := flag.String("devtools-ws-url", chromeWsUrl, "DevTools WebSocket URL")
 	flag.Parse()
 
-	return chromedp.NewRemoteAllocator(context.Background(), *devtoolsWsURL)
+	return remote.NewAllocator(context.Background(), *devtoolsWsURL)
 }
 
 func createDesktopChromeAllocator(headless bool) (context.Context, context.CancelFunc) {
-	return chromedp.NewExecAllocator(
-		context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.Flag("headless", headless))...,
-	)
+	opts := chromedp.DefaultExecAllocatorOptions[:]
+	if !headless {
+		opts = append(opts, chromedp.VisibleWindow)
+	}
+
+	return chromedp.NewExecAllocator(context.Background(), opts...)
 }

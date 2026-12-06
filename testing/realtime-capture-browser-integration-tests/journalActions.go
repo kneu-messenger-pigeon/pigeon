@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/dom"
 	"github.com/chromedp/chromedp"
 	"github.com/stretchr/testify/assert"
@@ -30,10 +29,10 @@ func chooseGroup(groupName string, isCustomGroup bool) (groupPageUrl string) {
 		groupListLabelText,
 	)
 
-	err := chromedp.Run(ctx, chromedp.Tasks{
+	err := chromedp.Do(ctx,
 		chromedp.Click(groupListSelector),
 		chromedp.WaitVisible(`//h2`),
-	})
+	)
 
 	if err != nil {
 		return ""
@@ -43,8 +42,8 @@ func chooseGroup(groupName string, isCustomGroup bool) (groupPageUrl string) {
 	for i := 0; i < 3; i++ {
 		// find group element
 		groupLinkSelector := fmt.Sprintf(`//div[contains(@class, "jumbotron")]//a[text() = "%s"]`, groupName)
-		var groupLinkNodes []*cdp.Node
-		err = chromedp.Run(ctx, chromedp.Nodes(groupLinkSelector, &groupLinkNodes, chromedp.AtLeast(1)))
+		var groupLinkNodes []*chromedp.Node
+		groupLinkNodes, err = chromedp.Run(ctx, chromedp.Nodes(groupLinkSelector, chromedp.AtLeast(1)))
 		if err != nil || len(groupLinkNodes) == 0 {
 			fmt.Printf("Group %s not found\n", groupName)
 			makeScreenshot("group_not_found")
@@ -52,14 +51,14 @@ func chooseGroup(groupName string, isCustomGroup bool) (groupPageUrl string) {
 		}
 
 		fetchLinkCtx, cancelFetchLinkCtx := context.WithTimeout(ctx, time.Second*5)
-		err = chromedp.Run(fetchLinkCtx, chromedp.Click(groupLinkSelector))
+		err = chromedp.Do(fetchLinkCtx, chromedp.Click(groupLinkSelector))
 
-		err = chromedp.Run(fetchLinkCtx, chromedp.Tasks{
-			chromedp.WaitVisible(
-				fmt.Sprintf(`//h2[contains(text(), "%s")]`, groupName),
-			),
-			chromedp.Location(&groupPageUrl),
-		})
+		err = chromedp.Do(fetchLinkCtx, chromedp.WaitVisible(
+			fmt.Sprintf(`//h2[contains(text(), "%s")]`, groupName),
+		))
+		if err == nil {
+			groupPageUrl, err = chromedp.Run(fetchLinkCtx, chromedp.Location())
+		}
 
 		cancelFetchLinkCtx()
 
@@ -79,14 +78,14 @@ func chooseDisciplineInCustomGroup() (err error) {
 
 	ctx, cancel := context.WithTimeout(chromeCtx, time.Second*25)
 	defer cancel()
-	err = chromedp.Run(ctx, chromedp.Tasks{
+	err = chromedp.Do(ctx,
 		chromedp.SetAttributeValue(
 			formXPath+`//option[text() = "За весь період"]`,
 			"selected", "selected",
 		),
-		chromedp.Submit(formXPath + `//*[@name="grade"]`),
+		chromedp.Submit(formXPath+`//*[@name="grade"]`),
 		chromedp.WaitReady(`//body`),
-	})
+	)
 
 	makeScreenshot("discipline_page")
 
@@ -110,13 +109,15 @@ func chooseDisciplineInRegularGroup(disciplineId uint, semester uint) (err error
 	defer cancel()
 
 	semesterRadioSelector := fmt.Sprintf(`//label[text() = "%s"]//input`, semesterLabel)
-	err = chromedp.Run(ctx, chromedp.Tasks{
-		// get current selected discipline. Its value is stored in hidden input for single discipline or in select for multiple disciplines
-		chromedp.Value(formXPath+`//*[@name="prt"]`, &currentDisciplineId),
-		chromedp.SetAttributeValue(formXPath+`//option[text() = "За весь період"]`, "selected", "selected"),
-		chromedp.Click(formXPath + semesterRadioSelector),
-		//	chromedp.SetAttributeValue(semesterRadioSelector, "checked", "checked", fromForm),
-	})
+	// get current selected discipline. Its value is stored in hidden input for single discipline or in select for multiple disciplines
+	currentDisciplineId, err = chromedp.Run(ctx, chromedp.Value(formXPath+`//*[@name="prt"]`))
+	if err == nil {
+		err = chromedp.Do(ctx,
+			chromedp.SetAttributeValue(formXPath+`//option[text() = "За весь період"]`, "selected", "selected"),
+			chromedp.Click(formXPath+semesterRadioSelector),
+			//	chromedp.SetAttributeValue(semesterRadioSelector, "checked", "checked", fromForm),
+		)
+	}
 
 	if err != nil {
 		return err
@@ -126,7 +127,7 @@ func chooseDisciplineInRegularGroup(disciplineId uint, semester uint) (err error
 
 	if currentDisciplineId != fmt.Sprintf("%d", disciplineId) {
 		disciplineOption := fmt.Sprintf(`//option[@value = "%d"]`, disciplineId)
-		err = chromedp.Run(ctx, chromedp.SetAttributeValue(formXPath+disciplineOption, "selected", "selected"))
+		err = chromedp.Do(ctx, chromedp.SetAttributeValue(formXPath+disciplineOption, "selected", "selected"))
 
 		if err != nil {
 			return err
@@ -135,10 +136,10 @@ func chooseDisciplineInRegularGroup(disciplineId uint, semester uint) (err error
 
 	ctx, cancel = context.WithTimeout(chromeCtx, time.Second*25)
 	defer cancel()
-	err = chromedp.Run(ctx, chromedp.Tasks{
-		chromedp.Submit(formXPath + `//*[@name="grade"]`),
+	err = chromedp.Do(ctx,
+		chromedp.Submit(formXPath+`//*[@name="grade"]`),
 		chromedp.WaitReady(`//body`),
-	})
+	)
 
 	makeScreenshot("discipline_page")
 
@@ -175,11 +176,11 @@ func openLessonPopup(lessonDate time.Time) (err error) {
 		}
 
 		ctx, cancel := context.WithTimeout(chromeCtx, lessonPopupTimeout)
-		err = chromedp.Run(ctx, chromedp.Tasks{
+		err = chromedp.Do(ctx,
 			chromedp.Click(lessonSelector),
 			chromedp.WaitVisible(modalTitleSelector),
-			chromedp.Sleep(time.Millisecond * 400),
-		})
+			chromedp.Sleep(time.Millisecond*400),
+		)
 		cancel()
 
 		if err == nil {
@@ -191,8 +192,7 @@ func openLessonPopup(lessonDate time.Time) (err error) {
 		ctx, cancel := context.WithTimeout(chromeCtx, time.Millisecond*500)
 		defer cancel()
 
-		var displayedLastLessonDate string
-		_ = chromedp.Run(ctx, chromedp.Text(`//table[@id="mMarks"]//th[contains(., ".20")][last()]`, &displayedLastLessonDate))
+		displayedLastLessonDate, _ := chromedp.Run(ctx, chromedp.Text(`//table[@id="mMarks"]//th[contains(., ".20")][last()]`))
 
 		fmt.Printf("[debug] lessonSelector: %s\n", lessonSelector)
 		fmt.Printf("[debug] displayedLastLessonDate text: %s\n", displayedLastLessonDate)
@@ -202,7 +202,7 @@ func openLessonPopup(lessonDate time.Time) (err error) {
 
 	// fetch modal title text
 	var modalTitleText string
-	err = chromedp.Run(chromeCtx, chromedp.Text(modalTitleSelector, &modalTitleText))
+	modalTitleText, err = chromedp.Run(chromeCtx, chromedp.Text(modalTitleSelector))
 	if err != nil {
 		fmt.Printf("[debug] failed to get modalTitleText: %v\n", err)
 		return err
@@ -214,16 +214,15 @@ func openLessonPopup(lessonDate time.Time) (err error) {
 }
 
 func verifyLessonOrScoreFormRegularGroup(t *testing.T, expectedGroupName string, expectedDisciplineName string) {
-	var currentGroup string
 	var currentDiscipline string
 
 	ctx, cancel := context.WithTimeout(chromeCtx, time.Millisecond*300)
 	defer cancel()
 
-	err := chromedp.Run(ctx, chromedp.Tasks{
-		chromedp.Text(`//*[contains(text(), "Академічна група")]`, &currentGroup),
-		chromedp.Text(`//*[contains(text(), "Дисципліна")]`, &currentDiscipline),
-	})
+	currentGroup, err := chromedp.Run(ctx, chromedp.Text(`//*[contains(text(), "Академічна група")]`))
+	if err == nil {
+		currentDiscipline, err = chromedp.Run(ctx, chromedp.Text(`//*[contains(text(), "Дисципліна")]`))
+	}
 
 	if !assert.NoError(t, err, "Failed to get current group and discipline") {
 		return
@@ -242,12 +241,10 @@ var replacers = [5]*strings.Replacer{
 }
 
 func verifyLessonOrScoreFormCustomGroup(t *testing.T, expectedGroupName string) {
-	var currentGroup string
-
 	ctx, cancel := context.WithTimeout(chromeCtx, time.Millisecond*300)
 	defer cancel()
 
-	err := chromedp.Run(ctx, chromedp.Text(`//*[contains(text(), "Збірна група")]`, &currentGroup))
+	currentGroup, err := chromedp.Run(ctx, chromedp.Text(`//*[contains(text(), "Збірна група")]`))
 
 	if !assert.NoError(t, err, "Failed to get current group and discipline") {
 		return
@@ -261,19 +258,16 @@ func verifyLessonOrScoreFormCustomGroup(t *testing.T, expectedGroupName string) 
 	assert.Contains(t, currentGroup, clearExpectedGroupName, "Wrong group name")
 }
 
-func findVisibleForm(selector string) *cdp.Node {
-	var formNodes []*cdp.Node
-
-	err := chromedp.Run(chromeCtx, chromedp.Nodes(selector, &formNodes))
+func findVisibleForm(selector string) *chromedp.Node {
+	formNodes, err := chromedp.Run(chromeCtx, chromedp.Nodes(selector))
 
 	if err != nil {
 		return nil
 	}
 
-	executor := chromedp.FromContext(chromeCtx).Target
-	isVisible := func(node *cdp.Node) bool {
-		boxModel, visibleErr := dom.GetBoxModel().WithNodeID(node.NodeID).Do(cdp.WithExecutor(chromeCtx, executor))
-		return visibleErr == nil && boxModel != nil
+	isVisible := func(node *chromedp.Node) bool {
+		boxModel, visibleErr := chromedp.Call(chromeCtx, dom.GetBoxModel, dom.GetBoxModelParams{NodeID: node.NodeID})
+		return visibleErr == nil && boxModel.Model != nil
 	}
 
 	for _, formNode := range formNodes {
@@ -290,14 +284,14 @@ func isVisible(selector string) bool {
 	ctx, cancel := context.WithTimeout(chromeCtx, time.Millisecond*300)
 	defer cancel()
 
-	return chromedp.Run(ctx, chromedp.WaitVisible(selector)) == nil
+	return chromedp.Do(ctx, chromedp.WaitVisible(selector)) == nil
 }
 
 func expectBlockedPage(t *testing.T) {
 	ctx, cancel := context.WithTimeout(chromeCtx, time.Second*1)
 	defer cancel()
 
-	err := chromedp.Run(ctx, chromedp.WaitVisible(`#__blocked_page`, chromedp.ByQuery))
+	err := chromedp.Do(ctx, chromedp.WaitVisible(chromedp.CSS(`#__blocked_page`)))
 	if !assert.NoError(t, err, "Unexpected page, must be blocked page") {
 		makeScreenshot("must_be_blocked_page")
 		t.FailNow()

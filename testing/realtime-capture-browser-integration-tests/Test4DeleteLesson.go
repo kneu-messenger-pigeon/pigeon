@@ -38,17 +38,20 @@ func Test4DeleteLesson(t *testing.T) {
 	listenCtx, listenCancel := context.WithCancel(ctx)
 	defer listenCancel()
 
-	chromedp.ListenTarget(listenCtx, func(ev interface{}) {
-		if _, ok := ev.(*page.EventJavascriptDialogOpening); ok {
-			go func() {
-				listenCancel()
-				errDialog := chromedp.Run(ctx, page.HandleJavaScriptDialog(true))
-				assert.NoError(t, errDialog, "Failed to click on 'Видалити заняття' confirm modal")
-			}()
+	// The confirm dialog blocks the click that opens it, so another goroutine accepts it.
+	dialogs := chromedp.Events(listenCtx, page.JavascriptDialogOpening)
+	go func() {
+		for _, errEvent := range dialogs {
+			if errEvent != nil {
+				return
+			}
+			_, errDialog := chromedp.Call(ctx, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: true})
+			assert.NoError(t, errDialog, "Failed to click on 'Видалити заняття' confirm modal")
+			return
 		}
-	})
+	}()
 
-	err = chromedp.Run(ctx, chromedp.Click(deleteLessonSelector))
+	err = chromedp.Do(ctx, chromedp.Click(deleteLessonSelector))
 	assert.NoError(t, err, "Failed to click on 'Видалити заняття' button")
 
 	// assert
