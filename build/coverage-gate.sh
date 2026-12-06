@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Checks the test coverage of each unit, a directory under pkg/, services/ or testing/,
 # against its threshold: 100% (0 under testing/, where the tests drive real systems).
-# Under pkg/ and testing/, only the statements of the unit's own package count, as the
-# per-repository CI did with `go test .`. Under services/, the statements of the packages
-# nested in a service (services/<name>/<package>) count towards it too, except mocks/.
+# Under pkg/ and testing/, only the statements of the unit's own package count. Under
+# services/, the statements of the packages nested in a service (services/<name>/<package>)
+# count towards it too, except mocks/.
 #
 #   go test -tags test -coverprofile coverage.out -covermode atomic ./...
 #   build/coverage-gate.sh coverage.out
