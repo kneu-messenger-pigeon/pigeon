@@ -31,10 +31,10 @@ func TestTest3EditScore(t *testing.T) {
 	ctx, cancel := context.WithTimeout(chromeCtx, time.Second*10)
 	defer cancel()
 
-	err = chromedp.Run(ctx, chromedp.Tasks{
+	err = chromedp.Do(ctx,
 		chromedp.Click(editScoreSelector),
 		chromedp.WaitVisible(`//body`),
-	})
+	)
 
 	makeScreenshot("edit_score_form")
 	verifyLessonOrScoreForm(t)
@@ -44,13 +44,14 @@ func TestTest3EditScore(t *testing.T) {
 	// The capture script sends the value each changed field had when the form opened,
 	// so the test reads it before the edit. The edit must really change the field:
 	// the script sends nothing for a field that keeps its value.
-	var scoreInputName, previousScore string
+	var previousScore string
 	readInputCtx, readInputCancel := context.WithTimeout(ctx, time.Millisecond*500)
-	err = chromedp.Run(readInputCtx, chromedp.Tasks{
-		chromedp.AttributeValue(scoreInputSelector, "name", &scoreInputName, nil),
-		chromedp.Value(scoreInputSelector, &previousScore),
-	})
+	scoreInputNameAttr, err := chromedp.Run(readInputCtx, chromedp.AttributeValue(scoreInputSelector, "name"))
+	if err == nil {
+		previousScore, err = chromedp.Run(readInputCtx, chromedp.Value(scoreInputSelector))
+	}
 	readInputCancel()
+	scoreInputName := scoreInputNameAttr.Value
 	if !assert.NoError(t, err, "Failed to read the score input") {
 		return
 	}
@@ -69,7 +70,7 @@ func TestTest3EditScore(t *testing.T) {
 	}
 
 	inputTypeCtx, inputTypeCancel := context.WithTimeout(ctx, time.Millisecond*500)
-	err = chromedp.Run(inputTypeCtx, chromedp.SetValue(scoreInputSelector, newScore))
+	err = chromedp.Do(inputTypeCtx, chromedp.SetValue(scoreInputSelector, newScore))
 	inputTypeCancel()
 	assert.NoError(t, err, "Failed to set the score")
 
@@ -81,10 +82,10 @@ func TestTest3EditScore(t *testing.T) {
 	dekanatReverseProxy.SwitchOffline()
 	defer dekanatReverseProxy.SwitchOnline()
 
-	err = chromedp.Run(ctx, chromedp.Tasks{
+	err = chromedp.Do(ctx,
 		chromedp.Click(`//button[contains(text(), "Зберегти")][1]`),
 		chromedp.WaitVisible(`//body`),
-	})
+	)
 	assert.NoError(t, err, "Failed to click on 'Зберегти' button")
 
 	// assert

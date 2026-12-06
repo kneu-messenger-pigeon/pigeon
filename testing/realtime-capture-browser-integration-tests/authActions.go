@@ -29,7 +29,7 @@ func doLogin(t *testing.T, login string, password string) error {
 
 	formErrorElement := `form .bg-danger`
 
-	err := chromedp.Run(chromeCtx, chromedp.Navigate(dekanatReverseProxy.ProxyOrigin+`/cgi-bin/kaf.cgi?n=999&t=98`))
+	err := chromedp.Do(chromeCtx, chromedp.Navigate(dekanatReverseProxy.ProxyOrigin+`/cgi-bin/kaf.cgi?n=999&t=98`))
 	assert.NoError(t, err)
 	if err != nil {
 		return err
@@ -39,13 +39,13 @@ func doLogin(t *testing.T, login string, password string) error {
 		errorText = ""
 		userName = ""
 
-		err = chromedp.Run(loginCtx, chromedp.Tasks{
+		err = chromedp.Do(loginCtx,
 			chromedp.WaitVisible(loginInput),
 			chromedp.SendKeys(loginInput, login),
 			chromedp.SendKeys(passwordInput, password),
 			chromedp.Submit(passwordInput),
 			chromedp.WaitReady(`//body`),
-		})
+		)
 
 		assert.NoError(t, err)
 
@@ -55,11 +55,15 @@ func doLogin(t *testing.T, login string, password string) error {
 
 		submitResultCtx, submitResultCtxCancel := context.WithCancel(loginCtx)
 		go func() {
-			_ = chromedp.Run(submitResultCtx, chromedp.Text(formErrorElement, &errorText))
+			if text, textErr := chromedp.Run(submitResultCtx, chromedp.Text(formErrorElement)); textErr == nil {
+				errorText = text
+			}
 			submitResultCtxCancel()
 		}()
 
-		_ = chromedp.Run(submitResultCtx, chromedp.Text(`.navbar-header a`, &userName))
+		if text, textErr := chromedp.Run(submitResultCtx, chromedp.Text(`.navbar-header a`)); textErr == nil {
+			userName = text
+		}
 		submitResultCtxCancel()
 	}
 	submitFormAndCheckError()
@@ -85,8 +89,7 @@ func doLogin(t *testing.T, login string, password string) error {
 }
 
 func getLogoutUrl() string {
-	var currentLocation string
-	_ = chromedp.Run(chromeCtx, chromedp.Location(&currentLocation))
+	currentLocation, _ := chromedp.Run(chromeCtx, chromedp.Location())
 
 	currentPageUrl, _ := url.Parse(currentLocation)
 
@@ -94,12 +97,11 @@ func getLogoutUrl() string {
 		return ""
 	}
 
-	var rawRelativeLogoutUrl string
-	var ok bool
-
 	ctx, cancel := context.WithTimeout(chromeCtx, time.Second)
-	_ = chromedp.Run(ctx, chromedp.AttributeValue(`//a[contains(., "Вихід")]`, "href", &rawRelativeLogoutUrl, &ok))
+	logoutHref, _ := chromedp.Run(ctx, chromedp.AttributeValue(`//a[contains(., "Вихід")]`, "href"))
 	cancel()
+
+	rawRelativeLogoutUrl := logoutHref.Value
 
 	if rawRelativeLogoutUrl == "" {
 		rawRelativeLogoutUrl = "/cgi-bin/kaf.cgi?n=100&sesID=" + currentPageUrl.Query().Get("sesID")
@@ -119,7 +121,7 @@ func doLogout(logoutUrl string) {
 
 	ctx, cancel := context.WithTimeout(chromeCtx, time.Second*20)
 	defer cancel()
-	err := chromedp.Run(ctx, chromedp.Navigate(logoutUrl))
+	err := chromedp.Do(ctx, chromedp.Navigate(logoutUrl))
 	cancel()
 	if err != nil {
 		log.Printf("failed to navigate to logout: %s", err)

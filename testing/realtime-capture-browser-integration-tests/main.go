@@ -81,7 +81,7 @@ func main() {
 				return
 			}
 
-			err = chromedp.Run(chromeCtx, chromedp.EmulateViewport(1280, 1024))
+			err = chromedp.Do(chromeCtx, chromedp.EmulateViewport(1280, 1024))
 			assert.NoError(t, err)
 
 			t.Run("RegularGroup", TestRegularGroup)

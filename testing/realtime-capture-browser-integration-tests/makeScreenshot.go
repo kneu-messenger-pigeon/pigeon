@@ -17,9 +17,8 @@ func makeScreenshot(name string) {
 		}
 	}
 
-	var imgBuf []byte
 	// capture entire browser viewport, returning png with quality=90
-	err := chromedp.Run(chromeCtx, chromedp.FullScreenshot(&imgBuf, 90))
+	imgBuf, err := chromedp.Run(chromeCtx, chromedp.FullScreenshot(90))
 	if err != nil {
 		log.Fatal(err)
 	}
