@@ -14,13 +14,7 @@ import (
 
 func TestInitKafka(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		expectedHealthCheckScriptContent := `#!/usr/bin/env sh
-kafka-topics.sh --bootstrap-server localhost:9092 --topic "meta-events" --describe`
-
 		containerName := "test-kafka-success"
-		// out of the package: `go test` does not cache the result of a test that has just written a
-		// file of the package it reads
-		healthCheckFilename := t.TempDir() + "/healthcheck.sh"
 		port := "17092"
 
 		cmd := exec.Command(
@@ -52,21 +46,11 @@ kafka-topics.sh --bootstrap-server localhost:9092 --topic "meta-events" --descri
 		}()
 
 		os.Setenv("KAFKA_HOST", "localhost:"+port)
-		os.Setenv("CREATE_HEALTHCHECK_SCRIPT", healthCheckFilename)
 		defer os.Unsetenv("KAFKA_HOST")
-		defer os.Unsetenv("CREATE_HEALTHCHECK_SCRIPT")
 
 		err = initKafka()
 
 		assert.NoError(t, err)
-
-		info, err := os.Stat(healthCheckFilename)
-		assert.NoError(t, err)
-		assert.Equal(t, info.Mode().String(), "-rwxr-xr-x")
-
-		healthCheckFileContent, err := os.ReadFile(healthCheckFilename)
-		assert.NoError(t, err)
-		assert.Equal(t, expectedHealthCheckScriptContent, string(healthCheckFileContent))
 		fmt.Println("success")
 
 		cmd = exec.Command("docker", "exec", containerName, "rpk", "topic", "list")

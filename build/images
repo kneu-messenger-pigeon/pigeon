@@ -13,7 +13,7 @@
 authorizer                                  services/authorizer
 gateway                                     services/gateway
 healthcheck-pinger                          services/healthcheck-pinger                     root
-init-kafka                                  services/init-kafka                             root
+init-kafka                                  services/init-kafka
 realtime-importer                           services/realtime-importer
 score-storage-api                           services/score-storage-api
 secondary-db-importer                       services/secondary-db-importer
