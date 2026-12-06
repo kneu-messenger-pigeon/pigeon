@@ -22,6 +22,13 @@ When a component stops, the others are stopped too and the process exits, for Do
 After a signal, or after a component stopped, the others get 30 seconds to stop. Exit codes:
 0 after a signal, 3 when the watcher failed `ERROR_COUNT_TO_BREAK` times in a row, 1 otherwise.
 
+So a watcher that fails `ERROR_COUNT_TO_BREAK` checks in a row restarts the importers too, where
+before only its own container restarted. An import does not stop on the signal: one still running
+after the 30 seconds is cut off, and its event, not yet committed, is imported again after the
+restart. While the watcher keeps failing with the DB reachable, for example on a storage file it
+cannot read, an import longer than about `ERROR_COUNT_TO_BREAK` × `PAUSE_AFTER_ERROR` seconds
+never completes: fix the cause of the watcher's errors.
+
 ## Configuration
 
 Environment variables, or a `.env` file in the working directory (see [.env.example](.env.example)):
