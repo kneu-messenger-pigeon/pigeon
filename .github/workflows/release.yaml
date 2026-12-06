@@ -3,11 +3,9 @@ name: Release
 # On push to main: tests the module, then builds and pushes the images of build/images whose
 # build inputs the push changed (see build/images.sh).
 #
-# With the repository variable RELEASE_TO_PRODUCTION set to true, this repository releases
-# the production images: they are tagged main, pigeon-deploy is dispatched image-built to
-# test and deploy them, and the browser tests run when their image changed. Without it (to
-# roll back to the old repositories, which push the same image names), the images built here
-# are tagged mono-test, which nothing deploys.
+# The images are tagged with the branch name, main on main. On main, pigeon-deploy is then
+# dispatched image-built to test and deploy them, after the browser tests when what they test
+# changed.
 
 on:
   push:
@@ -146,9 +144,6 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image.name }}
-          # before the cutover, only the trial tag; after it, the default tags (the branch name)
-          tags: ${{ vars.RELEASE_TO_PRODUCTION != 'true' && 'type=raw,value=mono-test' || '' }}
-          flavor: ${{ vars.RELEASE_TO_PRODUCTION != 'true' && 'latest=false' || '' }}
           labels: org.opencontainers.image.title=${{ matrix.image.name }}
 
       - name: Build and push Docker image
@@ -174,8 +169,7 @@ jobs:
     needs: [images, build, browser-tests]
     # pigeon-deploy takes the digests of all the images, so one dispatch covers every image built
     if: >-
-      ${{ !cancelled() && needs.build.result != 'skipped' &&
-      vars.RELEASE_TO_PRODUCTION == 'true' && github.ref == 'refs/heads/main' }}
+      ${{ !cancelled() && needs.build.result != 'skipped' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     steps:
       - name: Pigeon Deploy Repository Dispatch
@@ -195,7 +189,7 @@ jobs:
       ${{ !cancelled() && needs.images.outputs.browser-tests == 'true' &&
       (needs.build.result == 'success' ||
       (needs.build.result == 'skipped' && needs.images.outputs.matrix == '[]')) &&
-      vars.RELEASE_TO_PRODUCTION == 'true' && github.ref == 'refs/heads/main' }}
+      github.ref == 'refs/heads/main' }}
     permissions:
       contents: read
       packages: read

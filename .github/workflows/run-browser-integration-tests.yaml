@@ -13,11 +13,6 @@ name: Run browser integration test
 # SQS queue of realtime events of the integration-testing environment, which that test purges
 # and sends to, so each takes the other's events. release.yaml dispatches pigeon-deploy only
 # after them.
-#
-# Since 2026-12-06 they run here only; the workflow of the old repository
-# realtime-capture-browser-integration-tests is disabled. Without the repository variable
-# RELEASE_TO_PRODUCTION set to true, to roll back to the old repositories, the dispatched runs
-# here are skipped.
 
 on:
   workflow_dispatch:
@@ -37,8 +32,6 @@ concurrency:
 jobs:
   integration-check:
     name: Integration check
-    if: >-
-      ${{ vars.RELEASE_TO_PRODUCTION == 'true' || github.event_name != 'repository_dispatch' }}
     runs-on: ubuntu-latest
     environment: browser-e2e
     env:
