@@ -52,6 +52,10 @@ The `test` build tag excludes each service's `main.go` from the tests.
 - **[Browser tests](.github/workflows/run-browser-integration-tests.yaml)** of
   realtime-capture: weekly during the semesters, after each deploy of
   realtime-capture and after their image changes.
+- **[openvpn-connect](.github/actions/openvpn-connect/action.yml)**: the action that
+  connects a job to an OpenVPN server, with the keys from secrets. The browser tests use it,
+  and so do the integration test and the deploy of pigeon-deploy, as
+  `kneu-messenger-pigeon/pigeon/.github/actions/openvpn-connect@main`.
 
 The repository variable `RELEASE_TO_PRODUCTION` is `true`. Removing it takes this
 repository out of production, to roll back to the old repositories: images are

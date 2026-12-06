@@ -3,7 +3,8 @@ name: Run browser integration test
 # Runs the browser tests of realtime-capture (testing/realtime-capture-browser-integration-tests)
 # against the Dekanat test site over VPN: weekly during the semesters, after each deploy of
 # realtime-capture, and after release.yaml rebuilt the tests' image.
-# Secrets and the VPN config come from the environment browser-e2e.
+# Secrets and the VPN config come from the environment browser-e2e: the VPN keys are its secrets
+# OVPN_CLIENT_KEY and OVPN_TLS_CRYPT_KEY, the config without them is its variable OVPN_CONFIG.
 #
 # Until the cutover the old repository realtime-capture-browser-integration-tests runs them:
 # here the scheduled and dispatched runs are skipped while the repository variable
@@ -50,16 +51,21 @@ jobs:
         run: curl -1sLf 'https://artifacts-cli.infisical.com/setup.deb.sh' | sudo bash
       - uses: awalsh128/cache-apt-pkgs-action@v2
         with:
-          packages: openvpn openvpn-systemd-resolved infisical
+          packages: infisical
           version: 1.0
-      - name: Write OVPN config
-        run: printf "${{ vars.OVPN_CONFIG }}" > .openvpn-client.ovpn
-      - name: Connect to VPN
-        uses: kota65535/github-openvpn-connect-action@v3
+
+      # only the actions of this repository: the tests run from its image
+      - uses: actions/checkout@v7
         with:
-          config_file: .openvpn-client.ovpn
-          client_key: ${{ secrets.OVPN_CLIENT_KEY }}
-      ## Finish  section with VPN connections
+          sparse-checkout: .github/actions
+          sparse-checkout-cone-mode: false
+      - name: Connect to VPN
+        uses: ./.github/actions/openvpn-connect
+        with:
+          config: ${{ vars.OVPN_CONFIG }}
+          client-key: ${{ secrets.OVPN_CLIENT_KEY }}
+          tls-crypt-key: ${{ secrets.OVPN_TLS_CRYPT_KEY }}
+
       - name: Log in to Docker Hub
         uses: docker/login-action@v4
         with:

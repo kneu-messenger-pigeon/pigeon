@@ -1,0 +1,63 @@
+name: Connect to OpenVPN
+description: >-
+  Installs OpenVPN and connects the runner to an OpenVPN server, waiting up to 30 seconds for
+  the connection. The connection is not closed: it ends with the job's runner.
+  Used by the workflows of this repository and of pigeon-deploy.
+
+# The keys are inputs of their own, to be passed from secrets: given inside the config, which is
+# not a secret, they would be printed in the job's log, as the "with:" of this step is.
+
+inputs:
+  config:
+    description: >-
+      The client config, without the client's private key and the tls-crypt key:
+      no "key" or "tls-crypt" option, inline or not
+    required: true
+  client-key:
+    description: The private key of the client certificate, in PEM
+    required: true
+  tls-crypt-key:
+    description: The tls-crypt key of the server
+    required: true
+
+outputs:
+  log:
+    description: The path of the OpenVPN log, which goes on after the connection
+    value: ${{ steps.connect.outputs.log }}
+
+runs:
+  using: composite
+  steps:
+    - uses: awalsh128/cache-apt-pkgs-action@v2
+      with:
+        packages: openvpn openvpn-systemd-resolved
+        version: 1.0
+
+    - name: Connect to VPN
+      id: connect
+      shell: bash
+      env:
+        OVPN_CONFIG: ${{ inputs.config }}
+        OVPN_CLIENT_KEY: ${{ inputs.client-key }}
+        OVPN_TLS_CRYPT_KEY: ${{ inputs.tls-crypt-key }}
+      run: |
+        dir="$RUNNER_TEMP/openvpn"
+        mkdir -p "$dir"
+        (umask 077
+         printf '%s\n' "$OVPN_CONFIG" > "$dir/client.ovpn"
+         printf '%s\n' "$OVPN_CLIENT_KEY" > "$dir/client.key"
+         printf '%s\n' "$OVPN_TLS_CRYPT_KEY" > "$dir/tc.key")
+        printf '\nkey %s\ntls-crypt %s 1\n' "$dir/client.key" "$dir/tc.key" >> "$dir/client.ovpn"
+        log="$dir/openvpn.log"
+        echo "log=$log" >> "$GITHUB_OUTPUT"
+        : > "$log"
+        sudo openvpn --config "$dir/client.ovpn" --daemon --log "$log"
+        for i in $(seq 30); do
+          if grep -q 'Initialization Sequence Completed' "$log"; then
+            cat "$log"; exit 0
+          fi
+          sleep 1
+        done
+        cat "$log"
+        echo "::error::VPN connection failed"
+        exit 1
