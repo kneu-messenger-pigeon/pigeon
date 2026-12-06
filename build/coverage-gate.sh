@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks the test coverage of each unit, a directory under pkg/, services/ or testing/,
 # against its threshold: 100% (0 under testing/, where the tests drive real systems).
-# As the per-repository CI did with `go test .`, only the statements of the unit's own
-# package count, not those of its subpackages.
+# Under pkg/ and testing/, only the statements of the unit's own package count, as the
+# per-repository CI did with `go test .`. Under services/, the statements of the packages
+# nested in a service (services/<name>/<package>) count towards it too, except mocks/.
 #
 #   go test -tags test -coverprofile coverage.out -covermode atomic ./...
 #   build/coverage-gate.sh coverage.out
@@ -17,6 +18,11 @@ awk -v prefix="$module/" '
     split($1, at, ":"); file = at[1]
     if (index(file, prefix) != 1) next
     dir = substr(file, length(prefix) + 1); sub(/\/[^\/]*$/, "", dir)
+    # the packages nested in a service count towards it, its generated mocks do not
+    if (dir ~ /^services\/[^\/]+\//) {
+      if (dir ~ /\/mocks(\/|$)/) next
+      match(dir, /^services\/[^\/]+/); dir = substr(dir, 1, RLENGTH)
+    }
     if (dir !~ /^(pkg|services|testing)\/[^\/]+$/) next
     # a block may come from several test binaries: covered if any covered it
     statements[$1] = $2; unit[$1] = dir
