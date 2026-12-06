@@ -3,31 +3,28 @@
 Services, libraries and tests of KNEU Messenger Pigeon in one Go module,
 `github.com/kneu-messenger-pigeon/pigeon`.
 
-This repository replaces 25 repositories of the organization: their history is
-imported, their tags are not. Since 2026-12-06 it releases the production images.
-
 ## Layout
 
-| Directory | What it holds | Old repository |
-| --- | --- | --- |
-| `pkg/events` | Kafka events and topic names shared by all services | events |
-| `pkg/dekanatevents` | Events captured from the Dekanat web UI | dekanat-events |
-| `pkg/scoreapi` | Types of the score-storage-api API | score-api |
-| `pkg/scoreclient` | Client of score-storage-api | score-client |
-| `pkg/authorizerclient` | Client of authorizer | authorizer-client |
-| `pkg/clientframework` | Framework of messenger clients (telegram-app) | client-framework |
-| `pkg/filestorage` | A value kept in a file, cached in memory | fileStorage |
-| `pkg/victoriametricsinit` | VictoriaMetrics setup | victoria-metrics-init |
-| `services/<name>` | One Docker image each, `ghcr.io/kneu-messenger-pigeon/<name>` | same name |
-| `testing/integration-testing` | Integration tests run by pigeon-deploy | integration-testing |
-| `testing/dekanat-db-mock` | Firebird image with the Dekanat schema | dekanat-db-mock |
-| `testing/realtime-capture-browser-integration-tests` | Browser tests of realtime-capture | same name |
-| `deploy/dev` | Local environment: Kafka, Redis, init-kafka | dev-enviroment |
-| `build/Dockerfile` | Dockerfile of the Go services | github-workflows |
+| Directory | What it holds |
+| --- | --- |
+| `pkg/events` | Kafka events and topic names shared by all services |
+| `pkg/dekanatevents` | Events captured from the Dekanat web UI |
+| `pkg/scoreapi` | Types of the score-storage-api API |
+| `pkg/scoreclient` | Client of score-storage-api |
+| `pkg/authorizerclient` | Client of authorizer |
+| `pkg/clientframework` | Framework of messenger clients (telegram-app) |
+| `pkg/filestorage` | A value kept in a file, cached in memory |
+| `pkg/victoriametricsinit` | VictoriaMetrics setup |
+| `services/<name>` | One Docker image each, `ghcr.io/kneu-messenger-pigeon/<name>` |
+| `testing/integration-testing` | Integration tests run by pigeon-deploy |
+| `testing/dekanat-db-mock` | Firebird image with the Dekanat schema |
+| `testing/realtime-capture-browser-integration-tests` | Browser tests of realtime-capture |
+| `deploy/dev` | Local environment: Kafka, Redis, init-kafka |
+| `build/Dockerfile` | Dockerfile of the Go services |
 
-Deployment stays in [pigeon-deploy](https://github.com/kneu-messenger-pigeon/pigeon-deploy),
-and [realtime-capture](https://github.com/kneu-messenger-pigeon/realtime-capture)
-stays a repository of its own.
+Deployment lives in [pigeon-deploy](https://github.com/kneu-messenger-pigeon/pigeon-deploy);
+[realtime-capture](https://github.com/kneu-messenger-pigeon/realtime-capture) is a
+repository of its own.
 
 ## Build and test
 
@@ -59,11 +56,6 @@ The `test` build tag excludes each service's `main.go` from the tests.
   connects a job to an OpenVPN server, with the keys from secrets. The browser tests use it,
   and so do the integration test and the deploy of pigeon-deploy, as
   `kneu-messenger-pigeon/pigeon/.github/actions/openvpn-connect@main`.
-
-The repository variable `RELEASE_TO_PRODUCTION` is `true`. Removing it takes this
-repository out of production, to roll back to the old repositories: images are
-then tagged `mono-test`, pigeon-deploy is not dispatched, and the dispatched
-browser tests are skipped.
 
 ```sh
 build/images.sh changed origin/main   # the images the local changes affect
