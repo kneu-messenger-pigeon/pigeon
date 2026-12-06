@@ -15,6 +15,7 @@ import (
 	"github.com/segmentio/kafka-go"
 	"io"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -100,7 +101,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 			},
 		),
 		storage: &filestorage.Storage{
-			File: appConfig.storageDir + "current-year.bin",
+			File: filepath.Join(appConfig.storageDir, "current-year.bin"),
 		},
 	}
 
@@ -111,7 +112,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 		db:    dbPool[0],
 		cache: NewTimeCache(1),
 		storage: &filestorage.Storage{
-			File: appConfig.storageDir + "created-lessons-state.bin",
+			File: filepath.Join(appConfig.storageDir, "created-lessons-state.bin"),
 		},
 		writer:                lessonsWriter,
 		currentYear:           currentYearWatcher,
@@ -131,7 +132,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 		db:    dbPool[2],
 		cache: NewTimeCache(1),
 		storage: &filestorage.Storage{
-			File: appConfig.storageDir + "update-scores-state.bin",
+			File: filepath.Join(appConfig.storageDir, "update-scores-state.bin"),
 		},
 		writer:      scoresWriter,
 		currentYear: currentYearWatcher,
