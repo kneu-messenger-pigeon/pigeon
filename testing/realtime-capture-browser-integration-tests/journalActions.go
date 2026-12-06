@@ -145,6 +145,11 @@ func chooseDisciplineInRegularGroup(disciplineId uint, semester uint) (err error
 	return err
 }
 
+const (
+	lessonPopupAttempts = 3
+	lessonPopupTimeout  = time.Second * 4 // of each attempt
+)
+
 func openLessonPopup(lessonDate time.Time) (err error) {
 	lessonSelector := fmt.Sprintf(
 		`//div[@id="mMarks_wrapper"]//th[contains(., "%s")][last()]//a[contains(text(), "%s")]`,
@@ -152,19 +157,38 @@ func openLessonPopup(lessonDate time.Time) (err error) {
 		lessonDate.Format("2.01.2006"),
 	)
 
-	ctx, cancel := context.WithTimeout(chromeCtx, time.Second*5)
-	defer cancel()
-
 	modalTitleSelector := `//*[contains(@class, "modal-title")][contains(text(), "Дії для заняття")]`
 
-	err = chromedp.Run(ctx, chromedp.Tasks{
-		chromedp.Click(lessonSelector),
-		chromedp.WaitVisible(modalTitleSelector),
-		chromedp.Sleep(time.Millisecond * 400),
-	})
+	// The journal is a DataTables table: on a resize of the window, e.g. by the full-page
+	// screenshot of makeScreenshot, it re-creates its header a moment later. When that happens
+	// between the press and the release of the mouse button, the link pressed is gone: there
+	// is no click and no popup. So the click is retried, on the new link.
+	for attempt := 1; attempt <= lessonPopupAttempts; attempt++ {
+		if attempt > 1 {
+			// The popup of the click before may have opened late. Then the link is under
+			// the popup's backdrop, and a click on it would close the popup.
+			if isVisible(modalTitleSelector) {
+				err = nil
+				break
+			}
+			fmt.Printf("Retrying click on lesson %s: %v\n", lessonDate.Format("02.01.2006"), err)
+		}
+
+		ctx, cancel := context.WithTimeout(chromeCtx, lessonPopupTimeout)
+		err = chromedp.Run(ctx, chromedp.Tasks{
+			chromedp.Click(lessonSelector),
+			chromedp.WaitVisible(modalTitleSelector),
+			chromedp.Sleep(time.Millisecond * 400),
+		})
+		cancel()
+
+		if err == nil {
+			break
+		}
+	}
 
 	if err != nil {
-		ctx, cancel = context.WithTimeout(chromeCtx, time.Millisecond*500)
+		ctx, cancel := context.WithTimeout(chromeCtx, time.Millisecond*500)
 		defer cancel()
 
 		var displayedLastLessonDate string
@@ -259,6 +283,14 @@ func findVisibleForm(selector string) *cdp.Node {
 	}
 
 	return nil
+}
+
+// isVisible reports whether an element of the selector is visible, waiting for it only briefly.
+func isVisible(selector string) bool {
+	ctx, cancel := context.WithTimeout(chromeCtx, time.Millisecond*300)
+	defer cancel()
+
+	return chromedp.Run(ctx, chromedp.WaitVisible(selector)) == nil
 }
 
 func expectBlockedPage(t *testing.T) {
