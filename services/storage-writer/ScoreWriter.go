@@ -2,17 +2,25 @@ package main
 
 import (
 	"context"
-	"errors"
+	_ "embed"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/redis/go-redis/v9"
 	"strconv"
-	"time"
 )
 
+// IsAbsentScoreValue is what the projection stores for an absence; ScoreWriter.lua has its own copy.
 const IsAbsentScoreValue = float64(-999999)
 
-const maxWriteRetries = 3
+const scoreWriterScriptName = "ScoreWriter.lua"
+
+// scoreUnchanged is what ScoreWriter.lua returns for a half that matched the stored state.
+const scoreUnchanged = "="
+
+//go:embed ScoreWriter.lua
+var scoreWriterScriptSource string
+
+var scoreWriterScript = redis.NewScript(scoreWriterScriptSource)
 
 type ScoreWriter struct {
 	redis                   redis.UniversalClient
@@ -31,117 +39,57 @@ func (writer *ScoreWriter) getExpectedEventType() any {
 	return &events.ScoreEvent{}
 }
 
-func (writer *ScoreWriter) write(s any) (err error) {
+func (writer *ScoreWriter) write(s any) error {
 	event := s.(*events.ScoreEvent)
 	if len(event.Parts) == 0 {
 		// A legacy one-half payload without LessonPart has no half to store.
 		return nil
 	}
 
-	studentDisciplineScoresKey := fmt.Sprintf("%d:%d:scores:%d:%d", event.Year, event.Semester, event.StudentId, event.DisciplineId)
+	keys := []string{
+		fmt.Sprintf("%d:%d:scores:%d:%d", event.Year, event.Semester, event.StudentId, event.DisciplineId),
+		fmt.Sprintf("%d:%d:totals:%d", event.Year, event.Semester, event.DisciplineId),
+		fmt.Sprintf("%d:discipline_semester_updated_at:%d", event.Year, event.DisciplineId),
+		fmt.Sprintf("%d:%d:student_disciplines:%d", event.Year, event.Semester, event.StudentId),
+	}
 
-	disciplineTotalsKey := fmt.Sprintf("%d:%d:totals:%d", event.Year, event.Semester, event.DisciplineId)
+	args := make([]any, 0, 3+3*len(event.Parts))
+	args = append(args, event.StudentId, event.DisciplineId, event.Semester)
+	for _, part := range event.Parts {
+		args = append(args, getScoreLessonKey(event.LessonId, part.LessonPart), makeScoreStorageArg(part.ScoreValue), part.UpdatedAt.Unix())
+	}
 
-	disciplineLastUpdateAtKey := fmt.Sprintf("%d:discipline_semester_updated_at:%d", event.Year, event.DisciplineId)
-
-	studentDisciplinesKey := fmt.Sprintf("%d:%d:student_disciplines:%d", event.Year, event.Semester, event.StudentId)
-	studentKey := strconv.Itoa(int(event.StudentId))
-
-	var changes []events.ScorePartChange
-	ctx := context.Background()
-	// The projection keeps each half in its own field of the student's discipline hash,
-	// so one transaction on that hash compares and writes all halves of the event together.
-	writeValueFunc := func(tx *redis.Tx) (err error) {
-		// Collected anew on every attempt: a retry reads the state that another writer has just changed.
-		attemptChanges := make([]events.ScorePartChange, 0, len(event.Parts))
-		scoreDiff := float64(0)
-		var lastUpdatedAt time.Time
-
-		var storedValue float64
-		for _, part := range event.Parts {
-			storedValue, err = tx.HGet(ctx, studentDisciplineScoresKey, getScoreLessonKey(event.LessonId, part.LessonPart)).Float64()
-			storedIsDeleted := errors.Is(err, redis.Nil)
-			if err != nil && !storedIsDeleted {
-				return err
-			}
-			newValue := makeScoreStorageValue(part.ScoreValue)
-
-			if part.IsDeleted == storedIsDeleted && newValue == storedValue {
-				// do nothing, storage state equal to event (value match or already deleted form storage)
-				continue
-			}
-
-			if storedValue != IsAbsentScoreValue {
-				scoreDiff -= storedValue
-			}
-			if newValue != IsAbsentScoreValue {
-				scoreDiff += newValue
-			}
-			if part.UpdatedAt.After(lastUpdatedAt) {
-				lastUpdatedAt = part.UpdatedAt
-			}
-
-			attemptChanges = append(attemptChanges, events.ScorePartChange{
-				ScorePart: part,
-				Previous:  makeStoredScoreValue(storedValue, storedIsDeleted),
-			})
-		}
-
-		if len(attemptChanges) == 0 {
-			return nil
-		}
-
-		disciplineLastUpdateStoredValue := tx.Get(ctx, disciplineLastUpdateAtKey).Val()
-		disciplineLastUpdateNewValue := fmt.Sprintf("%d%d", event.Semester, lastUpdatedAt.Unix())
-
-		_, err = tx.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
-			if disciplineLastUpdateNewValue > disciplineLastUpdateStoredValue {
-				pipe.Set(ctx, disciplineLastUpdateAtKey, disciplineLastUpdateNewValue, 0)
-			}
-
-			for _, change := range attemptChanges {
-				lessonKey := getScoreLessonKey(event.LessonId, change.LessonPart)
-				if change.IsDeleted {
-					pipe.HDel(ctx, studentDisciplineScoresKey, lessonKey)
-				} else {
-					pipe.HSet(ctx, studentDisciplineScoresKey, lessonKey, makeScoreStorageValue(change.ScoreValue))
-				}
-			}
-
-			if scoreDiff != 0 {
-				pipe.ZIncrBy(ctx, disciplineTotalsKey, scoreDiff, studentKey)
-			}
-			return nil
-		})
-		if err == nil {
-			changes = attemptChanges
-		}
+	// The script compares and writes all halves of the event in one round trip, atomically:
+	// no other writer changes the student's scores between its read and its write, so there is nothing to retry.
+	storedValues, err := scoreWriterScript.Run(context.Background(), writer.redis, keys, args...).StringSlice()
+	if err == nil && len(storedValues) != len(event.Parts) {
+		err = fmt.Errorf("%s returned %d values for %d halves", scoreWriterScriptName, len(storedValues), len(event.Parts))
+	}
+	if err != nil {
 		return err
 	}
 
-	// Retry if the key has been changed.
-	for i := 0; i < maxWriteRetries; i++ {
-		err = writer.redis.Watch(ctx, writeValueFunc, studentDisciplineScoresKey)
-		if err == nil || !errors.Is(err, redis.TxFailedErr) {
-			break
+	// One change event per (student, lesson), the granularity of the feed's message key:
+	// the halves that this event changed, in the order of event.Parts, that is by LessonPart.
+	var changes []events.ScorePartChange
+	for i, storedValue := range storedValues {
+		if storedValue != scoreUnchanged {
+			// the script has checked that a stored value is a number; "" means that there was none
+			storedFloat, _ := strconv.ParseFloat(storedValue, 64)
+			changes = append(changes, events.ScorePartChange{
+				ScorePart: event.Parts[i],
+				Previous:  makeStoredScoreValue(storedFloat, storedValue == ""),
+			})
 		}
 	}
 
-	if len(changes) != 0 && err == nil {
-		var isMember bool
-		isMember, err = writer.redis.SIsMember(ctx, studentDisciplinesKey, event.DisciplineId).Result()
-		if !isMember {
-			err = writer.redis.SAdd(ctx, studentDisciplinesKey, event.DisciplineId).Err()
-		}
-
-		// One change event per (student, lesson), the granularity of the feed's message key:
-		// the halves that this event changed, in the order of event.Parts, that is by LessonPart.
+	if len(changes) != 0 {
 		writer.scoresChangesFeedWriter.addToQueue(events.ScoreChangedEvent{
 			ScoreHeader: event.ScoreHeader,
 			Parts:       changes,
 		})
 	}
-	return err
+	return nil
 }
 
 // getScoreLessonKey is the field of a half in the student's discipline scores hash:
@@ -150,13 +98,15 @@ func getScoreLessonKey(lessonId uint, lessonPart uint8) string {
 	return fmt.Sprintf("%d:%d", lessonId, lessonPart)
 }
 
-func makeScoreStorageValue(score events.ScoreValue) float64 {
+// makeScoreStorageArg is the value of a half for ScoreWriter.lua: what the hash stores for it,
+// formatted as go-redis formats a float64, or "" when the half is deleted.
+func makeScoreStorageArg(score events.ScoreValue) string {
 	if score.IsDeleted {
-		return 0
+		return ""
 	} else if score.IsAbsent {
-		return IsAbsentScoreValue
+		return strconv.FormatFloat(IsAbsentScoreValue, 'f', -1, 64)
 	} else {
-		return float64(score.Value)
+		return strconv.FormatFloat(float64(score.Value), 'f', -1, 64)
 	}
 }
 
