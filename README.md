@@ -19,7 +19,7 @@ Services, libraries and tests of KNEU Messenger Pigeon in one Go module,
 | `testing/integration-testing` | Integration tests run by pigeon-deploy |
 | `testing/dekanat-db-mock` | Firebird image with the Dekanat schema |
 | `testing/realtime-capture-browser-integration-tests` | Browser tests of realtime-capture |
-| `deploy/dev` | Local environment: Kafka, Redis, init-kafka |
+| `deploy/dev` | Local environment: Redpanda as in production (`localhost:29092`), Redpanda Console (`localhost:8092`), init-kafka, Redis, Dekanat (Firebird) |
 | `build/Dockerfile` | Dockerfile of the Go services |
 
 Deployment lives in [pigeon-deploy](https://github.com/kneu-messenger-pigeon/pigeon-deploy);
