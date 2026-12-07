@@ -1,4 +1,4 @@
-package main
+package supervisor
 
 import (
 	"bytes"
@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func TestRunComponents(t *testing.T) {
+func TestRun(t *testing.T) {
 	expectedError := errors.New("too many error")
 	waitCtx := func(ctx context.Context) error {
 		<-ctx.Done()
@@ -21,7 +21,7 @@ func TestRunComponents(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		err := runComponents(ctx, &out, []component{
+		err := Run(ctx, &out, []Component{
 			{"a", waitCtx},
 			{"b", func(ctx context.Context) error { <-ctx.Done(); return nil }},
 		})
@@ -34,7 +34,7 @@ func TestRunComponents(t *testing.T) {
 		var out bytes.Buffer
 		stopped := make(chan struct{})
 
-		err := runComponents(context.Background(), &out, []component{
+		err := Run(context.Background(), &out, []Component{
 			{"watcher", func(context.Context) error { return expectedError }},
 			{"b", func(ctx context.Context) error { <-ctx.Done(); close(stopped); return ctx.Err() }},
 		})
@@ -48,12 +48,12 @@ func TestRunComponents(t *testing.T) {
 	t.Run("returned nil before the end", func(t *testing.T) {
 		var out bytes.Buffer
 
-		err := runComponents(context.Background(), &out, []component{
+		err := Run(context.Background(), &out, []Component{
 			{"x", func(context.Context) error { return nil }},
 			{"b", waitCtx},
 		})
 
-		assert.ErrorIs(t, err, errStopped)
+		assert.ErrorIs(t, err, ErrStopped)
 		assert.EqualError(t, err, "x: stopped unexpectedly")
 	})
 
@@ -65,7 +65,7 @@ func TestRunComponents(t *testing.T) {
 		defer close(block)
 		var out bytes.Buffer
 
-		err := runComponents(context.Background(), &out, []component{
+		err := Run(context.Background(), &out, []Component{
 			{"x", func(context.Context) error { return expectedError }},
 			{"stuck", func(context.Context) error { <-block; return nil }},
 		})
@@ -77,7 +77,7 @@ func TestRunComponents(t *testing.T) {
 	t.Run("error during shutdown is logged", func(t *testing.T) {
 		var out bytes.Buffer
 
-		err := runComponents(context.Background(), &out, []component{
+		err := Run(context.Background(), &out, []Component{
 			{"x", func(context.Context) error { return expectedError }},
 			{"y", func(ctx context.Context) error { <-ctx.Done(); return errors.New("commit failed") }},
 		})

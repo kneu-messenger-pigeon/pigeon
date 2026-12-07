@@ -1,4 +1,4 @@
-package main
+package supervisor
 
 import (
 	"bytes"
@@ -16,9 +16,9 @@ func (failWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
 func TestPrefixWriter(t *testing.T) {
 	t.Run("lines", func(t *testing.T) {
 		var out bytes.Buffer
-		shared := &sharedOutput{out: &out}
-		a := newPrefixWriter(shared, "a")
-		b := newPrefixWriter(shared, "b")
+		shared := NewOutput(&out)
+		a := shared.Prefixed("a")
+		b := shared.Prefixed("b")
 
 		n, err := a.Write([]byte("one\ntwo"))
 		assert.NoError(t, err)
@@ -34,9 +34,9 @@ func TestPrefixWriter(t *testing.T) {
 
 	t.Run("unfinished line of another writer", func(t *testing.T) {
 		var out bytes.Buffer
-		shared := &sharedOutput{out: &out}
-		a := newPrefixWriter(shared, "a")
-		b := newPrefixWriter(shared, "b")
+		shared := NewOutput(&out)
+		a := shared.Prefixed("a")
+		b := shared.Prefixed("b")
 
 		_, _ = a.Write([]byte("Start import: "))
 		_, _ = a.Write([]byte("."))
@@ -49,9 +49,9 @@ func TestPrefixWriter(t *testing.T) {
 
 	t.Run("concurrent writers", func(t *testing.T) {
 		var out bytes.Buffer
-		shared := &sharedOutput{out: &out}
-		a := newPrefixWriter(shared, "a")
-		b := newPrefixWriter(shared, "b")
+		shared := NewOutput(&out)
+		a := shared.Prefixed("a")
+		b := shared.Prefixed("b")
 
 		var wg sync.WaitGroup
 		for i := 0; i < 50; i++ {
@@ -69,7 +69,7 @@ func TestPrefixWriter(t *testing.T) {
 	})
 
 	t.Run("error of the output", func(t *testing.T) {
-		n, err := newPrefixWriter(&sharedOutput{out: failWriter{}}, "c").Write([]byte("z"))
+		n, err := NewOutput(failWriter{}).Prefixed("c").Write([]byte("z"))
 
 		assert.EqualError(t, err, "closed")
 		assert.Zero(t, n)

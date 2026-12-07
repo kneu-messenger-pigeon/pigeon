@@ -1,4 +1,4 @@
-package main
+package supervisor
 
 import (
 	"bytes"
@@ -6,22 +6,28 @@ import (
 	"sync"
 )
 
-// sharedOutput is the process's stdout, shared by the components. The mutex keeps each
+// Output is the process's stdout, shared by the components. The mutex keeps each
 // Write whole; open is the writer whose last line is not finished (progress dots).
-type sharedOutput struct {
+type Output struct {
 	mu   sync.Mutex
 	out  io.Writer
 	open *prefixWriter
 }
 
-// prefixWriter starts each line a component writes with its name.
-type prefixWriter struct {
-	shared *sharedOutput
-	prefix []byte
+// NewOutput shares out among the components.
+func NewOutput(out io.Writer) *Output {
+	return &Output{out: out}
 }
 
-func newPrefixWriter(shared *sharedOutput, name string) *prefixWriter {
-	return &prefixWriter{shared: shared, prefix: []byte("[" + name + "] ")}
+// Prefixed returns the writer of a component: it starts each line with "[name] ".
+func (o *Output) Prefixed(name string) io.Writer {
+	return &prefixWriter{shared: o, prefix: []byte("[" + name + "] ")}
+}
+
+// prefixWriter starts each line a component writes with its name.
+type prefixWriter struct {
+	shared *Output
+	prefix []byte
 }
 
 func (w *prefixWriter) Write(p []byte) (int, error) {

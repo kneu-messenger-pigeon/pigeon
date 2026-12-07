@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/supervisor"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/kneu-messenger-pigeon/pigeon/services/secondary-db-importer/disciplines"
 	"github.com/kneu-messenger-pigeon/pigeon/services/secondary-db-importer/lessons"
@@ -43,13 +44,13 @@ func runApp(ctx context.Context, out io.Writer) error {
 	}
 	defer db.Close()
 
-	logs := &sharedOutput{out: out}
+	logs := supervisor.NewOutput(out)
 
 	// kafka.Writer is safe for concurrent use: one writer of the meta events serves the watcher, lessons and scores
 	metaEventsWriter := newWriter(config, events.MetaEventsTopic)
 	defer metaEventsWriter.Close()
 
-	watcherComponent, err := watcher.New(newPrefixWriter(logs, "watcher"), config.watcher, db, metaEventsWriter)
+	watcherComponent, err := watcher.New(logs.Prefixed("watcher"), config.watcher, db, metaEventsWriter)
 	if err != nil {
 		return err
 	}
@@ -69,17 +70,17 @@ func runApp(ctx context.Context, out io.Writer) error {
 	scoresReader := newMetaEventsReader(config, scores.ConsumerGroup)
 	defer scoresReader.Close()
 
-	return runComponents(ctx, newPrefixWriter(logs, "supervisor"), []component{
-		{"watcher", watcherComponent.Run},
-		{"disciplines", func(ctx context.Context) error {
-			return disciplines.Run(ctx, newPrefixWriter(logs, "disciplines"), db, disciplinesReader, disciplinesWriter)
+	return supervisor.Run(ctx, logs.Prefixed("supervisor"), []supervisor.Component{
+		{Name: "watcher", Run: watcherComponent.Run},
+		{Name: "disciplines", Run: func(ctx context.Context) error {
+			return disciplines.Run(ctx, logs.Prefixed("disciplines"), db, disciplinesReader, disciplinesWriter)
 		}},
-		{"lessons", func(ctx context.Context) error {
-			return lessons.Run(ctx, newPrefixWriter(logs, "lessons"), db, lessonsReader, rawLessonsWriter, metaEventsWriter)
+		{Name: "lessons", Run: func(ctx context.Context) error {
+			return lessons.Run(ctx, logs.Prefixed("lessons"), db, lessonsReader, rawLessonsWriter, metaEventsWriter)
 		}},
-		{"scores", func(ctx context.Context) error {
+		{Name: "scores", Run: func(ctx context.Context) error {
 			return scores.Run(
-				ctx, newPrefixWriter(logs, "scores"), db, scoresReader, rawScoresWriter, metaEventsWriter,
+				ctx, logs.Prefixed("scores"), db, scoresReader, rawScoresWriter, metaEventsWriter,
 				config.workerPoolSize,
 			)
 		}},

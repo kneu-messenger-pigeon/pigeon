@@ -17,6 +17,7 @@ Services, libraries and tests of KNEU Messenger Pigeon in one Go module,
 | `pkg/authorizerclient` | Client of authorizer |
 | `pkg/clientframework` | Framework of messenger clients (telegram-app) |
 | `pkg/filestorage` | A value kept in a file, cached in memory |
+| `pkg/supervisor` | Runs the components of a service in one process |
 | `pkg/victoriametricsinit` | VictoriaMetrics setup |
 | `services/<name>` | One Docker image each, `ghcr.io/kneu-messenger-pigeon/<name>` |
 | `testing/integration-testing` | Integration tests run by pigeon-deploy |

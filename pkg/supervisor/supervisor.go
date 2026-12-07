@@ -1,4 +1,6 @@
-package main
+// Package supervisor runs the components of a service, which were services of their own before,
+// in one process, and starts each line they write with the name of its component.
+package supervisor
 
 import (
 	"cmp"
@@ -9,22 +11,23 @@ import (
 	"time"
 )
 
-// component is one of the former services, run until ctx is done.
-type component struct {
-	name string
-	run  func(ctx context.Context) error
+// Component is one of the former services, run until ctx is done.
+type Component struct {
+	Name string
+	Run  func(ctx context.Context) error
 }
 
-var errStopped = errors.New("stopped unexpectedly")
+// ErrStopped is the error of a component that returned nil while ctx was not done.
+var ErrStopped = errors.New("stopped unexpectedly")
 
 // shutdownTimeout bounds the wait for the components once one has stopped or a signal came:
-// one stuck in an import that does not watch ctx must not keep the process from exiting.
+// one stuck in work that does not watch ctx must not keep the process from exiting.
 var shutdownTimeout = 30 * time.Second
 
-// runComponents runs the components together. The first to return while ctx is not done
+// Run runs the components together. The first to return while ctx is not done
 // stops the others, and its error is returned: the process exits and Docker restarts it,
 // as it restarted each former service. When ctx is done, nil is returned.
-func runComponents(ctx context.Context, out io.Writer, components []component) error {
+func Run(ctx context.Context, out io.Writer, components []Component) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -34,7 +37,7 @@ func runComponents(ctx context.Context, out io.Writer, components []component) e
 	}
 	results := make(chan result, len(components))
 	for _, c := range components {
-		go func() { results <- result{c.name, c.run(ctx)} }()
+		go func() { results <- result{c.Name, c.Run(ctx)} }()
 	}
 
 	var failure error
@@ -45,7 +48,7 @@ func runComponents(ctx context.Context, out io.Writer, components []component) e
 		case r := <-results:
 			remaining--
 			if ctx.Err() == nil {
-				failure = fmt.Errorf("%s: %w", r.name, cmp.Or(r.err, errStopped))
+				failure = fmt.Errorf("%s: %w", r.name, cmp.Or(r.err, ErrStopped))
 				cancel()
 			} else if r.err != nil && !errors.Is(r.err, context.Canceled) {
 				_, _ = fmt.Fprintf(out, "%s stopped: %v\n", r.name, r.err)

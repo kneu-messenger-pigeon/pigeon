@@ -43,6 +43,9 @@ component_management:
     - component_id: scoreclient
       name: pkg/scoreclient
       paths: ["pkg/scoreclient/**"]
+    - component_id: supervisor
+      name: pkg/supervisor
+      paths: ["pkg/supervisor/**"]
     - component_id: victoriametricsinit
       name: pkg/victoriametricsinit
       paths: ["pkg/victoriametricsinit/**"]
