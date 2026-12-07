@@ -43,6 +43,9 @@ component_management:
     - component_id: scoreclient
       name: pkg/scoreclient
       paths: ["pkg/scoreclient/**"]
+    - component_id: supervisor
+      name: pkg/supervisor
+      paths: ["pkg/supervisor/**"]
     - component_id: victoriametricsinit
       name: pkg/victoriametricsinit
       paths: ["pkg/victoriametricsinit/**"]
@@ -58,15 +61,12 @@ component_management:
     - component_id: realtime-importer
       name: services/realtime-importer
       paths: ["services/realtime-importer/**"]
-    - component_id: score-storage-api
-      name: services/score-storage-api
-      paths: ["services/score-storage-api/**"]
+    - component_id: score-storage
+      name: services/score-storage
+      paths: ["services/score-storage/**"]
     - component_id: secondary-db-importer
       name: services/secondary-db-importer
       paths: ["services/secondary-db-importer/**"]
-    - component_id: storage-writer
-      name: services/storage-writer
-      paths: ["services/storage-writer/**"]
     - component_id: telegram-app
       name: services/telegram-app
       paths: ["services/telegram-app/**"]
