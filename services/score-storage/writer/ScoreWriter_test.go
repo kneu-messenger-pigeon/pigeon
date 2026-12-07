@@ -9,6 +9,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"strconv"
 	"testing"
 	"time"
@@ -55,6 +56,9 @@ func TestWriteScore(t *testing.T) {
 	secondPartUpdatedAtValue := "1" + strconv.Itoa(int(secondPartUpdatedAt.Unix()))
 
 	absentValue := strconv.Itoa(int(IsAbsentScoreValue))
+
+	// the ID of the outbox entry that the script added for the change
+	outboxEntry := mock.MatchedBy(func(id string) bool { return id != "" })
 
 	newScoreWriter := func(t *testing.T, redisClient redis.UniversalClient) (*ScoreWriter, *MockScoresChangesFeedWriterInterface) {
 		scoresChangesFeedWriter := NewMockScoresChangesFeedWriterInterface(t)
@@ -324,7 +328,7 @@ func TestWriteScore(t *testing.T) {
 				scoresChangesFeedWriter.On("addToQueue", events.ScoreChangedEvent{
 					ScoreHeader: header,
 					Parts:       changes,
-				}).Once()
+				}, outboxEntry).Once()
 			}
 
 			err := scoreWriter.write(&event)
@@ -333,6 +337,9 @@ func TestWriteScore(t *testing.T) {
 			assertProjection(t, redisClient, testCase.expected)
 			if len(testCase.previous) == 0 {
 				scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
+				assert.Zero(t, redisClient.XLen(ctx, ScoreChangesOutboxKey).Val(), "no change, no outbox entry")
+			} else {
+				assert.Equal(t, int64(1), redisClient.XLen(ctx, ScoreChangesOutboxKey).Val())
 			}
 		})
 	}
@@ -360,6 +367,7 @@ func TestWriteScore(t *testing.T) {
 		// the script checks every half before it writes any
 		assertProjection(t, redisClient, stored)
 		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
+		assert.Zero(t, redisClient.XLen(ctx, ScoreChangesOutboxKey).Val())
 	})
 
 	t.Run("projection in redis", func(t *testing.T) {
@@ -381,7 +389,7 @@ func TestWriteScore(t *testing.T) {
 				{ScorePart: event.Parts[0], Previous: events.ScoreValue{IsDeleted: true}},
 				{ScorePart: event.Parts[1], Previous: events.ScoreValue{IsDeleted: true}},
 			},
-		}).Once()
+		}, outboxEntry).Once()
 
 		expected := projection{
 			scores:      map[string]string{firstLessonKey: "2.5", secondLessonKey: absentValue},
@@ -410,29 +418,41 @@ func TestWriteScore(t *testing.T) {
 				{ScorePart: event.Parts[0], Previous: events.ScoreValue{Value: 2.5}},
 				{ScorePart: event.Parts[1], Previous: events.ScoreValue{IsAbsent: true}},
 			},
-		}).Once()
+		}, outboxEntry).Once()
 
 		assert.NoError(t, scoreWriter.write(&event))
 		expected.scores = map[string]string{secondLessonKey: "4"}
 		expected.total = total(4)
 		assertProjection(t, redisClient, expected)
+
+		// an outbox entry per change, with the IDs given to the feed writer, and none for the repeated read
+		entries, err := redisClient.XRange(ctx, ScoreChangesOutboxKey, "-", "+").Result()
+		assert.NoError(t, err)
+		assert.Len(t, entries, 2)
+		for i, call := range scoresChangesFeedWriter.Calls {
+			assert.Equal(t, entries[i].ID, call.Arguments.String(1))
+		}
+		payload, _ := json.Marshal(&event)
+		assert.Equal(t, map[string]any{"event": string(payload), "stored": `["2.5","-999999"]`}, entries[1].Values)
 	})
 
-	expectScript := func(redisMock redismock.ClientMock) *redismock.ExpectedCmd {
-		return redisMock.ExpectEvalSha(
-			scoreWriterScript.Hash(),
-			[]string{studentDisciplineScoresKey, disciplineTotalsKey, disciplineSemesterUpdatedAtKey, studentDisciplinesKey},
-			uint(123), uint(234), uint8(1),
-			firstLessonKey, "2.5", firstPartUpdatedAt.Unix(),
-			secondLessonKey, "", secondPartUpdatedAt.Unix(),
-		)
-	}
 	errorEvent := events.ScoreEvent{
 		ScoreHeader: header,
 		Parts: []events.ScorePart{
 			makePart(1, events.ScoreValue{Value: 2.5}),
 			makePart(2, events.ScoreValue{Value: 4, IsDeleted: true}),
 		},
+	}
+	errorEventPayloadBytes, _ := json.Marshal(&errorEvent)
+	errorEventPayload := string(errorEventPayloadBytes)
+	expectScript := func(redisMock redismock.ClientMock) *redismock.ExpectedCmd {
+		return redisMock.ExpectEvalSha(
+			scoreWriterScript.Hash(),
+			[]string{studentDisciplineScoresKey, disciplineTotalsKey, disciplineSemesterUpdatedAtKey, studentDisciplinesKey, "scores_changes_outbox"},
+			uint(123), uint(234), uint8(1), errorEventPayload,
+			firstLessonKey, "2.5", firstPartUpdatedAt.Unix(),
+			secondLessonKey, "", secondPartUpdatedAt.Unix(),
+		)
 	}
 
 	t.Run("write score error", func(t *testing.T) {
@@ -452,13 +472,13 @@ func TestWriteScore(t *testing.T) {
 
 	t.Run("unexpected reply of the script", func(t *testing.T) {
 		redisClient, redisMock := redismock.NewClientMock()
-		expectScript(redisMock).SetVal([]interface{}{"2"})
+		expectScript(redisMock).SetVal([]interface{}{"1-1", "2"})
 
 		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
 
 		err := scoreWriter.write(&errorEvent)
 
-		assert.EqualError(t, err, "ScoreWriter.lua returned 1 values for 2 halves")
+		assert.EqualError(t, err, "ScoreWriter.lua returned 2 values for the outbox entry and 2 halves")
 		assert.NoError(t, redisMock.ExpectationsWereMet())
 		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
 	})

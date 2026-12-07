@@ -143,4 +143,4 @@ type noopScoresChangesFeedWriter struct{}
 
 func (noopScoresChangesFeedWriter) execute(context.Context) {}
 
-func (noopScoresChangesFeedWriter) addToQueue(events.ScoreChangedEvent) {}
+func (noopScoresChangesFeedWriter) addToQueue(events.ScoreChangedEvent, string) {}

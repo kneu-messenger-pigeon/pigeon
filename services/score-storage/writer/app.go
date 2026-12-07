@@ -21,6 +21,7 @@ type Config struct {
 
 // Run writes the scores, lessons, disciplines and meta events of Kafka to Redis, and the score
 // changes to the scores changes feed, until ctx is done. Then it asks Redis for a background save.
+// It first queues the changes that the outbox still holds; it returns the error if it cannot read it.
 func Run(ctx context.Context, out io.Writer, config Config, redisClient *redis.Client) error {
 	feedWriter := &kafka.Writer{
 		Addr:        kafka.TCP(config.KafkaHost),
@@ -30,7 +31,11 @@ func Run(ctx context.Context, out io.Writer, config Config, redisClient *redis.C
 	}
 	defer feedWriter.Close()
 
-	scoresChangesFeedWriter := NewScoresChangesFeedWriter(out, feedWriter, newLessonExistChecker(redisClient))
+	scoresChangesFeedWriter := NewScoresChangesFeedWriter(out, feedWriter, newLessonExistChecker(redisClient), redisClient)
+	// before any connector starts: they queue the changes they write, restore those written before
+	if err := scoresChangesFeedWriter.restore(ctx); err != nil {
+		return err
+	}
 
 	// the readers are closed before the feed writer (deferred after it): they leave the consumer group
 	var readers []*kafka.Reader
