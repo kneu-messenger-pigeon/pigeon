@@ -15,9 +15,8 @@ gateway                                     services/gateway
 healthcheck-pinger                          services/healthcheck-pinger                     root
 init-kafka                                  services/init-kafka
 realtime-importer                           services/realtime-importer
-score-storage-api                           services/score-storage-api
+score-storage                               services/score-storage
 secondary-db-importer                       services/secondary-db-importer
-storage-writer                              services/storage-writer
 telegram-app                                services/telegram-app
 dekanat-db-mock                             testing/dekanat-db-mock
 integration-testing                         testing/integration-testing

@@ -50,7 +50,7 @@ func scoreEventRows(customGroupLessonId sql.NullInt32, scoreEvents ...events.Sco
 // matchScoreEventMessages returns the WriteMessages arguments that match one message per expected event, in order.
 //
 // SyncedAt is the time of the read, unknown to the test, so the expected events leave it zero. It is checked instead
-// to be what storage-writer relies on (it releases the events whose SyncedAt is older than an hour): set, the same
+// to be what the writer of score-storage relies on (it releases the events whose SyncedAt is older than an hour): set, the same
 // for every message of the call, and taken by the read under test, so not before the mocks were set up
 // (when this is called) and not after WriteMessages was called. The rest of the event is compared exactly.
 func matchScoreEventMessages(t *testing.T, expected ...events.ScoreEvent) []any {
