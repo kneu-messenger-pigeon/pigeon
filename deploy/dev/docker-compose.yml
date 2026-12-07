@@ -2,7 +2,7 @@ services:
   # Kafka API, as in production (pigeon-deploy docker-compose.base.yml):
   # redpanda:9092 for containers, localhost:29092 for services run on the host.
   redpanda:
-    image: redpandadata/redpanda:latest
+    image: redpandadata/redpanda:v26.3.1
 #    restart: always
     command:
       - redpanda
@@ -36,7 +36,7 @@ services:
         condition: service_started
 
   redpanda-console:
-    image: redpandadata/console:latest
+    image: redpandadata/console:v3.15.0
     restart: always
     ports:
       - "8092:8080"
