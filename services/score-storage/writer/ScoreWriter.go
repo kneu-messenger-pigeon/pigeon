@@ -3,6 +3,7 @@ package writer
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/redis/go-redis/v9"
@@ -51,43 +52,37 @@ func (writer *ScoreWriter) write(s any) error {
 		fmt.Sprintf("%d:%d:totals:%d", event.Year, event.Semester, event.DisciplineId),
 		fmt.Sprintf("%d:discipline_semester_updated_at:%d", event.Year, event.DisciplineId),
 		fmt.Sprintf("%d:%d:student_disciplines:%d", event.Year, event.Semester, event.StudentId),
+		ScoreChangesOutboxKey,
 	}
 
-	args := make([]any, 0, 3+3*len(event.Parts))
-	args = append(args, event.StudentId, event.DisciplineId, event.Semester)
+	// the outbox entry keeps the event, to make the change event of it after a restart
+	payload, _ := json.Marshal(event) // a ScoreEvent has nothing json cannot encode
+
+	args := make([]any, 0, 4+3*len(event.Parts))
+	args = append(args, event.StudentId, event.DisciplineId, event.Semester, string(payload))
 	for _, part := range event.Parts {
 		args = append(args, getScoreLessonKey(event.LessonId, part.LessonPart), makeScoreStorageArg(part.ScoreValue), part.UpdatedAt.Unix())
 	}
 
 	// The script compares and writes all halves of the event in one round trip, atomically:
 	// no other writer changes the student's scores between its read and its write, so there is nothing to retry.
-	storedValues, err := scoreWriterScript.Run(context.Background(), writer.redis, keys, args...).StringSlice()
-	if err == nil && len(storedValues) != len(event.Parts) {
-		err = fmt.Errorf("%s returned %d values for %d halves", scoreWriterScriptName, len(storedValues), len(event.Parts))
+	// It adds the change to the outbox in the same step, so a change written to Redis is never lost to the feed.
+	reply, err := scoreWriterScript.Run(context.Background(), writer.redis, keys, args...).StringSlice()
+	if err == nil && len(reply) != 1+len(event.Parts) {
+		err = fmt.Errorf(
+			"%s returned %d values for the outbox entry and %d halves", scoreWriterScriptName, len(reply), len(event.Parts),
+		)
 	}
 	if err != nil {
 		return err
 	}
 
-	// One change event per (student, lesson), the granularity of the feed's message key:
-	// the halves that this event changed, in the order of event.Parts, that is by LessonPart.
-	var changes []events.ScorePartChange
-	for i, storedValue := range storedValues {
-		if storedValue != scoreUnchanged {
-			// the script has checked that a stored value is a number; "" means that there was none
-			storedFloat, _ := strconv.ParseFloat(storedValue, 64)
-			changes = append(changes, events.ScorePartChange{
-				ScorePart: event.Parts[i],
-				Previous:  makeStoredScoreValue(storedFloat, storedValue == ""),
-			})
-		}
-	}
-
-	if len(changes) != 0 {
+	outboxId, storedValues := reply[0], reply[1:]
+	if changes := scoreChanges(event.Parts, storedValues); len(changes) != 0 {
 		writer.scoresChangesFeedWriter.addToQueue(events.ScoreChangedEvent{
 			ScoreHeader: event.ScoreHeader,
 			Parts:       changes,
-		})
+		}, outboxId)
 	}
 	return nil
 }
@@ -117,4 +112,22 @@ func makeStoredScoreValue(storedValue float64, storedIsDeleted bool) events.Scor
 		return events.ScoreValue{IsAbsent: true, IsDeleted: storedIsDeleted}
 	}
 	return events.ScoreValue{Value: float32(storedValue), IsDeleted: storedIsDeleted}
+}
+
+// scoreChanges returns the halves of an event that ScoreWriter.lua changed, by the strings it returned
+// for them: one change per (student, lesson), the granularity of the feed's message key, in the order
+// of parts, that is by LessonPart.
+func scoreChanges(parts []events.ScorePart, storedValues []string) []events.ScorePartChange {
+	var changes []events.ScorePartChange
+	for i, storedValue := range storedValues {
+		if storedValue != scoreUnchanged {
+			// the script has checked that a stored value is a number; "" means that there was none
+			storedFloat, _ := strconv.ParseFloat(storedValue, 64)
+			changes = append(changes, events.ScorePartChange{
+				ScorePart: parts[i],
+				Previous:  makeStoredScoreValue(storedFloat, storedValue == ""),
+			})
+		}
+	}
+	return changes
 }

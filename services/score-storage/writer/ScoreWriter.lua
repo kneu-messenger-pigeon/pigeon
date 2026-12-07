@@ -1,16 +1,21 @@
 -- Stores the halves of one ScoreEvent in the projection, in one round trip and atomically,
 -- so no other writer can change the student's scores between the read and the write.
+-- When a half changed, the change is added to the outbox in the same step: it is in Redis
+-- exactly when the projection is, and stays there until it is written to the scores changes feed.
 --
 -- KEYS[1] the student's discipline scores hash: a field per half, "<lesson id>:<lesson part>"
 -- KEYS[2] the discipline totals sorted set: a member per student
 -- KEYS[3] the discipline's semester update time: "<semester><unix time>"
 -- KEYS[4] the student's disciplines set
+-- KEYS[5] the outbox stream of the scores changes feed
 --
--- ARGV[1] the student, ARGV[2] the discipline, ARGV[3] the semester,
+-- ARGV[1] the student, ARGV[2] the discipline, ARGV[3] the semester, ARGV[4] the ScoreEvent as JSON,
 -- then three per half: its field, its value ("" when it is deleted), its update time in unix seconds.
 --
--- Returns one string per half, in the order of ARGV: "=" when the half matched the stored state,
--- otherwise the stored value it replaced ("" when there was none).
+-- Returns the ID of the outbox entry ("" when no half changed), then one string per half, in the
+-- order of ARGV: "=" when the half matched the stored state, otherwise the stored value it replaced
+-- ("" when there was none). The outbox entry holds the event, field "event", and these strings
+-- as a JSON array, field "stored": what the change event is made of.
 
 local absentScoreValue = -999999
 
@@ -19,7 +24,7 @@ local changes = {}
 local scoreDiff = 0
 local lastUpdatedAt, lastUpdatedAtArg
 
-for i = 4, #ARGV, 3 do
+for i = 5, #ARGV, 3 do
     local field, value, updatedAt = ARGV[i], ARGV[i + 1], ARGV[i + 2]
 
     local storedArg = redis.call('HGET', KEYS[1], field)
@@ -58,6 +63,7 @@ for i = 4, #ARGV, 3 do
 end
 
 if #changes == 0 then
+    table.insert(result, 1, '')
     return result
 end
 
@@ -82,4 +88,6 @@ end
 
 redis.call('SADD', KEYS[4], ARGV[2])
 
+local outboxId = redis.call('XADD', KEYS[5], '*', 'event', ARGV[4], 'stored', cjson.encode(result))
+table.insert(result, 1, outboxId)
 return result

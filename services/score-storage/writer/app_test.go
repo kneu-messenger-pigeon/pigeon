@@ -68,6 +68,20 @@ func TestRun(t *testing.T) {
 		assert.Equal(t, 2, strings.Count(outputString, "*writer.ScoreWriter connector started"))
 	})
 
+	t.Run("outbox cannot be read", func(t *testing.T) {
+		redisServer := miniredis.RunT(t)
+		redisClient := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
+		defer redisClient.Close()
+		redisServer.Close()
+
+		var out bytes.Buffer
+		err := Run(context.Background(), &out, Config{KafkaHost: MOCK_KAFKA_SERVER_ADDR}, redisClient)
+
+		assert.ErrorContains(t, err, "failed to read the outbox of the scores changes feed: ")
+		// it fails before any connector starts
+		assert.NotContains(t, out.String(), "connector started")
+	})
+
 	t.Run("consumer group of the former storage-writer", func(t *testing.T) {
 		reader := newReader(Config{KafkaHost: MOCK_KAFKA_SERVER_ADDR}, "dummy")
 		defer reader.Close()
