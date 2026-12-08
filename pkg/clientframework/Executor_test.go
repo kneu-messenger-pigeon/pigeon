@@ -3,14 +3,14 @@ package clientframework
 import (
 	"bytes"
 	"context"
+	"errors"
 	"github.com/go-redis/redismock/v9"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
+	eventsMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
-	"os"
-	"os/signal"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -37,65 +37,185 @@ func (stub *executorComponentStub) Execute(ctx context.Context, wg *sync.WaitGro
 	}
 }
 
-func TestEventLoopExecute(t *testing.T) {
-	t.Run("Executor Execute", func(t *testing.T) {
-		// Keep SIGINT handled by the test for its whole duration, so the signal sent below can never
-		// fall back to the default action and kill the test binary, even if Executor stops handling it.
-		testSignals := make(chan os.Signal, 1)
-		signal.Notify(testSignals, syscall.SIGINT)
-		defer signal.Stop(testSignals)
+// closeRecordingRedis is a Redis client that records its Close.
+type closeRecordingRedis struct {
+	redis.UniversalClient
+	closed atomic.Bool
+}
 
-		processor := &executorComponentStub{}
-		processorPool := [ScoreChangedEventProcessorCount]KafkaConsumerProcessorInterface{}
-		for i := 0; i < len(processorPool); i++ {
-			processorPool[i] = processor
-		}
+func (client *closeRecordingRedis) Close() error {
+	client.closed.Store(true)
+	return client.UniversalClient.Close()
+}
 
-		clientController := &executorComponentStub{
-			onExecute: func(ctx context.Context) {
-				// Components are started only after Executor has registered its signal handler, and Executor
-				// cannot unregister it before this component returns, so this SIGINT always reaches it.
-				assert.NoError(t, syscall.Kill(syscall.Getpid(), syscall.SIGINT))
+// executorTest is an Executor of stubbed components.
+type executorTest struct {
+	executor               *Executor
+	out                    *bytes.Buffer
+	redis                  *closeRecordingRedis
+	redisMock              redismock.ClientMock
+	writer                 *eventsMocks.WriterInterface
+	processor              *executorComponentStub
+	clientController       *executorComponentStub
+	userCountMetricsSyncer *executorComponentStub
+	deleter                *executorComponentStub
+}
 
-				select {
-				case <-ctx.Done():
-				case <-time.After(10 * time.Second):
-					t.Error("Executor did not cancel the context after SIGINT")
-				}
+func newExecutorTest(t *testing.T) *executorTest {
+	redisClient, redisMock := redismock.NewClientMock()
+	redisMock.MatchExpectationsInOrder(true)
+	redisMock.ExpectPing().SetVal("PONG")
+	redisMock.ExpectSave().SetVal("OK")
+
+	test := &executorTest{
+		out:                    &bytes.Buffer{},
+		redis:                  &closeRecordingRedis{UniversalClient: redisClient},
+		redisMock:              redisMock,
+		writer:                 eventsMocks.NewWriterInterface(t),
+		processor:              &executorComponentStub{},
+		clientController:       &executorComponentStub{},
+		userCountMetricsSyncer: &executorComponentStub{},
+		deleter:                &executorComponentStub{},
+	}
+
+	processorPool := [ScoreChangedEventProcessorCount]KafkaConsumerProcessorInterface{}
+	for i := 0; i < len(processorPool); i++ {
+		processorPool[i] = test.processor
+	}
+
+	test.executor = &Executor{
+		out: test.out,
+		serviceContainer: &ServiceContainer{
+			UserRepository: &UserRepository{
+				out:   &bytes.Buffer{},
+				redis: test.redis,
 			},
+			UserLogoutHandler: &UserLogoutHandler{writer: test.writer},
+
+			UserAuthorizedEventProcessor:   test.processor,
+			ScoreChangedEventProcessorPool: processorPool,
+			ClientController:               test.clientController,
+			UserCountMetricsSyncer:         test.userCountMetricsSyncer,
+			WelcomeAnonymousDelayedDeleter: test.deleter,
+		},
+	}
+	return test
+}
+
+// assertExecutedOnce asserts that each component has run once, Redis was saved and the clients are closed.
+func (test *executorTest) assertExecutedOnce(t *testing.T) {
+	assert.Equal(t, int32(1+ScoreChangedEventProcessorCount), test.processor.executeCount.Load())
+	assert.Equal(t, int32(1), test.clientController.executeCount.Load())
+	assert.Equal(t, int32(1), test.userCountMetricsSyncer.executeCount.Load())
+	assert.Equal(t, int32(1), test.deleter.executeCount.Load())
+	test.assertSavedAndClosed(t)
+}
+
+func (test *executorTest) assertSavedAndClosed(t *testing.T) {
+	assert.NoError(t, test.redisMock.ExpectationsWereMet())
+	assert.True(t, test.redis.closed.Load(), "the Redis client is not closed")
+}
+
+func TestExecutorExecute(t *testing.T) {
+	componentCount := int32(1 + ScoreChangedEventProcessorCount + 2)
+
+	t.Run("stops the controller after the other components, then closes the clients", func(t *testing.T) {
+		test := newExecutorTest(t)
+		test.writer.On("Close").Once().Return(nil)
+
+		// all components but the controller run until ctx is done
+		var started, stopped atomic.Int32
+		runUntilDone := func(ctx context.Context) {
+			started.Add(1)
+			<-ctx.Done()
+			stopped.Add(1)
+		}
+		test.processor.onExecute = runUntilDone
+		test.userCountMetricsSyncer.onExecute = runUntilDone
+		test.deleter.onExecute = runUntilDone
+
+		var stoppedBeforeController atomic.Int32
+		controllerStarted := make(chan struct{})
+		test.clientController.onExecute = func(ctx context.Context) {
+			close(controllerStarted)
+			<-ctx.Done()
+			stoppedBeforeController.Store(stopped.Load())
 		}
 
-		userCountMetricsSyncer := &executorComponentStub{}
-		deleter := &executorComponentStub{}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		executed := make(chan struct{})
+		go func() {
+			defer close(executed)
+			test.executor.Execute(ctx)
+		}()
 
-		redisClient, redisMock := redismock.NewClientMock()
-		redisMock.MatchExpectationsInOrder(true)
+		<-controllerStarted
+		for deadline := time.Now().Add(10 * time.Second); started.Load() < componentCount && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
 
-		redisMock.ExpectPing()
-		redisMock.ExpectSave()
-
-		executor := Executor{
-			out: &bytes.Buffer{},
-			serviceContainer: &ServiceContainer{
-				UserRepository: &UserRepository{
-					out:   &bytes.Buffer{},
-					redis: redisClient,
-				},
-
-				UserAuthorizedEventProcessor:   processor,
-				ScoreChangedEventProcessorPool: processorPool,
-				ClientController:               clientController,
-				UserCountMetricsSyncer:         userCountMetricsSyncer,
-				WelcomeAnonymousDelayedDeleter: deleter,
-			},
+		select {
+		case <-executed:
+		case <-time.After(10 * time.Second):
+			t.Fatal("Execute has not returned after the context was cancelled")
 		}
 
-		executor.Execute()
+		test.assertExecutedOnce(t)
+		assert.Equal(t, componentCount, stoppedBeforeController.Load(), "the controller was stopped before the other components")
+		assert.Empty(t, test.out.String())
+	})
 
-		assert.Equal(t, int32(1+len(processorPool)), processor.executeCount.Load())
-		assert.Equal(t, int32(1), clientController.executeCount.Load())
-		assert.Equal(t, int32(1), userCountMetricsSyncer.executeCount.Load())
-		assert.Equal(t, int32(1), deleter.executeCount.Load())
-		assert.NoError(t, redisMock.ExpectationsWereMet())
+	t.Run("a component still running after the timeout", func(t *testing.T) {
+		previousShutdownTimeout := shutdownTimeout
+		shutdownTimeout = 20 * time.Millisecond
+		t.Cleanup(func() { shutdownTimeout = previousShutdownTimeout })
+
+		test := newExecutorTest(t)
+		test.writer.On("Close").Once().Return(nil)
+
+		// the syncer does not watch ctx
+		stuck := make(chan struct{})
+		defer close(stuck)
+		test.userCountMetricsSyncer.onExecute = func(context.Context) { <-stuck }
+		test.clientController.onExecute = func(ctx context.Context) { <-ctx.Done() }
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		test.executor.Execute(ctx)
+
+		// the components that Execute has stopped waiting for may not even have started: do not count them
+		test.assertSavedAndClosed(t)
+		assert.Equal(t, "Components still running after 20ms: exit anyway\n", test.out.String())
+	})
+
+	t.Run("a client fails to close", func(t *testing.T) {
+		test := newExecutorTest(t)
+		test.writer.On("Close").Once().Return(errors.New("closed already"))
+		test.clientController.onExecute = func(ctx context.Context) { <-ctx.Done() }
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		test.executor.Execute(ctx)
+
+		test.assertExecutedOnce(t)
+		assert.Equal(t, "Failed to close the clients: closed already\n", test.out.String())
+	})
+
+	t.Run("Redis is unreachable", func(t *testing.T) {
+		test := newExecutorTest(t)
+		test.redisMock.ClearExpect()
+		test.redisMock.ExpectPing().SetErr(errors.New("connection refused"))
+		test.redisMock.ExpectSave().SetErr(errors.New("connection refused"))
+		test.writer.On("Close").Once().Return(nil)
+		test.clientController.onExecute = func(ctx context.Context) { <-ctx.Done() }
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		test.executor.Execute(ctx)
+
+		test.assertExecutedOnce(t)
+		assert.Equal(t, "Failed to connect to redisClient: connection refused\n", test.out.String())
 	})
 }

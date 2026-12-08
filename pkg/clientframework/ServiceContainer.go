@@ -1,6 +1,7 @@
 package clientframework
 
 import (
+	"errors"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerclient"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
@@ -152,4 +153,25 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 func (container *ServiceContainer) SetController(controller ClientControllerInterface) {
 	container.ClientController = controller
 	container.WelcomeAnonymousDelayedDeleter.SetHandler(controller)
+}
+
+// Close closes the clients that the container made, once the components have stopped: the readers of
+// the Kafka consumers leave their consumer group, the writer of the logout events writes those it was
+// given, and the Redis client closes its connections.
+func (container *ServiceContainer) Close() error {
+	var errs []error
+	processors := append(
+		[]KafkaConsumerProcessorInterface{container.UserAuthorizedEventProcessor},
+		container.ScoreChangedEventProcessorPool[:]...,
+	)
+	for _, processor := range processors {
+		// the container made the readers of its processors, so it closes them; a processor of another
+		// type, as the tests give it, has none
+		if consumer, isConsumer := processor.(*KafkaConsumerProcessor); isConsumer {
+			errs = append(errs, consumer.reader.Close())
+		}
+	}
+
+	errs = append(errs, container.UserLogoutHandler.writer.Close(), container.UserRepository.redis.Close())
+	return errors.Join(errs...)
 }

@@ -2,12 +2,14 @@ package clientframework
 
 import (
 	"bytes"
+	"context"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
+	"io"
 	"testing"
 	"time"
 )
@@ -139,4 +141,32 @@ func TestServiceContainer_SetController(t *testing.T) {
 
 	serviceContainer.SetController(controller)
 	assert.Equal(t, controller, serviceContainer.ClientController)
+}
+
+func TestServiceContainer_Close(t *testing.T) {
+	config := BaseConfig{
+		clientName: "test-client",
+		// no Kafka and no Redis listen there: the clients fail to connect, and close all the same
+		kafkaHost:    "127.0.0.1:1",
+		redisOptions: &redis.Options{Addr: "127.0.0.1:1"},
+	}
+	serviceContainer := NewServiceContainer(config, &bytes.Buffer{})
+
+	assert.NoError(t, serviceContainer.Close())
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	readers := []events.ReaderInterface{serviceContainer.UserAuthorizedEventProcessor.(*KafkaConsumerProcessor).reader}
+	for _, processor := range serviceContainer.ScoreChangedEventProcessorPool {
+		readers = append(readers, processor.(*KafkaConsumerProcessor).reader)
+	}
+	for _, reader := range readers {
+		_, err := reader.FetchMessage(ctx)
+		assert.ErrorIs(t, err, io.EOF, "the reader is not closed")
+	}
+
+	err := serviceContainer.UserLogoutHandler.Handle("1")
+	assert.ErrorIs(t, err, io.ErrClosedPipe, "the writer is not closed")
+
+	assert.ErrorIs(t, serviceContainer.UserRepository.redis.Ping(ctx).Err(), redis.ErrClosed, "the Redis client is not closed")
 }

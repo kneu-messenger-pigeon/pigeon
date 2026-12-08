@@ -2,39 +2,86 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/stretchr/testify/assert"
+	"io"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
 	"testing"
+	"time"
 )
 
+// freeAddress returns a local address no one listens on.
+func freeAddress(t *testing.T) string {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	assert.NoError(t, err)
+	address := listener.Addr().String()
+	_ = listener.Close()
+	return address
+}
+
+func setRunAppEnv(t *testing.T, listen string) {
+	t.Setenv("AUTHORIZER_PUBLIC_URL", expectedConfig.publicUrl)
+	t.Setenv("LISTEN", listen)
+	t.Setenv("KAFKA_HOST", expectedConfig.kafkaHost)
+	t.Setenv("KNEU_CLIENT_ID", strconv.Itoa(int(expectedConfig.kneuClientId)))
+	t.Setenv("KNEU_CLIENT_SECRET", expectedConfig.kneuClientSecret)
+	t.Setenv("AUTH_STATE_LIFETIME", "15m")
+}
+
 func TestRunApp(t *testing.T) {
-	t.Run("Run with mock config", func(t *testing.T) {
-		_ = os.Setenv("AUTHORIZER_PUBLIC_URL", expectedConfig.publicUrl)
-		_ = os.Setenv("LISTEN", expectedConfig.listenAddress)
-		_ = os.Setenv("KAFKA_HOST", expectedConfig.kafkaHost)
-		_ = os.Setenv("KNEU_CLIENT_ID", strconv.Itoa(int(expectedConfig.kneuClientId)))
-		_ = os.Setenv("KNEU_CLIENT_SECRET", expectedConfig.kneuClientSecret)
-		_ = os.Setenv("AUTH_STATE_LIFETIME", "15m")
+	t.Run("serves until the context is done", func(t *testing.T) {
+		listen := freeAddress(t)
+		setRunAppEnv(t, listen)
 
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 		var out bytes.Buffer
+		appDone := make(chan error, 1)
+		go func() {
+			appDone <- runApp(ctx, &out)
+		}()
 
-		actualListen := ""
-		listenAndServe := func(listen string, _ http.Handler) error {
-			actualListen = listen
-			return nil
+		healthy := false
+		for deadline := time.Now().Add(10 * time.Second); !healthy && time.Now().Before(deadline); {
+			response, err := http.Get("http://" + listen + "/healthcheck")
+			if err == nil {
+				healthy = response.StatusCode == http.StatusOK
+				_ = response.Body.Close()
+			}
+			if !healthy {
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+		assert.True(t, healthy, "the authorizer does not answer")
+
+		cancel()
+		select {
+		case err := <-appDone:
+			assert.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			t.Fatal("runApp has not returned after the context was cancelled")
 		}
 
-		err := runApp(&out, listenAndServe)
-
-		assert.NoError(t, err, "Expected for TooManyError, got %s", err)
-		assert.Equal(t, expectedConfig.listenAddress, actualListen)
-
+		_, err := net.Dial("tcp", listen)
+		assert.Error(t, err, "the listener is not closed")
+		assert.Empty(t, out.String())
 		assert.Equal(t, "authorizer", victoriametricsinit.LastInstance)
+	})
 
+	t.Run("address in use", func(t *testing.T) {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		assert.NoError(t, err)
+		defer listener.Close()
+		setRunAppEnv(t, listener.Addr().String())
+
+		err = runApp(context.Background(), &bytes.Buffer{})
+
+		assert.ErrorContains(t, err, "listen tcp "+listener.Addr().String()+": ")
 	})
 
 	t.Run("Run with wrong env file", func(t *testing.T) {
@@ -61,18 +108,118 @@ func TestRunApp(t *testing.T) {
 		err = os.Chdir(tmpDir)
 		assert.NoErrorf(t, err, "Failed to change working dir: %s", err)
 
-		listenAndServe := func(string, http.Handler) error {
-			return nil
-		}
-
 		var out bytes.Buffer
-		err = runApp(&out, listenAndServe)
+		err = runApp(context.Background(), &out)
 
 		assert.Error(t, err, "Expected for error")
 		assert.Containsf(
 			t, err.Error(), "Error loading .env file",
 			"Expected for Load config error, got: %s", err,
 		)
+	})
+}
+
+func TestServe(t *testing.T) {
+	// serveInBackground serves handler on a new local listener until ctx is done
+	serveInBackground := func(ctx context.Context, out io.Writer, handler http.Handler) (string, <-chan error) {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		assert.NoError(t, err)
+		served := make(chan error, 1)
+		go func() {
+			served <- serve(ctx, out, listener, handler)
+		}()
+		return listener.Addr().String(), served
+	}
+	// get requests the address and sends the body of the response, or the error, to the returned channel
+	get := func(address string) <-chan string {
+		responses := make(chan string, 1)
+		go func() {
+			response, err := http.Get("http://" + address + "/")
+			if err != nil {
+				responses <- err.Error()
+				return
+			}
+			body, _ := io.ReadAll(response.Body)
+			_ = response.Body.Close()
+			responses <- string(body)
+		}()
+		return responses
+	}
+
+	t.Run("a request in progress finishes", func(t *testing.T) {
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			close(entered)
+			<-release
+			_, _ = io.WriteString(w, "done")
+		})
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var out bytes.Buffer
+		address, served := serveInBackground(ctx, &out, handler)
+
+		response := get(address)
+		<-entered
+		cancel()
+
+		select {
+		case <-served:
+			t.Fatal("serve has returned before the request in progress finished")
+		case <-time.After(50 * time.Millisecond):
+		}
+
+		close(release)
+		assert.Equal(t, "done", <-response)
+		select {
+		case err := <-served:
+			assert.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			t.Fatal("serve has not returned after the request finished")
+		}
+		assert.Empty(t, out.String())
+	})
+
+	t.Run("a request still in progress after the timeout is cut", func(t *testing.T) {
+		previousShutdownTimeout := shutdownTimeout
+		shutdownTimeout = 20 * time.Millisecond
+		t.Cleanup(func() { shutdownTimeout = previousShutdownTimeout })
+
+		entered := make(chan struct{})
+		release := make(chan struct{})
+		defer close(release)
+		handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			close(entered)
+			<-release
+		})
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var out bytes.Buffer
+		address, served := serveInBackground(ctx, &out, handler)
+
+		get(address)
+		<-entered
+		cancel()
+
+		select {
+		case err := <-served:
+			assert.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			t.Fatal("serve has not returned after the shutdown timeout")
+		}
+		assert.Equal(t, "Requests still in progress after 20ms are cut: context deadline exceeded\n", out.String())
+	})
+
+	t.Run("listener fails", func(t *testing.T) {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		assert.NoError(t, err)
+		_ = listener.Close()
+
+		err = serve(context.Background(), &bytes.Buffer{}, listener, http.NotFoundHandler())
+
+		assert.ErrorIs(t, err, net.ErrClosed)
 	})
 }
 

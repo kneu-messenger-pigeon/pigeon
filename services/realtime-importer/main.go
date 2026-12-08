@@ -2,8 +2,16 @@
 
 package main
 
-import "os"
+import (
+	"context"
+	"os"
+	"os/signal"
+	"syscall"
+)
 
 func main() {
-	os.Exit(handleExitError(os.Stderr, runApp(os.Stdout)))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
+	code := handleExitError(os.Stderr, runApp(ctx, os.Stdout))
+	stop()
+	os.Exit(code)
 }

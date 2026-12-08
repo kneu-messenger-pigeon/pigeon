@@ -350,9 +350,9 @@ func TestExecuteImportCreatedLesson(t *testing.T) {
 		)
 		dbMock.ExpectRollback()
 
+		// the write fails: the max lesson id stays, in memory and in the state file
 		fileStorageMock := fileStorageMocks.NewInterface(t)
 		fileStorageMock.On("Get").Once().Return(uintToBytes(lastLessonId), nil)
-		fileStorageMock.On("Set", uintToBytes(expectedEvent.Id)).Once().Return(nil)
 
 		writerMock := eventsMocks.NewWriterInterface(t)
 		writerMock.On(
@@ -380,6 +380,8 @@ func TestExecuteImportCreatedLesson(t *testing.T) {
 
 		writerMock.AssertExpectations(t)
 		fileStorageMock.AssertExpectations(t)
+		fileStorageMock.AssertNotCalled(t, "Set", mock.Anything)
+		assert.Equal(t, lastLessonId, createdLessonsImporter.getLessonMaxId())
 
 		assert.Contains(t, out.String(), "Error with fetching new lesson: sql")
 		assert.Contains(t, out.String(), expectedError.Error())

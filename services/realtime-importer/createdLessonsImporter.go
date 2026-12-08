@@ -63,7 +63,6 @@ func (importer *CreatedLessonsImporter) Execute(context context.Context) {
 
 		select {
 		case <-context.Done():
-			close(importer.confirmedChan())
 			return
 
 		case <-nextRequiredTick:
@@ -167,9 +166,11 @@ func (importer *CreatedLessonsImporter) pullCreatedLessons() error {
 	)
 
 	if len(messages) != 0 {
-		err = importer.setLessonMaxId(newLastId)
+		// Kafka gets the lessons before the max lesson id moves past them, in memory and in the state file:
+		// a failed or cut write leaves them to the next poll, or to the next start, instead of losing them
+		err = importer.writer.WriteMessages(context.Background(), messages...)
 		if err == nil {
-			err = importer.writer.WriteMessages(context.Background(), messages...)
+			err = importer.setLessonMaxId(newLastId)
 		}
 		if err == nil {
 			for disciplineId, updatedAt := range disciplineUpdatedMap {
