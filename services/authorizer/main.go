@@ -3,10 +3,15 @@
 package main
 
 import (
-	"net/http"
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
 )
 
 func main() {
-	os.Exit(handleExitError(os.Stderr, runApp(os.Stdout, http.ListenAndServe)))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
+	code := handleExitError(os.Stderr, runApp(ctx, os.Stdout))
+	stop()
+	os.Exit(code)
 }
