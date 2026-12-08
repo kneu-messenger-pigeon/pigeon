@@ -66,9 +66,14 @@ func (importer *ScoresImporter) execute(startDatetime time.Time, endDatetime tim
 
 	err = <-importer.queueError
 
+	// Loki takes the level from the text: only a failed import may say "error".
+	errText := ""
+	if err != nil {
+		errText = fmt.Sprintf(", error: %v", err)
+	}
 	fmt.Fprintf(
-		importer.out, "Score import done. Error: %v. Finished in %v \n",
-		err, time.Since(startedAt),
+		importer.out, "Score import done%s. Finished in %v \n",
+		errText, time.Since(startedAt),
 	)
 
 	return

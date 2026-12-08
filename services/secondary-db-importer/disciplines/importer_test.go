@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"log"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -88,9 +89,12 @@ func TestImporterExecute(t *testing.T) {
 			writeThreshold: 3,
 		}
 
+		out.Reset()
 		err = importer.execute(startDatetime, endDatetime, year)
 
 		assert.NoError(t, err)
+		assert.Regexp(t, ` finished\. Send \d+ disciplines \n`, out.String())
+		assert.NotContains(t, strings.ToLower(out.String()), "error")
 
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
@@ -192,10 +196,12 @@ func TestImporterExecute(t *testing.T) {
 			writeThreshold: 3,
 		}
 
+		out.Reset()
 		err = importer.execute(startDatetime, endDatetime, year)
 
 		assert.Error(t, err)
 		assert.ErrorContains(t, err, "sql: Scan error on column index ")
+		assert.Contains(t, out.String(), " disciplines, error: sql: Scan error on column index ")
 
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)

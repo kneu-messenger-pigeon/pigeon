@@ -84,9 +84,15 @@ func (importer *LessonsImporter) execute(startDatetime time.Time, endDatetime ti
 		}
 	}
 	writeMessages(0)
+
+	// Loki takes the level from the text: only a failed import may say "error".
+	errText := ""
+	if err != nil {
+		errText = fmt.Sprintf(", error: %v", err)
+	}
 	fmt.Fprintf(
-		importer.out, " finished.\n Send %d lessons. Error: %v. Done in %d seconds \n",
-		i, err, int(time.Now().Sub(startedAt).Seconds()),
+		importer.out, " finished.\n Send %d lessons%s. Done in %d seconds \n",
+		i, errText, int(time.Now().Sub(startedAt).Seconds()),
 	)
 
 	return
