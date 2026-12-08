@@ -60,8 +60,8 @@ func TestRunApp(t *testing.T) {
 
 		assert.Contains(t, outputString, "Open connections to primary dekanat DB")
 		assert.Contains(t, outputString, "Check new scores changes after")
-		assert.Contains(t, outputString, "Loaded default max lesson id")
-		assert.Contains(t, outputString, "Failed to get LessonMax from file near")
+		assert.NotContains(t, outputString, "Loaded default max lesson id")
+		assert.Contains(t, outputString, "Failed to get LessonMax: near")
 		assert.Contains(t, outputString, "Check new lessons created after the lesson")
 
 		assert.Equal(t, "realtime-importer", victoriametricsinit.LastInstance)

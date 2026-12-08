@@ -73,7 +73,13 @@ func (importer Importer) execute(startDatetime time.Time, endDatetime time.Time,
 		}
 	}
 	writeMessages(0)
-	fmt.Fprintf(importer.out, " finished. Send %d disciplines. Error: %v \n", i, err)
+
+	// Loki takes the level from the text: only a failed import may say "error".
+	errText := ""
+	if err != nil {
+		errText = fmt.Sprintf(", error: %v", err)
+	}
+	fmt.Fprintf(importer.out, " finished. Send %d disciplines%s \n", i, errText)
 
 	return
 }

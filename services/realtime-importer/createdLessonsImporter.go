@@ -201,15 +201,14 @@ func (importer *CreatedLessonsImporter) getLessonMaxId() uint {
 			if err == nil {
 				err = row.Scan(&importer.lessonMaxId)
 			}
-			fmt.Fprintf(
-				importer.out,
-				"[%s] Loaded default max lesson id: %d, error: %v \n",
-				t(), importer.lessonMaxId, err,
-			)
+			// Loki takes the level from the text: only a failure, logged below, may say "error".
+			if err == nil {
+				fmt.Fprintf(importer.out, "[%s] Loaded default max lesson id: %d \n", t(), importer.lessonMaxId)
+			}
 		}
 
 		if err != nil {
-			fmt.Fprintf(importer.out, "[%s] Failed to get LessonMax from file %v \n", t(), err)
+			fmt.Fprintf(importer.out, "[%s] Failed to get LessonMax: %v \n", t(), err)
 			// set non zero for prevent repeat error
 			importer.lessonMaxId = 1
 		}

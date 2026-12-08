@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"log"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 )
@@ -215,6 +216,8 @@ func TestImporterExecute(t *testing.T) {
 				assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
 				assertBatches(t, testCase.batches, *written, startedAt)
 				assert.Contains(t, caseOut.String(), testCase.imported)
+				assert.Contains(t, caseOut.String(), "Score import done. Finished in ")
+				assert.NotContains(t, strings.ToLower(caseOut.String()), "error")
 			})
 		}
 	})
@@ -382,6 +385,7 @@ func TestImporterExecute(t *testing.T) {
 		err = importer.execute(startDatetime, endDatetime, year)
 
 		assert.ErrorContains(t, err, "converting NULL to uint is unsupported")
+		assert.Regexp(t, `Score import done, error: [^\n]*converting NULL to uint is unsupported\. Finished in `, out.String())
 
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)

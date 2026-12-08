@@ -19,6 +19,7 @@ import (
 	"math/rand"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -139,6 +140,8 @@ func TestExecuteImportCreatedLesson(t *testing.T) {
 		})
 
 		assert.Equalf(t, []dekanatevents.LessonCreateEvent{lessonCreatedEvent}, confirmed, "Expect that event will be confirmed")
+		assert.Contains(t, out.String(), "Loaded default max lesson id: "+strconv.Itoa(lastLessonId)+" \n")
+		assert.NotContains(t, strings.ToLower(out.String()), "error")
 
 		err := dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
