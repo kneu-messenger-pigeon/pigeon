@@ -43,13 +43,13 @@ jobs:
       - name: Add infisical repository
         shell: bash
         run: curl -1sLf 'https://artifacts-cli.infisical.com/setup.deb.sh' | sudo bash
-      - uses: awalsh128/cache-apt-pkgs-action@v2
+      - uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2
         with:
           packages: infisical
           version: 1.0
 
       # only the actions of this repository: the tests run from its image
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: .github/actions
           sparse-checkout-cone-mode: false
@@ -61,7 +61,7 @@ jobs:
           tls-crypt-key: ${{ secrets.OVPN_TLS_CRYPT_KEY }}
 
       - name: Log in to Docker Hub
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
@@ -86,7 +86,7 @@ jobs:
       # The repository is public, so is this artifact: chrome.log has only the direction, id and method
       # of each DevTools message (cdpSummaryLogger), not what was typed or loaded. The screenshots show
       # pages of the Dekanat test site; they are kept a week, enough to look into a failed run.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: Check results
