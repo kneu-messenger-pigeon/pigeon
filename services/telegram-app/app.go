@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	tele "gopkg.in/telebot.v4"
@@ -14,7 +15,8 @@ const ExitCodeMainError = 1
 
 const clientName = "telegram-app"
 
-func runApp(out io.Writer) error {
+// runApp runs the Telegram client until ctx is done, then stops it gracefully.
+func runApp(ctx context.Context, out io.Writer) error {
 	var bot *tele.Bot
 
 	envFilename := ""
@@ -49,7 +51,7 @@ func runApp(out io.Writer) error {
 	telegramController := NewTelegramController(serviceContainer, bot, out)
 	serviceContainer.SetController(telegramController)
 
-	serviceContainer.Executor.Execute()
+	serviceContainer.Executor.Execute(ctx)
 
 	return nil
 }

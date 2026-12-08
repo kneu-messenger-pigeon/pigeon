@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
@@ -13,7 +14,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -124,11 +124,11 @@ func TestRunApp(t *testing.T) {
 
 		// the app writes to out from many goroutines
 		var out syncBuffer
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 
 		runAppDone := make(chan struct{})
 		go func() {
-			// the controller reports the start after Executor has subscribed to SIGINT,
-			// so the signal stops the app instead of killing the test binary
 			for !strings.Contains(out.String(), TelegramControllerStartedMessage) {
 				select {
 				case <-runAppDone: // runApp has failed before the start: nothing to stop
@@ -142,7 +142,7 @@ func TestRunApp(t *testing.T) {
 			case <-telegramApi.polled:
 			case <-time.After(time.Minute): // only a guard against a hang: the poll assertion below fails
 			}
-			_ = syscall.Kill(syscall.Getpid(), syscall.SIGINT)
+			cancel()
 
 			// telebot cancels the pending poll on Stop() only if the request's cancel goroutine has already
 			// read the bot's stop channel (it is nil before Start() and reset by Stop()); answer all polls
@@ -150,7 +150,7 @@ func TestRunApp(t *testing.T) {
 			telegramApi.release()
 		}()
 
-		err := runApp(&out)
+		err := runApp(ctx, &out)
 		close(runAppDone)
 
 		// runApp returns after Executor has waited for all of its goroutines, so the output is complete
@@ -178,7 +178,7 @@ func TestRunApp(t *testing.T) {
 		t.Chdir(tmpDir)
 
 		var out bytes.Buffer
-		err = runApp(&out)
+		err = runApp(context.Background(), &out)
 		assert.Error(t, err, "Expected for error")
 		assert.Containsf(
 			t, err.Error(), "Error loading .env file",
@@ -191,7 +191,7 @@ func TestRunApp(t *testing.T) {
 		defer os.Unsetenv("REDIS_DSN")
 
 		var out bytes.Buffer
-		err := runApp(&out)
+		err := runApp(context.Background(), &out)
 
 		expectedError := errors.New("redis: invalid URL scheme: ")
 
