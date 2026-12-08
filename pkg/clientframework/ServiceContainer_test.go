@@ -81,6 +81,9 @@ func TestNewServiceContainer(t *testing.T) {
 		assert.Equal(t, serviceContainer, userAuthorizedEventHandler.serviceContainer)
 		assert.Equal(t, out, userAuthorizedEventHandler.out)
 		assert.Equal(t, config.clientName, userAuthorizedEventHandler.clientName)
+		assert.IsType(t, &PendingAuthorizationStorage{}, userAuthorizedEventHandler.pendingStorage)
+		assert.NotNil(t, userAuthorizedEventHandler.pendingStorage.(*PendingAuthorizationStorage).redis)
+		assert.Same(t, userAuthorizedEventHandler, serviceContainer.UserAuthorizationConfirmer)
 
 		assert.NotNil(t, serviceContainer.ScoreChangedEventProcessorPool)
 		for i := 0; i < ScoreChangedEventProcessorCount; i++ {

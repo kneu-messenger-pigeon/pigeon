@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -73,6 +74,9 @@ func (controller *ApiController) getAuthUrl(c *gin.Context) {
 	authOptionsClaims := authorizerapi.AuthOptionsClaims{}
 	err = c.Bind(&authOptionsClaims)
 	expireAt := time.Now().Add(controller.config.authStateLifetime).Truncate(jwt.TimePrecision)
+	if err == nil && !isConfirmRedirectUri(authOptionsClaims.RedirectUri) {
+		err = errors.New("redirect_uri is not a Telegram deep link")
+	}
 	if err == nil {
 		authOptionsClaims.KneuUserId = 0
 		authOptionsClaims.Issuer = "pigeonAuthorizer"
@@ -149,7 +153,7 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 		return
 	}
 
-	err = controller.finishAuthorization(authOptionsClaims, Student{
+	confirmationCode, err := controller.finishAuthorization(authOptionsClaims, Student{
 		Id:         userMeResponse.StudentId,
 		LastName:   userMeResponse.LastName,
 		FirstName:  userMeResponse.FirstName,
@@ -163,17 +167,27 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 		authErrorFailFinishAuthTotal.Inc()
 		return
 	} else {
-		controller.successRedirect(c, authOptionsClaims)
+		controller.successRedirect(c, authOptionsClaims, confirmationCode)
 	}
 }
 
-func (controller *ApiController) successRedirect(c *gin.Context, claims authorizerapi.AuthOptionsClaims) {
-	redirectUri := claims.RedirectUri
-	if redirectUri == "" {
-		redirectUri = controller.config.publicUrl + "/close.html"
-	}
+// isConfirmRedirectUri tells whether the login can be confirmed through the redirect URI: a Telegram deep
+// link of the bot (https://t.me/<bot>?start), to which successRedirect adds the confirmation code.
+func isConfirmRedirectUri(redirectUri string) bool {
+	parsed, err := url.Parse(redirectUri)
+	return err == nil && parsed.Scheme == "https" && parsed.Host == "t.me" && parsed.Query().Has("start")
+}
 
-	c.Redirect(http.StatusFound, redirectUri)
+// successRedirect sends the browser to the client with the confirmation code of the login: the deep link
+// opens the bot, which binds the student only if the code comes from the chat that asked for the login.
+func (controller *ApiController) successRedirect(c *gin.Context, claims authorizerapi.AuthOptionsClaims, confirmationCode string) {
+	// parseState accepts only a state whose redirect URI passes isConfirmRedirectUri, so it parses
+	redirectUri, _ := url.Parse(claims.RedirectUri)
+	query := redirectUri.Query()
+	query.Set("start", confirmationCode)
+	redirectUri.RawQuery = query.Encode()
+
+	c.Redirect(http.StatusFound, redirectUri.String())
 }
 
 func (controller *ApiController) responseWithAdminAuthFrom(c *gin.Context, state string) {
@@ -202,7 +216,8 @@ func (controller *ApiController) completeAdminAuth(c *gin.Context) {
 
 		err = errors.New("not enough rights")
 		if adminUserid == authOptionsClaims.KneuUserId {
-			err = controller.finishAuthorization(authOptionsClaims, Student{
+			var confirmationCode string
+			confirmationCode, err = controller.finishAuthorization(authOptionsClaims, Student{
 				Id:         uint(studentId),
 				LastName:   "Адмін",
 				FirstName:  "Адмін#" + strconv.FormatUint(studentId, 10),
@@ -210,7 +225,7 @@ func (controller *ApiController) completeAdminAuth(c *gin.Context) {
 				Gender:     events.UnknownGender,
 			})
 			if err == nil {
-				controller.successRedirect(c, authOptionsClaims)
+				controller.successRedirect(c, authOptionsClaims, confirmationCode)
 				return
 			}
 		}
@@ -219,25 +234,30 @@ func (controller *ApiController) completeAdminAuth(c *gin.Context) {
 	controller.errorResponse(c, err.Error())
 }
 
-func (controller *ApiController) finishAuthorization(claims authorizerapi.AuthOptionsClaims, student Student) error {
+// finishAuthorization sends the login to the client, which keeps it until the user confirms it with the
+// returned code (see events.UserAuthorizedEvent).
+func (controller *ApiController) finishAuthorization(claims authorizerapi.AuthOptionsClaims, student Student) (confirmationCode string, err error) {
+	confirmationCode = events.NewConfirmationCode()
 	event := events.UserAuthorizedEvent{
-		Client:       claims.Client,
-		ClientUserId: claims.ClientUserId,
-		StudentId:    student.Id,
-		LastName:     student.LastName,
-		FirstName:    student.FirstName,
-		MiddleName:   student.MiddleName,
-		Gender:       student.Gender,
+		Client:               claims.Client,
+		ClientUserId:         claims.ClientUserId,
+		StudentId:            student.Id,
+		LastName:             student.LastName,
+		FirstName:            student.FirstName,
+		MiddleName:           student.MiddleName,
+		Gender:               student.Gender,
+		ConfirmationCodeHash: events.ConfirmationCodeHash(confirmationCode),
 	}
 
 	payload, _ := json.Marshal(event)
-	return controller.writer.WriteMessages(
+	err = controller.writer.WriteMessages(
 		context.Background(),
 		kafka.Message{
 			Key:   []byte(events.UserAuthorizedEventName),
 			Value: payload,
 		},
 	)
+	return confirmationCode, err
 }
 
 func (controller *ApiController) buildState(authOptionsClaims authorizerapi.AuthOptionsClaims) (state string, err error) {
@@ -248,6 +268,10 @@ func (controller *ApiController) buildState(authOptionsClaims authorizerapi.Auth
 
 var jwtParser = jwt.NewParser(jwt.WithValidMethods([]string{"HS512"}))
 
+var errNoConfirmRedirectUri = errors.New("the redirect URI of the state is not a Telegram deep link")
+
+// parseState checks the state and its redirect URI before the login goes on: a login that cannot be
+// confirmed in the bot is refused before it is sent to the client.
 func (controller *ApiController) parseState(state string) (claims authorizerapi.AuthOptionsClaims, err error) {
 	_, err = jwtParser.ParseWithClaims(
 		state, &claims,
@@ -255,6 +279,9 @@ func (controller *ApiController) parseState(state string) (claims authorizerapi.
 			return controller.config.jwtSecretKey, nil
 		},
 	)
+	if err == nil && !isConfirmRedirectUri(claims.RedirectUri) {
+		err = errNoConfirmRedirectUri
+	}
 
 	return claims, err
 }

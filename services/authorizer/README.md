@@ -3,6 +3,21 @@
 
 # authorizer
 
+## Login
+
+1. A client (telegram-app) asks `POST /url` for a login link, with the chat as `client_user_id` and
+   the bot's deep link `https://t.me/<bot>?start` as `redirect_uri`. Any other `redirect_uri` is
+   refused with 400.
+2. The student logs in at KNEU. `/complete` writes a `UserAuthorizedEvent` to `authorized-users`
+   with the SHA-256 of a new one-time confirmation code, and redirects the browser to
+   `https://t.me/<bot>?start=<code>`.
+3. Telegram opens the bot and sends `/start <code>` from the student's chat. The client binds the
+   student to the chat only if that chat is the one that asked for the link (`clientframework`
+   `UserAuthorizedEventHandler.Confirm`), within 30 minutes, and once.
+
+So a login link that someone passes to another student binds nothing: that student's Telegram
+sends the code from their own chat. The code itself never goes to Kafka, only its hash.
+
 ## Shutdown
 
 After a signal the server takes no new connections and gives the requests in progress 20 seconds

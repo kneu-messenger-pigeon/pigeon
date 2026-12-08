@@ -106,6 +106,16 @@ func (composer *MessageComposer) ComposeLogoutFinishedMessage() (error, string) 
 	return composer.compose("LogoutFinished.md", nil)
 }
 
+// ComposeLoginNotFoundMessage answers a confirmation code for which no login waits.
+func (composer *MessageComposer) ComposeLoginNotFoundMessage() (error, string) {
+	return composer.compose("LoginNotFound.md", nil)
+}
+
+// ComposeLoginOfOtherChatMessage answers a confirmation code sent from a chat that did not ask for the login.
+func (composer *MessageComposer) ComposeLoginOfOtherChatMessage() (error, string) {
+	return composer.compose("LoginOfOtherChat.md", nil)
+}
+
 func (composer *MessageComposer) compose(name string, data any) (error, string) {
 	output := bytes.Buffer{}
 	err := composer.templates.ExecuteTemplate(&output, name, data)

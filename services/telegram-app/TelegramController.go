@@ -46,6 +46,7 @@ type TelegramController struct {
 	userRepository                 clientframework.UserRepositoryInterface
 	userLogoutHandler              clientframework.UserLogoutHandlerInterface
 	authorizerClient               authorizerclient.ClientInterface
+	authorizationConfirmer         clientframework.UserAuthorizationConfirmerInterface
 	scoreClient                    scoreclient.ClientInterface
 	welcomeAnonymousDelayedDeleter contracts.DeleterInterface
 
@@ -73,6 +74,7 @@ func NewTelegramController(serviceContainer *clientframework.ServiceContainer, b
 		userRepository:                 serviceContainer.UserRepository,
 		userLogoutHandler:              serviceContainer.UserLogoutHandler,
 		authorizerClient:               serviceContainer.AuthorizerClient,
+		authorizationConfirmer:         serviceContainer.UserAuthorizationConfirmer,
 		scoreClient:                    serviceContainer.ScoreClient,
 		welcomeAnonymousDelayedDeleter: serviceContainer.WelcomeAnonymousDelayedDeleter,
 		rateLimiter:                    newSendRateLimiter(),
@@ -137,6 +139,7 @@ func (controller *TelegramController) Execute(ctx context.Context, wg *sync.Wait
 func (controller *TelegramController) setupRoutes() {
 	controller.bot.Use(controller.traceMiddleware())
 	controller.bot.Use(onlyPrivateChatMiddleware())
+	controller.bot.Use(confirmLoginMiddleware(controller.ConfirmLoginAction))
 	controller.bot.Use(authMiddleware(controller.userRepository))
 	controller.bot.Use(onlyAuthorizedMiddleware(controller.WelcomeAnonymousAction))
 
@@ -196,6 +199,36 @@ func (controller *TelegramController) WelcomeAnonymousAction(c tele.Context) err
 	})
 
 	return nil
+}
+
+// ConfirmLoginAction handles the "/start <confirmation code>" that the deep link of the authorizer sends
+// after a login at KNEU: the student is bound only if the code comes from the chat that asked for the login.
+func (controller *TelegramController) ConfirmLoginAction(c tele.Context) error {
+	trace := getTrace(c)
+	trace.note("action=ConfirmLoginAction")
+
+	endStage := trace.begin("confirm_login")
+	result, err := controller.authorizationConfirmer.Confirm(strconv.FormatInt(c.Chat().ID, 10), c.Message().Payload)
+	endStage()
+	trace.note("login_confirm_result=%d", result)
+
+	if err != nil || result == models.LoginConfirmed {
+		// on success the welcome message is sent by WelcomeAuthorizedAction
+		return err
+	}
+
+	var message string
+	if result == models.LoginOfOtherChat {
+		err, message = controller.composer.ComposeLoginOfOtherChatMessage()
+	} else {
+		err, message = controller.composer.ComposeLoginNotFoundMessage()
+	}
+
+	if err == nil {
+		_, err = controller.send(trace, c.Recipient(), message)
+	}
+
+	return err
 }
 
 func (controller *TelegramController) HandleDeleteTask(task *contracts.DeleteTask) error {

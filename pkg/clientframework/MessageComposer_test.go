@@ -331,6 +331,20 @@ func TestMessageComposer_ComposeLogoutFinishedMessage(t *testing.T) {
 	})
 }
 
+func TestMessageComposer_ComposeLoginMessages(t *testing.T) {
+	composer := NewMessageComposer(MessageComposerConfig{})
+
+	err, message := composer.ComposeLoginNotFoundMessage()
+	assert.NoError(t, err)
+	assert.Equal(t, "Посилання для входу вже недійсне: минуло 30 хвилин або його вже використано. Щоб отримати нове, надішліть /start.", message)
+
+	err, message = composer.ComposeLoginOfOtherChatMessage()
+	assert.NoError(t, err)
+	assert.True(t, strings.HasPrefix(message, "Посилання для входу отримано в іншому Telegram-акаунті"), message)
+	assert.Contains(t, message, "хтось намагався отримати доступ до Ваших оцінок")
+	assert.True(t, strings.HasSuffix(message, "надішліть /start."), message)
+}
+
 func TestNewMessageComposer_PostFilter(t *testing.T) {
 	replacedString := "REPLACED"
 

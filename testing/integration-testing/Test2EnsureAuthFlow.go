@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/vitorsalgado/mocha/v3"
 	"github.com/vitorsalgado/mocha/v3/expect"
+	"mvdan.cc/xurls/v2"
 )
 
 func Test2EnsureAuthFlow(t *testing.T) {
@@ -30,6 +31,14 @@ func Test2EnsureAuthFlow(t *testing.T) {
 	sender := &User{
 		ID:       int64(userId),
 		Username: "testUser2",
+	}
+
+	loginLinkOfOtherChat(t, userId, fakeUser, sender, &User{
+		ID:       test2OtherChatUserId,
+		Username: "testUser2Other",
+	})
+	if t.Failed() {
+		return
 	}
 
 	loginUser(t, userId, fakeUser, sender)
@@ -191,4 +200,63 @@ func Test2EnsureAuthFlow(t *testing.T) {
 
 	// 12. expect Welcome anon message
 	expectAuthorizationMessageAfterResetScope.AssertCalled(t)
+}
+
+// loginLinkOfOtherChat passes the login link of chatId to otherSender, who logs in with it: Telegram then
+// opens the bot with the confirmation code in the chat of otherSender, and nothing is bound.
+func loginLinkOfOtherChat(t *testing.T, chatId int, fakeUser *FakeUser, sender *User, otherSender *User) {
+	logoutUser(chatId)
+
+	catchMessage := &CatchMessagePostAction{}
+	expectAuthorizationMessageScope := mocks.TelegramMockServer.mocha.AddMocks(
+		expectAuthorizationMessage(chatId).PostAction(catchMessage),
+	)
+	defer expectAuthorizationMessageScope.Clean()
+
+	<-mocks.TelegramMockServer.SendUpdate(TelegramUpdate{
+		ID: 12344,
+		Message: &Message{
+			ID:     12344,
+			Sender: sender,
+			Text:   "/start",
+		},
+	})
+
+	expectAuthorizationMessageScope.AssertCalled(t)
+	authUrl := xurls.Relaxed().FindString(catchMessage.Text)
+
+	confirmationCode := mocks.KneuAuthMockServer.EmulateAuthFlow(t, authUrl, fakeUser)
+
+	expectRefusedScope := mocks.TelegramMockServer.mocha.AddMocks(
+		mocha.Post(expect.URLPath("/sendMessage")).
+			Repeat(1).
+			Body(
+				expectMarkdownV2, expectChatId(int(otherSender.ID)),
+				expectjson.JSONPathOptional("text", expect.ToHavePrefix("Посилання для входу отримано в іншому Telegram")),
+			).
+			Reply(getSendMessageSuccessResponse()),
+	)
+	defer expectRefusedScope.Clean()
+
+	sendStartWithCode(otherSender, confirmationCode)
+
+	waitUntilCalled(expectRefusedScope, 10*time.Second)
+	expectRefusedScope.AssertCalled(t)
+
+	// the refused code is used up: the chat that asked for the login cannot confirm it either
+	expectNotFoundScope := mocks.TelegramMockServer.mocha.AddMocks(
+		mocha.Post(expect.URLPath("/sendMessage")).
+			Repeat(1).
+			Body(
+				expectMarkdownV2, expectChatId(chatId),
+				expectjson.JSONPathOptional("text", expect.ToHavePrefix("Посилання для входу вже недійсне")),
+			).
+			Reply(getSendMessageSuccessResponse()),
+	)
+	defer expectNotFoundScope.Clean()
+
+	sendStartWithCode(sender, confirmationCode)
+
+	waitUntilCalled(expectNotFoundScope, 10*time.Second)
+	expectNotFoundScope.AssertCalled(t)
 }
