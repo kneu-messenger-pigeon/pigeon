@@ -111,6 +111,55 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
+		assert.Contains(t, out.String(), "Commit LessonTypesList message \n")
+		assert.NotContains(t, out.String(), "err")
+	})
+
+	t.Run("Emulate commit error", func(t *testing.T) {
+		expectedError := errors.New("expected error")
+
+		out := &bytes.Buffer{}
+		event := events.CurrentYearEvent{
+			Year: 2035,
+		}
+
+		payload, _ := json.Marshal(event)
+		message := kafka.Message{
+			Key:   []byte(events.CurrentYearEventName),
+			Value: payload,
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		redis, redisMock := redismock.NewClientMock()
+
+		currentYearWriter := NewMockWriterInterface(t)
+		currentYearWriter.On("setRedis", redis).Once()
+		currentYearWriter.On("write", &event).Once().Return(nil)
+
+		lessonTypesListWriter := NewMockWriterInterface(t)
+		lessonTypesListWriter.On("setRedis", redis).Once()
+
+		reader := mocks.NewReaderInterface(t)
+		reader.On("FetchMessage", matchContext).Once().Return(func(_ context.Context) kafka.Message {
+			cancel()
+			return message
+		}, nil)
+		reader.On("CommitMessages", matchContext, message).Return(expectedError)
+
+		connector := KafkaToRedisMetaEventsConnector{
+			out:                   out,
+			redis:                 redis,
+			reader:                reader,
+			currentYearWriter:     currentYearWriter,
+			lessonTypesListWriter: lessonTypesListWriter,
+		}
+
+		wg := sync.WaitGroup{}
+		wg.Add(1)
+		connector.execute(ctx, &wg)
+
+		assert.NoError(t, redisMock.ExpectationsWereMet())
+		assert.Contains(t, out.String(), "error: commit CurrentYearEvent message: expected error \n")
 	})
 
 	t.Run("Emulate write error", func(t *testing.T) {
