@@ -10,13 +10,14 @@ notifications together, so a flood of replies holds back the notifications.
 
 Chats that are not logged in get a reply (a login link, or the message that a login to confirm is
 not found) within `anonymousReplyLimiter`:
-- 5 at once to one chat, then one per 30 seconds;
-- 5 a second to all such chats together, so that many accounts cannot hold back the notifications
-  either.
+- 10 at once to one chat, then one per 30 seconds;
+- 5 a second to all such chats together (30 at once), so that many accounts cannot hold back the
+  notifications either.
 
 A refused update is dropped, without a call to the authorizer. A confirmed login is never refused.
 `anonymous_replies_skipped_total{limit="chat"|"total"}` counts the refused replies. In production
-on 2026-12-07/08, one chat got 3 replies at most within a minute.
+on 2026-12-07/08, one chat got 3 replies at most within a minute; the integration test gets 6 in
+one chat within seconds (`Test2EnsureAuthFlow`).
 
 ## Shutdown
 

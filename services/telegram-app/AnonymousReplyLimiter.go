@@ -9,16 +9,19 @@ import (
 
 // The limits of the replies to chats that are not logged in. In production, 2026-12-07/08 (36 hours), 9 such
 // chats got 17 replies and logins, 3 at most within a minute from one chat (/start twice within a second,
-// then the confirmation), and 2 at most within a minute from all of them.
+// then the confirmation), and 2 at most within a minute from all of them. The integration test asks for more:
+// Test2EnsureAuthFlow gets 6 replies in one chat within seconds (/reset and /start twice, a refused code, and
+// an old button after the logout), and tests 3 to 8 log in at the same time, 2 replies each.
 const (
 	// anonymousChatReplyBurst replies at once to one chat, then one per anonymousChatReplyInterval.
-	anonymousChatReplyBurst    = 5
+	anonymousChatReplyBurst    = 10
 	anonymousChatReplyInterval = 30 * time.Second
 
-	// anonymousReplyRate replies per second to all such chats together, up to anonymousReplyBurst at once:
-	// a sixth of sendRateLimit, so that many accounts together cannot hold back the score notifications either.
+	// anonymousReplyRate replies per second to all such chats together, up to anonymousReplyBurst at once
+	// (a second of sendRateLimit): a sixth of sendRateLimit, so that many accounts together cannot hold back
+	// the score notifications either.
 	anonymousReplyRate  = 5
-	anonymousReplyBurst = 10
+	anonymousReplyBurst = sendRateLimit
 
 	// anonymousChatsCleanupInterval is how often the limiters of the chats that are back to a full burst,
 	// which are then the same as new ones, are dropped.
