@@ -52,7 +52,7 @@ func initKafka() error {
 
 		if len(createTopicsConfigs) > 0 {
 			err = conn.CreateTopics(createTopicsConfigs...)
-			fmt.Printf("Create topics error: %v\n", err)
+			fmt.Println(createTopicsResult(len(createTopicsConfigs), err))
 		}
 	}
 
@@ -89,4 +89,13 @@ func waitStartKafka(kafkaHost string) (conn *kafka.Conn, err error) {
 	}
 
 	return nil, errors.New("kafka is not available")
+}
+
+// createTopicsResult is the line that reports the creation of count topics. Loki takes the level of
+// a line from its text: only a failure may say "error".
+func createTopicsResult(count int, err error) string {
+	if err != nil {
+		return fmt.Sprintf("Create topics error: %v", err)
+	}
+	return fmt.Sprintf("Created %d topics", count)
 }

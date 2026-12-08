@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/stretchr/testify/assert"
@@ -96,4 +97,9 @@ func TestInitKafka(t *testing.T) {
 		err := initKafka()
 		assert.Error(t, err)
 	})
+}
+
+func TestCreateTopicsResult(t *testing.T) {
+	assert.Equal(t, "Created 6 topics", createTopicsResult(6, nil))
+	assert.Equal(t, "Create topics error: broker down", createTopicsResult(6, errors.New("broker down")))
 }
