@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"regexp"
+	"strings"
 
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/remote"
@@ -34,7 +35,9 @@ func createChromeContext(chromeWsUrl string) (context.Context, context.CancelFun
 		_, _ = fmt.Fprintln(logFile, logRecord)
 	}
 
-	taskCtx, cancel := chromedp.NewContext(allocCtx, chromedp.WithLogf(logPrint), chromedp.WithDebugf(logPrint))
+	taskCtx, cancel := chromedp.NewContext(
+		allocCtx, chromedp.WithLogf(logPrint), chromedp.WithDebugf(cdpSummaryLogger(logPrint)),
+	)
 
 	return taskCtx, func() {
 		cancel()
@@ -58,4 +61,28 @@ func createDesktopChromeAllocator(headless bool) (context.Context, context.Cance
 	}
 
 	return chromedp.NewExecAllocator(context.Background(), opts...)
+}
+
+// cdpMessageFields are the fields of a DevTools protocol message that say what happened, without
+// what it carried.
+var cdpMessageFields = regexp.MustCompile(`"(id|method)":("[^"]*"|\d+)`)
+
+// cdpSummaryLogger makes the debug logger of chromedp: of each DevTools protocol message it logs only
+// the direction, id and method, and whether it is an error. chrome.log is uploaded as an artifact of
+// the public repository, and the whole messages carry the login and password typed into Dekanat
+// (one Input.dispatchKeyEvent per character), its cookies and session ids, and the pages it returns.
+func cdpSummaryLogger(logPrint func(format string, v ...any)) func(format string, v ...any) {
+	return func(format string, v ...any) {
+		if (format != "<- %s" && format != "-> %s") || len(v) != 1 {
+			logPrint(format, v...)
+			return
+		}
+
+		message := fmt.Sprintf("%s", v[0])
+		fields := cdpMessageFields.FindAllString(message, -1)
+		if strings.Contains(message, `"error":{`) {
+			fields = append(fields, "error")
+		}
+		logPrint("%s %s", format[:2], strings.Join(fields, " "))
+	}
 }
