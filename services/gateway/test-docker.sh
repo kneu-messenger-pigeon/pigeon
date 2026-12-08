@@ -29,3 +29,12 @@ else
   echo "Container $NAME is not healthy"
   exit 1
 fi
+
+# The healthchecks are not in the access log, other requests are
+if docker logs $NAME 2>&1 | grep -q 'GET /healthcheck'; then
+  echo "The healthchecks are in the access log"
+  exit 1
+fi
+docker exec $NAME wget -q -O /dev/null http://127.0.0.1/not-found || true
+docker logs $NAME 2>&1 | grep -q 'GET /not-found'
+echo "The access log has other requests and no healthchecks"
