@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"github.com/DATA-DOG/go-sqlmock"
@@ -11,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"os"
 	"strconv"
-	"syscall"
 	"testing"
 )
 
@@ -40,25 +40,21 @@ func TestRunApp(t *testing.T) {
 		t.Setenv("AWS_REGION", "eu-central-1")
 		t.Setenv("AWS_ENDPOINT_URL", "http://127.0.0.1:1")
 
-		// the importers write to out from their own goroutines, which keep running until they notice the cancellation
+		// the importers write to out from their own goroutines
 		var out syncBuffer
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 		appDone := make(chan struct{})
 		go func() {
-			// runApp handles SIGINT once the event loop has started, and the event loop starts the importers after that,
-			// so wait for the first polls of the importers (this also guarantees the output asserted below)
+			// stop after the first polls of the importers (this also guarantees the output asserted below)
 			out.waitFor("Check new scores changes after", 1, appDone)
 			out.waitFor("Check new lessons created after the lesson", 1, appDone)
-
-			select {
-			case <-appDone: // runApp has already returned, nothing would handle the signal
-			default:
-				_ = syscall.Kill(syscall.Getpid(), syscall.SIGINT)
-			}
+			cancel()
 		}()
 
-		err := runApp(&out)
+		err := runApp(ctx, &out)
 		close(appDone)
-		assert.NoError(t, err, "Expected for TooManyError, got %s", err)
+		assert.NoError(t, err)
 
 		outputString := out.String()
 
@@ -96,7 +92,7 @@ func TestRunApp(t *testing.T) {
 		assert.NoErrorf(t, err, "Failed to change working dir: %s", err)
 
 		var out bytes.Buffer
-		err = runApp(&out)
+		err = runApp(context.Background(), &out)
 		assert.Error(t, err, "Expected for error")
 		assert.Containsf(
 			t, err.Error(), "Error loading .env file",
@@ -110,7 +106,7 @@ func TestRunApp(t *testing.T) {
 		defer os.Unsetenv("DEKANAT_DB_DRIVER_NAME")
 
 		var out bytes.Buffer
-		err := runApp(&out)
+		err := runApp(context.Background(), &out)
 
 		expectedError := "sql: unknown driver \"dummy-not-exist\" (forgotten import?)"
 
@@ -153,6 +149,16 @@ func TestMakeEventLoop(t *testing.T) {
 	assert.IsType(t, &DeletedScoresImporter{}, eventloop.deletedScoresImporter, "Expected for DeletedScoresImporter type")
 
 	assert.IsType(t, &CurrentYearWatcher{}, eventloop.currentYearWatcher, "Expected for CurrentYearWatcher type")
+
+	// the reader of the year watcher and the writers of the importers are closed once the loops have stopped
+	if assert.Len(t, eventloop.kafkaClients, 3) {
+		assert.Same(t, eventloop.currentYearWatcher.(*CurrentYearWatcher).reader, eventloop.kafkaClients[0])
+		assert.Same(t, eventloop.createdLessonsImporter.(*CreatedLessonsImporter).writer, eventloop.kafkaClients[1])
+		assert.Same(t, eventloop.editedLessonsImporter.(*EditedLessonsImporter).writer, eventloop.kafkaClients[1])
+		assert.Same(t, eventloop.updatedScoresImporter.(*UpdatedScoresImporter).writer, eventloop.kafkaClients[2])
+		assert.Same(t, eventloop.deletedScoresImporter.(*DeletedScoresImporter).writer, eventloop.kafkaClients[2])
+	}
+	defer eventloop.close()
 
 	createdLessonsImporter := eventloop.createdLessonsImporter.(*CreatedLessonsImporter)
 	assert.Equal(t, eventloop.out, createdLessonsImporter.out, "Expected for same out")

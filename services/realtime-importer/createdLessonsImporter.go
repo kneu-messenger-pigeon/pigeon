@@ -63,7 +63,6 @@ func (importer *CreatedLessonsImporter) Execute(context context.Context) {
 
 		select {
 		case <-context.Done():
-			close(importer.confirmedChan())
 			return
 
 		case <-nextRequiredTick:

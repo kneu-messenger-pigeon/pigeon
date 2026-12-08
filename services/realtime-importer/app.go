@@ -24,7 +24,9 @@ const ExitCodeMainError = 1
 var defaultPollInterval = time.Second * 3
 var defaultForcePollInterval = time.Minute * 30
 
-func runApp(out io.Writer) error {
+// runApp runs the event loop until ctx is done or one of its loops stops, then closes the Kafka clients
+// and the connections to the DB.
+func runApp(ctx context.Context, out io.Writer) error {
 	var awsCfg aws.Config
 	var primaryDekanatDbPool [ConnectionPoolSize]*sql.DB
 
@@ -55,8 +57,9 @@ func runApp(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	MakeEventLoop(out, &primaryDekanatDbPool, &appConfig, awsCfg).execute()
-	return nil
+	eventLoop := MakeEventLoop(out, &primaryDekanatDbPool, &appConfig, awsCfg)
+	defer eventLoop.close()
+	return eventLoop.execute(ctx)
 }
 
 func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig *Config, awsCfg aws.Config) *EventLoop {
@@ -162,6 +165,8 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 		updatedScoresImporter:  updatedScoresImporter,
 		deletedScoresImporter:  deletedScoresImporter,
 		currentYearWatcher:     currentYearWatcher,
+		// the reader first: it leaves its consumer group, then the writers write what they were given
+		kafkaClients: []io.Closer{currentYearWatcher.reader, lessonsWriter, scoresWriter},
 	}
 
 	return &eventLoop

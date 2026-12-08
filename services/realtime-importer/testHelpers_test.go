@@ -47,11 +47,7 @@ func runExecute[T any](execute func(context.Context), confirmed <-chan T, until 
 		var events []T
 		for {
 			select {
-			case event, ok := <-confirmed:
-				if !ok { // CreatedLessonsImporter closes the channel on exit
-					confirmed = nil
-					continue
-				}
+			case event := <-confirmed:
 				events = append(events, event)
 
 			case <-done:
