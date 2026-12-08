@@ -32,6 +32,7 @@ require (
 	google.golang.org/protobuf v1.36.12
 	gopkg.in/telebot.v4 v4.0.1
 	mvdan.cc/xurls/v2 v2.7.0
+	rsc.io/qr v0.2.0
 )
 
 require (

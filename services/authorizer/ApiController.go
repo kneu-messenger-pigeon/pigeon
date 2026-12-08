@@ -37,6 +37,8 @@ type ApiController struct {
 	oauthRedirectUrl string
 
 	countCache *countCache
+
+	shownLogins *shownLoginCache
 }
 
 func (controller *ApiController) setupRouter() *gin.Engine {
@@ -44,6 +46,7 @@ func (controller *ApiController) setupRouter() *gin.Engine {
 
 	completeUri := "/complete"
 	controller.oauthRedirectUrl = controller.config.publicUrl + completeUri
+	controller.shownLogins = newShownLoginCache()
 
 	router.SetHTMLTemplate(
 		template.Must(template.New("").ParseFS(templates, "templates/*.html")),
@@ -124,6 +127,17 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 		return
 	}
 
+	// a reload of the page that the login showed: its KNEU code is spent, so show the page again
+	if confirmationCode, shown := controller.shownLogins.Get(state, code, time.Now()); shown {
+		confirmPageShownAgainTotal.Inc()
+		if confirmationCode == "" {
+			controller.errorResponse(c, "Час на підтвердження входу минув. Отримайте нове посилання, надіславши боту команду /start")
+		} else {
+			controller.confirmLoginPage(c, authOptionsClaims, confirmationCode)
+		}
+		return
+	}
+
 	tokenResponse, err = controller.oauthClient.GetOauthToken(controller.oauthRedirectUrl, code)
 	if err != nil {
 		fmt.Fprintf(controller.out, "Failed to get token: %s\n", err.Error())
@@ -167,27 +181,16 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 		authErrorFailFinishAuthTotal.Inc()
 		return
 	} else {
-		controller.successRedirect(c, authOptionsClaims, confirmationCode)
+		controller.shownLogins.Set(state, code, confirmationCode, time.Now())
+		controller.confirmLoginPage(c, authOptionsClaims, confirmationCode)
 	}
 }
 
 // isConfirmRedirectUri tells whether the login can be confirmed through the redirect URI: a Telegram deep
-// link of the bot (https://t.me/<bot>?start), to which successRedirect adds the confirmation code.
+// link of the bot (https://t.me/<bot>?start), to which confirmLoginPage adds the confirmation code.
 func isConfirmRedirectUri(redirectUri string) bool {
 	parsed, err := url.Parse(redirectUri)
 	return err == nil && parsed.Scheme == "https" && parsed.Host == "t.me" && parsed.Query().Has("start")
-}
-
-// successRedirect sends the browser to the client with the confirmation code of the login: the deep link
-// opens the bot, which binds the student only if the code comes from the chat that asked for the login.
-func (controller *ApiController) successRedirect(c *gin.Context, claims authorizerapi.AuthOptionsClaims, confirmationCode string) {
-	// parseState accepts only a state whose redirect URI passes isConfirmRedirectUri, so it parses
-	redirectUri, _ := url.Parse(claims.RedirectUri)
-	query := redirectUri.Query()
-	query.Set("start", confirmationCode)
-	redirectUri.RawQuery = query.Encode()
-
-	c.Redirect(http.StatusFound, redirectUri.String())
 }
 
 func (controller *ApiController) responseWithAdminAuthFrom(c *gin.Context, state string) {
@@ -225,7 +228,7 @@ func (controller *ApiController) completeAdminAuth(c *gin.Context) {
 				Gender:     events.UnknownGender,
 			})
 			if err == nil {
-				controller.successRedirect(c, authOptionsClaims, confirmationCode)
+				controller.confirmLoginPage(c, authOptionsClaims, confirmationCode)
 				return
 			}
 		}

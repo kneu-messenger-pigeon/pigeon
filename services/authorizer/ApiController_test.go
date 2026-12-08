@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -184,7 +185,7 @@ func TestCompleteAuth(t *testing.T) {
 				UserId:      userId,
 			}
 
-			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
+			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil).Once()
 
 			userMeResponse := kneu.UserMeResponse{
 				Id:           userId,
@@ -200,7 +201,7 @@ func TestCompleteAuth(t *testing.T) {
 				TeacherId:    0,
 				DepartmentId: 0,
 			}
-			apiClient.On("GetUserMe").Return(userMeResponse, nil)
+			apiClient.On("GetUserMe").Return(userMeResponse, nil).Once()
 
 			payload, _ := json.Marshal(events.UserAuthorizedEvent{
 				Client:       client,
@@ -217,7 +218,7 @@ func TestCompleteAuth(t *testing.T) {
 				Value: payload,
 			}
 			var codeHash string
-			writer.On("WriteMessages", context.Background(), matchLoginMessage(expectedMessage, &codeHash)).Return(nil)
+			writer.On("WriteMessages", context.Background(), matchLoginMessage(expectedMessage, &codeHash)).Return(nil).Once()
 
 			controller := &ApiController{
 				out:         &bytes.Buffer{},
@@ -251,7 +252,47 @@ func TestCompleteAuth(t *testing.T) {
 
 			router.ServeHTTP(w, req)
 
-			assertConfirmRedirect(t, w, codeHash)
+			confirmationCode := assertConfirmPage(t, w, codeHash)
+
+			// a reload: the same page, without KNEU, whose code is spent, and without a second login
+			shownAgainBefore := confirmPageShownAgainTotal.Get()
+			w = httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, confirmationCode, assertConfirmPage(t, w, codeHash))
+			assert.Equal(t, shownAgainBefore+1, confirmPageShownAgainTotal.Get())
+		})
+
+		t.Run("reload_after_code_expired", func(t *testing.T) {
+			code := "qwerty1234"
+
+			controller := &ApiController{
+				out:         &bytes.Buffer{},
+				writer:      mocks.NewWriterInterface(t),
+				config:      config,
+				oauthClient: kneuMocks.NewOauthClientInterface(t),
+				countCache:  NewCountCache(1),
+			}
+			router := controller.setupRouter()
+
+			state, _ := controller.buildState(authorizerapi.AuthOptionsClaims{
+				RegisteredClaims: jwt.RegisteredClaims{
+					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
+				},
+				Client:       "telegram",
+				ClientUserId: "999",
+				RedirectUri:  testBotDeepLink,
+			})
+			shownAt := time.Now().Add(-events.ConfirmationCodeLifetime)
+			controller.shownLogins.Set(state, code, events.NewConfirmationCode(), shownAt)
+
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodGet, "/complete?code="+code+"&state="+state, nil)
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), "Час на підтвердження входу минув")
+			assert.NotContains(t, w.Body.String(), "t.me")
 		})
 
 		t.Run("success_admin", func(t *testing.T) {
@@ -826,7 +867,9 @@ func TestCompleteAdminAuth(t *testing.T) {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 		router.ServeHTTP(w, req)
-		assertConfirmRedirect(t, w, codeHash)
+		assertConfirmPage(t, w, codeHash)
+		// the CSP of the admin form gives way to the one of the page
+		assert.Contains(t, w.Header().Get("Content-Security-Policy"), "style-src 'nonce-")
 	})
 
 	t.Run("empty_student_id", func(t *testing.T) {
@@ -905,14 +948,34 @@ func matchLoginMessage(expected kafka.Message, codeHash *string) any {
 	})
 }
 
-// assertConfirmRedirect checks that the login redirects to the bot with the confirmation code whose hash
-// its event carries.
-func assertConfirmRedirect(t *testing.T, w *httptest.ResponseRecorder, codeHash string) {
-	assert.Equal(t, http.StatusFound, w.Code)
+// confirmButtonPattern finds the deep link of the button on the page that asks to confirm the login.
+var confirmButtonPattern = regexp.MustCompile(`<a class="button" href="https://t\.me/test_bot\?start=([^"]*)"`)
 
-	location := w.Header().Get("Location")
-	code, found := strings.CutPrefix(location, testBotDeepLink+"=")
-	assert.True(t, found, location)
+// assertConfirmPage checks that the login shows the page that asks to confirm it in the bot, with the
+// confirmation code whose hash the login event carries, and returns the code.
+func assertConfirmPage(t *testing.T, w *httptest.ResponseRecorder, codeHash string) (code string) {
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "no-store", w.Header().Get("Cache-Control"))
+	assert.Equal(t, "no-referrer", w.Header().Get("Referrer-Policy"))
+	csp := w.Header().Get("Content-Security-Policy")
+	assert.Contains(t, csp, "default-src 'none'")
+	assert.NotContains(t, csp, "script-src")
+
+	body := w.Body.String()
+	assert.Contains(t, body, "Підтвердити в Telegram")
+	assert.NotContains(t, body, "<script")
+	nonce := regexp.MustCompile(`<style nonce="([^"]+)">`).FindStringSubmatch(body)
+	if assert.NotNil(t, nonce, body) {
+		assert.Contains(t, csp, "style-src 'nonce-"+nonce[1]+"'")
+	}
+	assert.Contains(t, body, `<svg class="qr"`)
+
+	match := confirmButtonPattern.FindStringSubmatch(body)
+	if !assert.NotNil(t, match, body) {
+		return ""
+	}
+	code = match[1]
 	assert.True(t, events.IsConfirmationCode(code), code)
 	assert.Equal(t, events.ConfirmationCodeHash(code), codeHash)
+	return code
 }
