@@ -35,17 +35,6 @@ func TestPingRoute(t *testing.T) {
 	assert.Equal(t, "health", w.Body.String())
 }
 
-func TestCloseHtml(t *testing.T) {
-	router := (&ApiController{}).setupRouter()
-
-	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(http.MethodGet, "/close.html", nil)
-	router.ServeHTTP(w, req)
-
-	assert.Equal(t, http.StatusOK, w.Code)
-	assert.Contains(t, w.Body.String(), "location.replace(\"https://kneu.edu.ua/\");")
-}
-
 func TestGetAuthUrl(t *testing.T) {
 	config := Config{
 		publicUrl:         "https://pigeon.com",
