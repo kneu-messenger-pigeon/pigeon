@@ -108,7 +108,7 @@ func TestEventLoopExecute(t *testing.T) {
 		err := eventLoop.execute(context.Background())
 
 		assert.Error(t, err)
-		assert.Equal(t, expectedError, err)
+		assert.ErrorIs(t, err, expectedError)
 		metaEventbus.AssertExpectations(t)
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)

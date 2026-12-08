@@ -6,11 +6,11 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"io"
-	"time"
 )
 
 const ScoreChangedEventProcessorCount = 6
@@ -32,9 +32,10 @@ type ServiceContainer struct {
 func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 	redisClient := redis.NewClient(config.redisOptions)
 
-	kafkaDialer := &kafka.Dialer{
-		Timeout:   config.kafkaTimeout,
-		DualStack: kafka.DefaultDialer.DualStack,
+	kafkaConnection := kafkaconsumer.Connection{
+		Host:     config.kafkaHost,
+		Timeout:  config.kafkaTimeout,
+		Attempts: config.kafkaAttempts,
 	}
 
 	container := &ServiceContainer{}
@@ -84,30 +85,10 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 			repository:       container.UserRepository,
 			serviceContainer: container,
 		},
-		reader: kafka.NewReader(
-			kafka.ReaderConfig{
-				Brokers:     []string{config.kafkaHost},
-				GroupID:     config.clientName,
-				Topic:       events.AuthorizedUsersTopic,
-				MinBytes:    10,
-				MaxBytes:    10e3,
-				MaxWait:     time.Second,
-				MaxAttempts: config.kafkaAttempts,
-				Dialer:      kafkaDialer,
-			},
-		),
+		reader: kafkaconsumer.NewReader(kafkaConnection, config.clientName, events.AuthorizedUsersTopic),
 	}
 
-	scoreChangesReaderConfig := kafka.ReaderConfig{
-		Brokers:     []string{config.kafkaHost},
-		GroupID:     config.clientName,
-		Topic:       events.ScoresChangesFeedTopic,
-		MinBytes:    10,
-		MaxBytes:    10e3,
-		MaxWait:     time.Second,
-		MaxAttempts: config.kafkaAttempts,
-		Dialer:      kafkaDialer,
-	}
+	scoreChangesReaderConfig := kafkaconsumer.NewReaderConfig(kafkaConnection, config.clientName, events.ScoresChangesFeedTopic)
 
 	for i := 0; i < len(container.ScoreChangedEventProcessorPool); i++ {
 		container.ScoreChangedEventProcessorPool[i] = &KafkaConsumerProcessor{

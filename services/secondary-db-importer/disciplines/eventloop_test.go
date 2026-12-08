@@ -77,7 +77,7 @@ func TestEventLoopExecute(t *testing.T) {
 		err := eventLoop.execute(context.Background())
 
 		assert.Error(t, err)
-		assert.Equal(t, expectedError, err)
+		assert.ErrorIs(t, err, expectedError)
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
 
@@ -141,11 +141,11 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.AssertExpectations(t)
 	})
 
-	t.Run("process one ignore message", func(t *testing.T) {
-		event := events.SecondaryDbScoreProcessedEvent{}
-		payload, _ := json.Marshal(event)
+	t.Run("skip an event with no start time", func(t *testing.T) {
+		out.Reset()
+		payload, _ := json.Marshal(events.SecondaryDbLoadedEvent{Year: expectedYear})
 		message := kafka.Message{
-			Key:   []byte(events.SecondaryDbScoreProcessedEventName),
+			Key:   []byte(events.SecondaryDbLoadedEventName),
 			Value: payload,
 		}
 
@@ -169,6 +169,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.AssertNotCalled(t, "execute")
 
 		assert.Equal(t, breakLoopError, err)
+		assert.Contains(t, out.String(), "Zero start time, skip event "+events.SecondaryDbLoadedEventName+"\n")
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
 	})

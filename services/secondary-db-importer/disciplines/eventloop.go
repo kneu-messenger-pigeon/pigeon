@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
 	"github.com/segmentio/kafka-go"
 	"io"
 	"time"
@@ -16,29 +17,28 @@ type EventLoop struct {
 	importer ImporterInterface
 }
 
-func (eventLoop EventLoop) execute(ctx context.Context) (err error) {
-	for {
-		var m kafka.Message
-		m, err = eventLoop.reader.FetchMessage(ctx)
-		if err != nil {
-			return
-		}
-
-		startDatetime, endDatetime, year := eventLoop.getDatetimeRangeFromEvent(m)
-		if startDatetime.IsZero() {
-			fmt.Fprintf(eventLoop.out, "Zero start time, skip event %s\n", m.Key)
-		} else {
-			err = eventLoop.importer.execute(startDatetime, endDatetime, year)
-			if err != nil {
-				return err
-			}
-		}
-
-		err = eventLoop.reader.CommitMessages(context.Background(), m)
-		if err != nil {
-			return
-		}
+func (eventLoop EventLoop) execute(ctx context.Context) error {
+	consumer := kafkaconsumer.Consumer{
+		Name:   fmt.Sprintf("%T", eventLoop),
+		Out:    eventLoop.out,
+		Reader: eventLoop.reader,
+		Handlers: map[string]kafkaconsumer.Handler{
+			events.SecondaryDbLoadedEventName: eventLoop.handle,
+			events.CurrentYearEventName:       eventLoop.handle,
+		},
+		// an error ends the loop: the process exits, and the message is fetched again after the restart
+		StopOnError: true,
 	}
+	return consumer.Run(ctx)
+}
+
+func (eventLoop EventLoop) handle(m kafka.Message) error {
+	startDatetime, endDatetime, year := eventLoop.getDatetimeRangeFromEvent(m)
+	if startDatetime.IsZero() {
+		fmt.Fprintf(eventLoop.out, "Zero start time, skip event %s\n", m.Key)
+		return nil
+	}
+	return eventLoop.importer.execute(startDatetime, endDatetime, year)
 }
 
 func (eventLoop EventLoop) getDatetimeRangeFromEvent(m kafka.Message) (time.Time, time.Time, int) {

@@ -96,8 +96,8 @@ func TestExecuteCurrentYearWatcher(t *testing.T) {
 		actualYear := currentYearWatcher.GetYear()
 		assert.Equal(t, expectedYear, actualYear)
 
-		stringOutput := out.String()
-		assert.NotContains(t, stringOutput, expectedError.Error())
+		// a failed commit is logged
+		assert.Contains(t, out.String(), "Year watcher error: commit "+events.SecondaryDbLoadedEventName+"-2026 message: expected error \n")
 
 		reader.AssertExpectations(t)
 		storage.AssertExpectations(t)

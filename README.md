@@ -12,6 +12,7 @@ packages of `pkg/` are the code they share.
 | Directory | What it holds |
 | --- | --- |
 | `pkg/events` | Kafka events and topic names shared by all services |
+| `pkg/kafkaconsumer` | The consume loop and reader config of the Kafka consumers |
 | `pkg/dekanatevents` | Events captured from the Dekanat web UI |
 | `pkg/scoreapi` | Types of the score-storage API |
 | `pkg/scoreclient` | Client of score-storage |
