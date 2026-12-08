@@ -88,10 +88,7 @@ func main() {
 
 		if err == nil && len(runningServices) > 0 && len(unhealthyServices) == 0 && len(exitedServices) == 0 {
 			errorCount = 0
-			_, err = httpClient.Post(
-				healthCheckSuccessPingUrl, contentType,
-				strings.NewReader(strings.Join(runningServices, "\n")),
-			)
+			err = ping(httpClient, healthCheckSuccessPingUrl, strings.Join(runningServices, "\n"))
 		} else {
 			errorCount++
 
@@ -105,10 +102,7 @@ func main() {
 			)
 
 			if errorCount >= errorThreshold {
-				_, err = httpClient.Post(
-					healthCheckErrorPingUrl, contentType,
-					strings.NewReader(errorString),
-				)
+				err = ping(httpClient, healthCheckErrorPingUrl, errorString)
 			}
 		}
 
@@ -123,6 +117,16 @@ func main() {
 		case <-ticker.C:
 		}
 	}
+}
+
+// ping posts body to url. It closes the response: an unclosed body keeps its connection, and the goroutines
+// of the connection, open for good.
+func ping(client *http.Client, url string, body string) error {
+	response, err := client.Post(url, contentType, strings.NewReader(body))
+	if err == nil {
+		_ = response.Body.Close()
+	}
+	return err
 }
 
 type IgnoreServices []string
