@@ -31,10 +31,14 @@ else
 fi
 
 # The healthchecks are not in the access log, other requests are
-if docker logs $NAME 2>&1 | grep -q 'GET /healthcheck'; then
+docker exec $NAME wget -q -O /dev/null http://127.0.0.1/authorizer/healthcheck || true
+# An access log line has the status after the request; an error log line ends the request with a quote and a comma
+if docker logs $NAME 2>&1 | grep -E '"GET /(authorizer/)?healthcheck HTTP/[0-9.]+" [0-9]'; then
   echo "The healthchecks are in the access log"
   exit 1
 fi
 docker exec $NAME wget -q -O /dev/null http://127.0.0.1/not-found || true
 docker logs $NAME 2>&1 | grep -q 'GET /not-found'
+docker exec $NAME wget -q -O /dev/null http://127.0.0.1/authorizer/not-found || true
+docker logs $NAME 2>&1 | grep -qE '"GET /authorizer/not-found HTTP/[0-9.]+" [0-9]'
 echo "The access log has other requests and no healthchecks"
