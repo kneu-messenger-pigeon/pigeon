@@ -357,11 +357,9 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 		)
 		dbMock.ExpectRollback()
 
+		// the write fails: the watermark stays, in memory and in the state file
 		fileStorageMock := fileStorageMocks.NewInterface(t)
 		fileStorageMock.On("Get").Once().Return(timeToBytes(lastRegDate), nil)
-		fileStorageMock.On(
-			"Set", timeToBytes(expectedEvent.Parts[0].UpdatedAt),
-		).Once().Return(nil)
 
 		writerMock := eventsMocks.NewWriterInterface(t)
 		writerMock.On(
@@ -391,6 +389,9 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
 
 		writerMock.AssertExpectations(t)
+		fileStorageMock.AssertExpectations(t)
+		fileStorageMock.AssertNotCalled(t, "Set", mock.Anything)
+		assert.True(t, lastRegDate.Equal(updatedLessonsImporter.getLastRegDate()), "the watermark has moved")
 
 		assert.Contains(t, out.String(), "Error with fetching score: sql")
 		assert.Contains(t, out.String(), expectedError.Error())

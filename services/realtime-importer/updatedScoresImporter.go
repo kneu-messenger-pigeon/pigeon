@@ -315,9 +315,13 @@ func (importer *UpdatedScoresImporter) pullUpdatedScores(queue []dekanatevents.S
 	// The watermark and the lesson timestamps follow every row read, held or not: a poll that holds all its groups
 	// must still move past its rows and confirm the edit events they satisfy, as the next poll sends the held groups.
 	// Without rows read, setLastRegDate has nothing to change.
-	err = importer.setLastRegDate(nextLastRegDate)
-	if err == nil && len(messages) != 0 {
+	// Kafka gets the scores before the watermark moves past their rows, in memory and in the state file: a failed
+	// or cut write leaves the rows to the next poll, or to the next start, instead of losing them.
+	if len(messages) != 0 {
 		err = importer.writer.WriteMessages(context.Background(), messages...)
+	}
+	if err == nil {
+		err = importer.setLastRegDate(nextLastRegDate)
 	}
 	if err == nil {
 		var lessonId uint
