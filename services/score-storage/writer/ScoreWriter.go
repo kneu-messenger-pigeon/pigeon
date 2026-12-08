@@ -18,6 +18,10 @@ const scoreWriterScriptName = "ScoreWriter.lua"
 // scoreUnchanged is what ScoreWriter.lua returns for a half that matched the stored state.
 const scoreUnchanged = "="
 
+// scoreStale is what ScoreWriter.lua returns for a half that it rejected: it differs from the stored state
+// and was updated before it.
+const scoreStale = "<"
+
 //go:embed ScoreWriter.lua
 var scoreWriterScriptSource string
 
@@ -53,6 +57,7 @@ func (writer *ScoreWriter) write(s any) error {
 		fmt.Sprintf("%d:discipline_semester_updated_at:%d", event.Year, event.DisciplineId),
 		fmt.Sprintf("%d:%d:student_disciplines:%d", event.Year, event.Semester, event.StudentId),
 		ScoreChangesOutboxKey,
+		getScoreVersionsKey(event.Year, event.Semester, event.StudentId, event.DisciplineId),
 	}
 
 	// the outbox entry keeps the event, to make the change event of it after a restart
@@ -66,6 +71,7 @@ func (writer *ScoreWriter) write(s any) error {
 
 	// The script compares and writes all halves of the event in one round trip, atomically:
 	// no other writer changes the student's scores between its read and its write, so there is nothing to retry.
+	// It rejects a half older than the stored state, by the update times it keeps next to the scores.
 	// It adds the change to the outbox in the same step, so a change written to Redis is never lost to the feed.
 	reply, err := scoreWriterScript.Run(context.Background(), writer.redis, keys, args...).StringSlice()
 	if err == nil && len(reply) != 1+len(event.Parts) {
@@ -78,6 +84,7 @@ func (writer *ScoreWriter) write(s any) error {
 	}
 
 	outboxId, storedValues := reply[0], reply[1:]
+	countStaleScores(event.ScoreSource, storedValues)
 	if changes := scoreChanges(event.Parts, storedValues); len(changes) != 0 {
 		writer.scoresChangesFeedWriter.addToQueue(events.ScoreChangedEvent{
 			ScoreHeader: event.ScoreHeader,
@@ -85,6 +92,13 @@ func (writer *ScoreWriter) write(s any) error {
 		}, outboxId)
 	}
 	return nil
+}
+
+// getScoreVersionsKey is the hash, next to the student's discipline scores, of the update times of the halves'
+// stored states: what ScoreWriter.lua judges an event's halves by. Only the writer reads it; it starts with the year,
+// so the change of the year deletes it with the scores.
+func getScoreVersionsKey(year int, semester uint8, studentId uint, disciplineId uint) string {
+	return fmt.Sprintf("%d:%d:score_versions:%d:%d", year, semester, studentId, disciplineId)
 }
 
 // getScoreLessonKey is the field of a half in the student's discipline scores hash:
@@ -120,7 +134,7 @@ func makeStoredScoreValue(storedValue float64, storedIsDeleted bool) events.Scor
 func scoreChanges(parts []events.ScorePart, storedValues []string) []events.ScorePartChange {
 	var changes []events.ScorePartChange
 	for i, storedValue := range storedValues {
-		if storedValue != scoreUnchanged {
+		if storedValue != scoreUnchanged && storedValue != scoreStale {
 			// the script has checked that a stored value is a number; "" means that there was none
 			storedFloat, _ := strconv.ParseFloat(storedValue, 64)
 			changes = append(changes, events.ScorePartChange{
