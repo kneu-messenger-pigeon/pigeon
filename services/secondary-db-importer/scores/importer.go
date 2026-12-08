@@ -198,12 +198,16 @@ func (importer *ScoresImporter) executeImportTask(task ImportTask) (err error) {
 	writeMessages(importer.writeThreshold)
 	addMessage(folder.Flush())
 	writeMessages(0)
+	// Loki takes the level from the text: only a failed import may say "error".
+	errText := ""
+	if err != nil {
+		errText = fmt.Sprintf(", error: %v", err)
+	}
 	fmt.Fprintf(
 		importer.out,
-		"Finish import scores for interval %s - %s: imported %d scores as %d events (err: %v) in %d ms. \n",
+		"Finish import scores for interval %s - %s: imported %d scores as %d events in %d ms%s. \n",
 		task.startDatetime.Format(dateFormat), task.endDatetime.Format(dateFormat),
-		i, eventCount, err,
-		int(time.Since(syncedAt).Milliseconds()),
+		i, eventCount, int(time.Since(syncedAt).Milliseconds()), errText,
 	)
 
 	return

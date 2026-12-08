@@ -69,6 +69,61 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
+		assert.Contains(t, out.String(), "*writer.MockWriterInterface Commit 2 messages \n")
+		assert.NotContains(t, out.String(), "err")
+	})
+
+	t.Run("Emulate commit error", func(t *testing.T) {
+		expectedError := errors.New("expected error")
+
+		out := &bytes.Buffer{}
+
+		event := events.DisciplineEvent{
+			Year: 2035,
+			Discipline: events.Discipline{
+				Id:   1,
+				Name: "test discipline name",
+			},
+		}
+
+		payload, _ := json.Marshal(event)
+		message := kafka.Message{
+			Key:   []byte(events.DisciplineEventName),
+			Value: payload,
+		}
+
+		ctx, cancel := context.WithCancel(context.Background())
+
+		redis, redisMock := redismock.NewClientMock()
+
+		writer := NewMockWriterInterface(t)
+		writer.On("setRedis", redis).Once()
+		writer.On("write", &event).Once().Return(nil)
+		writer.On("getExpectedMessageKey").Return(events.DisciplineEventName)
+		writer.On("getExpectedEventType").Return(&events.DisciplineEvent{})
+
+		reader := mocks.NewReaderInterface(t)
+
+		reader.On("FetchMessage", matchContext).Once().Return(func(_ context.Context) kafka.Message {
+			cancel()
+			return message
+		}, nil)
+
+		reader.On("CommitMessages", matchContext, message).Return(expectedError)
+
+		connector := KafkaToRedisConnector{
+			out:    out,
+			redis:  redis,
+			reader: reader,
+			writer: writer,
+		}
+
+		wg := sync.WaitGroup{}
+		wg.Add(1)
+		connector.execute(ctx, &wg)
+
+		assert.NoError(t, redisMock.ExpectationsWereMet())
+		assert.Contains(t, out.String(), "*writer.MockWriterInterface error: commit 1 messages: expected error \n")
 	})
 
 	t.Run("Emulate write error", func(t *testing.T) {

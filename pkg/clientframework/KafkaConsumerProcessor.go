@@ -66,9 +66,12 @@ func (processor *KafkaConsumerProcessor) Execute(ctx context.Context, wg *sync.W
 			if err == nil {
 				err = processor.reader.CommitMessages(context.Background(), messagesToCommit...)
 			}
-			_, _ = fmt.Fprintf(processor.out, "%T Commit %d messages (err: %v) \n", processor.handler, len(messagesToCommit), err)
+			// Loki takes the level from the text: a success line must not say "err", a failure is logged below.
 			if err == nil {
+				_, _ = fmt.Fprintf(processor.out, "%T Commit %d messages \n", processor.handler, len(messagesToCommit))
 				messagesToCommit = []kafka.Message{}
+			} else {
+				err = fmt.Errorf("commit %d messages: %w", len(messagesToCommit), err)
 			}
 		}
 

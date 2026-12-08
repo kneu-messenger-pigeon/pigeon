@@ -227,6 +227,23 @@ func TestGetDatetimeRangeFromEvent(t *testing.T) {
 		assert.Equal(t, year, event.Year)
 	})
 
+	t.Run("Check invalid events", func(t *testing.T) {
+		for _, key := range []string{events.SecondaryDbLoadedEventName, events.CurrentYearEventName} {
+			out.Reset()
+			message := kafka.Message{
+				Key:   []byte(key),
+				Value: []byte("not json"),
+			}
+
+			actualStartDatetime, actualEndDatetime, year := eventLoop.getDatetimeRangeFromEvent(message)
+
+			assert.True(t, actualStartDatetime.IsZero(), key)
+			assert.True(t, actualEndDatetime.IsZero(), key)
+			assert.Empty(t, year, key)
+			assert.Contains(t, out.String(), "error: invalid character", key)
+		}
+	})
+
 	t.Run("Check Ignore Event", func(t *testing.T) {
 		event := events.SecondaryDbScoreProcessedEvent{}
 		payload, _ := json.Marshal(event)

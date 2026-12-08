@@ -3,6 +3,7 @@ package clientframework
 import (
 	"bytes"
 	"context"
+	"errors"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -43,4 +44,31 @@ func TestUserCountMetricsSyncer_Execute(t *testing.T) {
 
 	assert.Equal(t, expectCount, userCount.Get())
 	userRepository.AssertNumberOfCalls(t, "GetUserCount", 2)
+}
+
+func TestUserCountMetricsSyncer_ExecuteError(t *testing.T) {
+	expectedError := errors.New("expected error")
+	previousCount := userCount.Get()
+
+	userRepository := mocks.NewUserRepositoryInterface(t)
+	userRepository.On("GetUserCount", mock.Anything).Return(uint64(0), expectedError).Once()
+
+	out := &bytes.Buffer{}
+	userCountMetricsSyncer := UserCountMetricsSyncer{
+		out:            out,
+		userRepository: userRepository,
+	}
+
+	userSyncInterval = time.Minute
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	wg := &sync.WaitGroup{}
+	wg.Add(1)
+	userCountMetricsSyncer.Execute(ctx, wg)
+	wg.Wait()
+
+	assert.Equal(t, previousCount, userCount.Get())
+	assert.Contains(t, out.String(), "UserCountMetricsSyncer error: expected error")
 }

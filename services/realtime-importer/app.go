@@ -45,7 +45,11 @@ func runApp(out io.Writer) error {
 		startTime := time.Now()
 		primaryDekanatDbPool, err = createConnectionPool(&appConfig)
 		defer closeConnectionPool(primaryDekanatDbPool)
-		fmt.Fprintf(out, "done in %d ms (err: %v) \n", time.Since(startTime).Milliseconds(), err)
+		if err == nil {
+			fmt.Fprintf(out, "done in %d ms \n", time.Since(startTime).Milliseconds())
+		} else {
+			fmt.Fprintf(out, "error after %d ms: %v \n", time.Since(startTime).Milliseconds(), err)
+		}
 	}
 
 	if err != nil {

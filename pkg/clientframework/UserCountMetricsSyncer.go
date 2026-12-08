@@ -25,13 +25,11 @@ func (s *UserCountMetricsSyncer) Execute(ctx context.Context, wg *sync.WaitGroup
 syncerLoop:
 	for {
 		repositoryUserCount, err := s.userRepository.GetUserCount(ctx)
-		_, _ = fmt.Fprintf(
-			s.out,
-			"UserCountMetricsSyncer: %d (err: %v) \n", repositoryUserCount, err,
-		)
-
 		if err == nil {
+			_, _ = fmt.Fprintf(s.out, "UserCountMetricsSyncer: %d \n", repositoryUserCount)
 			userCount.Set(repositoryUserCount)
+		} else {
+			_, _ = fmt.Fprintf(s.out, "UserCountMetricsSyncer error: %v \n", err)
 		}
 
 		select {

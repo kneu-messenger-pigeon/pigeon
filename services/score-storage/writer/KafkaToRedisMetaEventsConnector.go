@@ -56,7 +56,11 @@ func (connector *KafkaToRedisMetaEventsConnector) execute(ctx context.Context, w
 
 		if err == nil {
 			err = connector.reader.CommitMessages(context.Background(), message)
-			fmt.Fprintf(connector.out, "%T Commit %s message (err: %v) \n", connector, messageKey, err)
+			if err == nil {
+				fmt.Fprintf(connector.out, "%T Commit %s message \n", connector, messageKey)
+			} else {
+				err = fmt.Errorf("commit %s message: %w", messageKey, err)
+			}
 		}
 
 		if err != nil && !errors.Is(err, context.Canceled) {
