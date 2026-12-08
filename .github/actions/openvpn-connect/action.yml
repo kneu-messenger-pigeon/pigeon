@@ -28,7 +28,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: awalsh128/cache-apt-pkgs-action@v2
+    - uses: awalsh128/cache-apt-pkgs-action@9b0ebd2696a96af6cadc7d8863f1facc97353a82 # v2
       with:
         packages: openvpn openvpn-systemd-resolved
         version: 1.0

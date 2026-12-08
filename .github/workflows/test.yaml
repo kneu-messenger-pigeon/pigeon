@@ -21,7 +21,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # go test compares the files the tests read by their size and modification time, which
       # a checkout sets to the time of the checkout
@@ -30,7 +30,7 @@ jobs:
 
       - name: Set up Go
         id: go
-        uses: actions/setup-go@v7
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           # go.mod is the single source of the Go version
           go-version-file: go.mod
@@ -44,7 +44,7 @@ jobs:
       # keep it for that pull request alone, and it would hold little more than main's. A Go
       # release builds everything anew, so the key holds the Go version.
       - name: Restore the Go build cache
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build # go env GOCACHE
           key: go-build-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ github.sha }}
@@ -65,12 +65,12 @@ jobs:
       # go trims the entries not used for 5 days itself
       - name: Save the Go build cache
         if: github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.cache/go-build
           key: go-build-${{ runner.os }}-${{ runner.arch }}-go${{ steps.go.outputs.go-version }}-${{ github.sha }}
 
-      - uses: codecov/codecov-action@v7
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: coverage.out
