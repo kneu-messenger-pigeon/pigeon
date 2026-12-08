@@ -149,7 +149,7 @@ func (container *ServiceContainer) Close() error {
 		// the container made the readers of its processors, so it closes them; a processor of another
 		// type, as the tests give it, has none
 		if consumer, isConsumer := processor.(*KafkaConsumerProcessor); isConsumer {
-			errs = append(errs, consumer.reader.Close())
+			errs = append(errs, consumer.Close())
 		}
 	}
 

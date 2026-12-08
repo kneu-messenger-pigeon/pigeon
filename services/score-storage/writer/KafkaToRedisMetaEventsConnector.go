@@ -2,7 +2,6 @@ package writer
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"sync"
@@ -51,9 +50,10 @@ func (connector *KafkaToRedisMetaEventsConnector) execute(ctx context.Context, w
 	_ = consumer.Run(ctx)
 }
 
-// writeEvent decodes the message into event and writes it with writer.
+// writeEvent decodes the message into event and writes it with writer. A value that does not decode is a
+// permanent error; an error of the writer, of Redis, is transient: the consumer writes the event again.
 func writeEvent(message kafka.Message, event any, writer WriterInterface) error {
-	err := json.Unmarshal(message.Value, event)
+	err := kafkaconsumer.DecodeJSON(message, event)
 	if err == nil {
 		err = writer.write(event)
 	}

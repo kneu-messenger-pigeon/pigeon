@@ -11,7 +11,7 @@ import (
 const ConsumerGroup = "secondary-db-disciplines-importer"
 
 // Run imports the disciplines of the date range of each SecondaryDbLoadedEvent and CurrentYearEvent
-// from the secondary Dekanat DB to the disciplines topic, until ctx is done or an error happens.
+// from the secondary Dekanat DB to the disciplines topic, until ctx is done. A failed import is retried.
 func Run(ctx context.Context, out io.Writer, db *sql.DB, reader events.ReaderInterface, disciplinesWriter events.WriterInterface) error {
 	return EventLoop{
 		out:    out,

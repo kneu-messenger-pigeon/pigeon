@@ -2,7 +2,6 @@ package scores
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
@@ -23,16 +22,19 @@ func (eventLoop EventLoop) execute(ctx context.Context) error {
 		Out:      eventLoop.out,
 		Reader:   eventLoop.reader,
 		Handlers: map[string]kafkaconsumer.Handler{events.SecondaryDbLessonProcessedEventName: eventLoop.handle},
-		// an error ends the loop: the process exits, and the message is fetched again after the restart
-		StopOnError: true,
 	}
 	return consumer.Run(ctx)
 }
 
+// handle imports the scores of the date range of the event, then sends SecondaryDbScoreProcessedEvent.
+// A value that does not decode is a permanent error; an error of the import or of the send is transient:
+// the consumer imports the event again, as a restart did before.
 func (eventLoop EventLoop) handle(m kafka.Message) error {
 	var event events.SecondaryDbLessonProcessedEvent
 
-	_ = json.Unmarshal(m.Value, &event)
+	if err := kafkaconsumer.DecodeJSON(m, &event); err != nil {
+		return err
+	}
 	fmt.Fprintf(
 		eventLoop.out, "Receive %s %s - %s\n", string(m.Key),
 		event.PreviousSecondaryDatabaseDatetime.Format(dateFormat),
@@ -59,7 +61,7 @@ func (eventLoop EventLoop) handle(m kafka.Message) error {
 	if err == nil {
 		err = eventLoop.metaEventbus.sendSecondaryDbScoreProcessedEvent(event)
 	}
-	// An error ends the loop: the supervisor logs it, unless it is the cancel of a shutdown.
+	// Loki takes the level from the text: the line of a failure, which the consumer logs, is not this one.
 	if err == nil {
 		fmt.Fprintf(eventLoop.out, "Message %s processed \n", string(m.Key))
 	}

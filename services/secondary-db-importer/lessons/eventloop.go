@@ -2,7 +2,6 @@ package lessons
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
@@ -23,17 +22,20 @@ func (eventLoop EventLoop) execute(ctx context.Context) error {
 		Out:      eventLoop.out,
 		Reader:   eventLoop.reader,
 		Handlers: map[string]kafkaconsumer.Handler{events.SecondaryDbLoadedEventName: eventLoop.handle},
-		// an error ends the loop: the process exits, and the message is fetched again after the restart
-		StopOnError: true,
 	}
 	return consumer.Run(ctx)
 }
 
+// handle imports the lesson types and the lessons of the date range of the event, then sends
+// SecondaryDbLessonProcessedEvent. A value that does not decode is a permanent error; an error of the import
+// or of a send is transient: the consumer imports the event again, as a restart did before.
 func (eventLoop EventLoop) handle(m kafka.Message) (err error) {
 	var event events.SecondaryDbLoadedEvent
 	var lessonTypesList []events.LessonType
 
-	_ = json.Unmarshal(m.Value, &event)
+	if err := kafkaconsumer.DecodeJSON(m, &event); err != nil {
+		return err
+	}
 	fmt.Fprintf(
 		eventLoop.out, "Receive %s %s - %s\n", string(m.Key),
 		event.PreviousSecondaryDatabaseDatetime.Format(dateFormat),

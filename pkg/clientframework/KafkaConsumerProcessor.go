@@ -2,7 +2,6 @@ package clientframework
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"sync"
@@ -50,13 +49,21 @@ func (processor *KafkaConsumerProcessor) Execute(ctx context.Context, wg *sync.W
 	_, _ = fmt.Fprintf(processor.out, "ScoreChangedEventHandler done \n")
 }
 
+// handle decodes the message and hands it to the handler. A value that does not decode is a permanent error;
+// an error of the handler is transient, unless the handler marks it with kafkaconsumer.Permanent.
 func (processor *KafkaConsumerProcessor) handle(message kafka.Message) error {
 	event := processor.handler.GetExpectedEventType()
-	err := json.Unmarshal(message.Value, &event)
+	err := kafkaconsumer.DecodeJSON(message, event)
 	if err == nil {
 		err = processor.handler.Handle(event)
 	}
 	return err
+}
+
+// Close closes the reader of the processor. Close it once Execute has returned: Execute commits the handled
+// messages when ctx is done, which it cannot do with a closed reader.
+func (processor *KafkaConsumerProcessor) Close() error {
+	return processor.reader.Close()
 }
 
 func (processor *KafkaConsumerProcessor) Disable() {

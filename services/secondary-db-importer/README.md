@@ -15,6 +15,10 @@ One process runs four components, which were four services before:
 
 The importers read `meta-events` in the consumer groups of the former services,
 `secondary-db-{disciplines,lessons,scores}-importer`: keep them, or the events are imported again.
+An importer that fails to import an event imports it again, 1 second later, then twice as long
+after each failure up to 30 seconds, until it succeeds or the process stops: it logs each attempt,
+and counts it in `kafka_consumer_retries_total`. An event that does not decode is logged and
+skipped.
 Each line of the output starts with the name of its component: `[watcher]`, `[disciplines]`,
 `[lessons]`, `[scores]` or `[supervisor]`.
 

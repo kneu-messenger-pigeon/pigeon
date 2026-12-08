@@ -14,7 +14,7 @@ const dateFormat = "2006-01-02 15:04:05"
 
 // Run imports, for each SecondaryDbLoadedEvent, the lesson types to the meta events topic and the lessons
 // of its date range to the raw lessons topic, then sends SecondaryDbLessonProcessedEvent,
-// until ctx is done or an error happens.
+// until ctx is done. A failed import is retried.
 func Run(
 	ctx context.Context, out io.Writer, db *sql.DB, reader events.ReaderInterface,
 	rawLessonsWriter events.WriterInterface, metaEventsWriter events.WriterInterface,

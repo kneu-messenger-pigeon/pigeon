@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
@@ -50,9 +49,11 @@ func (watcher *CurrentYearWatcher) Execute(ctx context.Context) {
 	_ = consumer.Run(ctx)
 }
 
+// handle keeps the year of the event. A value that does not decode is a permanent error; an error of the
+// storage is transient: the consumer handles the event again.
 func (watcher *CurrentYearWatcher) handle(m kafka.Message) error {
 	var event events.SecondaryDbLoadedEvent
-	err := json.Unmarshal(m.Value, &event)
+	err := kafkaconsumer.DecodeJSON(m, &event)
 	if err == nil {
 		watcher.year = uint16(event.Year)
 
