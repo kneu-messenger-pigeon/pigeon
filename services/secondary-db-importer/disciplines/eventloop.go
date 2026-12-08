@@ -43,7 +43,7 @@ func (eventLoop EventLoop) execute(ctx context.Context) (err error) {
 
 func (eventLoop EventLoop) getDatetimeRangeFromEvent(m kafka.Message) (time.Time, time.Time, int) {
 	var err error
-	switch string(m.Key) {
+	switch events.GetEventName(m.Key) {
 	case events.SecondaryDbLoadedEventName:
 		event := events.SecondaryDbLoadedEvent{}
 		err = json.Unmarshal(m.Value, &event)

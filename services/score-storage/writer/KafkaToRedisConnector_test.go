@@ -33,7 +33,8 @@ func TestKafkaToRedisConnector(t *testing.T) {
 
 		payload, _ := json.Marshal(event)
 		message := kafka.Message{
-			Key:   []byte(events.DisciplineEventName),
+			// matched by the event name of its key, as a key may carry data after it
+			Key:   []byte(events.DisciplineEventName + "-1"),
 			Value: payload,
 		}
 

@@ -61,7 +61,8 @@ func TestExecuteCurrentYearWatcher(t *testing.T) {
 
 		payload, _ := json.Marshal(event)
 		message := kafka.Message{
-			Key:   []byte(events.SecondaryDbLoadedEventName),
+			// matched by the event name of its key, as a key may carry data after it
+			Key:   []byte(events.SecondaryDbLoadedEventName + "-2026"),
 			Value: payload,
 		}
 

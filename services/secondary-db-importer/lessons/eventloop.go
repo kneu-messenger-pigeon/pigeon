@@ -24,7 +24,7 @@ func (eventLoop EventLoop) execute(ctx context.Context) (err error) {
 	for err == nil {
 		m, err = eventLoop.reader.FetchMessage(ctx)
 
-		if err == nil && string(m.Key) == events.SecondaryDbLoadedEventName {
+		if err == nil && events.GetEventName(m.Key) == events.SecondaryDbLoadedEventName {
 			_ = json.Unmarshal(m.Value, &event)
 			fmt.Fprintf(
 				eventLoop.out, "Receive %s %s - %s\n", string(m.Key),

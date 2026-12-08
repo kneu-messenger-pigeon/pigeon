@@ -46,7 +46,7 @@ func (connector *KafkaToRedisConnector) execute(ctx context.Context, wg *sync.Wa
 
 	for ctx.Err() == nil {
 		message, err = connector.reader.FetchMessage(fetchContext)
-		if err == nil && expectedMessageKey == string(message.Key) {
+		if err == nil && events.GetEventName(message.Key) == expectedMessageKey {
 			event := connector.writer.getExpectedEventType()
 			err = json.Unmarshal(message.Value, &event)
 			if err == nil {

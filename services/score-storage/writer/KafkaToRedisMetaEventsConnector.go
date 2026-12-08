@@ -41,12 +41,13 @@ func (connector *KafkaToRedisMetaEventsConnector) execute(ctx context.Context, w
 		message, err = connector.reader.FetchMessage(ctx)
 		messageKey = string(message.Key)
 		if err == nil {
-			if messageKey == events.CurrentYearEventName {
+			eventName := events.GetEventName(message.Key)
+			if eventName == events.CurrentYearEventName {
 				err = json.Unmarshal(message.Value, &currentYearEvent)
 				if err == nil {
 					err = connector.currentYearWriter.write(currentYearEvent)
 				}
-			} else if messageKey == events.LessonTypesListName {
+			} else if eventName == events.LessonTypesListName {
 				err = json.Unmarshal(message.Value, &lessonTypeList)
 				if err == nil {
 					err = connector.lessonTypesListWriter.write(lessonTypeList)

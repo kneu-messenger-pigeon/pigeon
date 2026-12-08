@@ -34,7 +34,8 @@ func TestEventLoopExecute(t *testing.T) {
 
 	payload, _ := json.Marshal(event)
 	message := kafka.Message{
-		Key:   []byte(events.SecondaryDbLoadedEventName),
+		// matched by the event name of its key, as a key may carry data after it
+		Key:   []byte(events.SecondaryDbLoadedEventName + "-2023"),
 		Value: payload,
 	}
 
@@ -78,7 +79,7 @@ func TestEventLoopExecute(t *testing.T) {
 		metaEventbus.AssertNumberOfCalls(t, "sendSecondaryDbLessonProcessedEventName", 1)
 
 		// Loki takes the level from the text: a success may not say "error".
-		assert.Contains(t, out.String(), "Finish processing "+events.SecondaryDbLoadedEventName+" 2023-04-10 04:00:00 - 2023-04-11 04:00:00 \n")
+		assert.Contains(t, out.String(), "Finish processing "+events.SecondaryDbLoadedEventName+"-2023 2023-04-10 04:00:00 - 2023-04-11 04:00:00 \n")
 		assert.NotContains(t, strings.ToLower(out.String()), "err")
 	})
 

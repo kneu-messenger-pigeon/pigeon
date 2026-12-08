@@ -44,7 +44,7 @@ func (watcher *CurrentYearWatcher) Execute(ctx context.Context) {
 	var m kafka.Message
 	for ctx.Err() == nil {
 		m, err = watcher.reader.FetchMessage(ctx)
-		if err == nil && string(m.Key) == events.SecondaryDbLoadedEventName {
+		if err == nil && events.GetEventName(m.Key) == events.SecondaryDbLoadedEventName {
 			err = json.Unmarshal(m.Value, &event)
 			if err == nil {
 				watcher.year = uint16(event.Year)
