@@ -66,9 +66,12 @@ func (connector *KafkaToRedisConnector) execute(ctx context.Context, wg *sync.Wa
 			fetchContextCancel()
 			fetchContext = ctx
 			err = connector.reader.CommitMessages(context.Background(), messagesToCommit...)
-			fmt.Fprintf(connector.out, "%T Commit %d messages (err: %v) \n", connector.writer, len(messagesToCommit), err)
+			// Loki takes the level from the text: a success line must not say "err", a failure is logged below.
 			if err == nil {
+				fmt.Fprintf(connector.out, "%T Commit %d messages \n", connector.writer, len(messagesToCommit))
 				messagesToCommit = []kafka.Message{}
+			} else {
+				err = fmt.Errorf("commit %d messages: %w", len(messagesToCommit), err)
 			}
 		}
 

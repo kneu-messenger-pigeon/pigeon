@@ -48,27 +48,34 @@ func (eventLoop EventLoop) getDatetimeRangeFromEvent(m kafka.Message) (time.Time
 		event := events.SecondaryDbLoadedEvent{}
 		err = json.Unmarshal(m.Value, &event)
 
-		fmt.Fprintf(eventLoop.out, "Received Event %T (err: %v) \n", event, err)
-
-		if err == nil {
-			return event.PreviousSecondaryDatabaseDatetime, event.CurrentSecondaryDatabaseDatetime, event.Year
+		if err != nil {
+			fmt.Fprintf(eventLoop.out, "Received Event %T, error: %v \n", event, err)
+			break
 		}
+
+		fmt.Fprintf(eventLoop.out, "Received Event %T \n", event)
+		return event.PreviousSecondaryDatabaseDatetime, event.CurrentSecondaryDatabaseDatetime, event.Year
 
 	case events.CurrentYearEventName:
 		event := events.CurrentYearEvent{}
 		err = json.Unmarshal(m.Value, &event)
 
-		fmt.Fprintf(
-			eventLoop.out, "message at topic/partition/offset %v/%v/%v: %s = %v (err: %v) \n",
-			m.Topic, m.Partition, m.Offset, string(m.Key), event, err,
-		)
-
-		if err == nil {
-			now := time.Now()
-			return time.Date(event.Year-2, 8, 1, 0, 0, 0, 0, time.Local),
-				time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), 0, 0, 0, now.Location()),
-				event.Year
+		if err != nil {
+			fmt.Fprintf(
+				eventLoop.out, "message at topic/partition/offset %v/%v/%v: %s, error: %v \n",
+				m.Topic, m.Partition, m.Offset, string(m.Key), err,
+			)
+			break
 		}
+
+		fmt.Fprintf(
+			eventLoop.out, "message at topic/partition/offset %v/%v/%v: %s = %v \n",
+			m.Topic, m.Partition, m.Offset, string(m.Key), event,
+		)
+		now := time.Now()
+		return time.Date(event.Year-2, 8, 1, 0, 0, 0, 0, time.Local),
+			time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), 0, 0, 0, now.Location()),
+			event.Year
 	}
 
 	return time.Time{}, time.Time{}, 0

@@ -53,7 +53,9 @@ func (watcher *CurrentYearWatcher) Execute(ctx context.Context) {
 				binary.LittleEndian.PutUint16(yearBytes, watcher.year)
 				err = watcher.storage.Set(yearBytes)
 			}
-			fmt.Fprintf(watcher.out, "[%s] New year received: %d (err: %v)\n", t(), event.Year, err)
+			if err == nil {
+				fmt.Fprintf(watcher.out, "[%s] New year received: %d\n", t(), event.Year)
+			}
 		}
 
 		if err == nil {
