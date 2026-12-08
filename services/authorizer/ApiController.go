@@ -59,8 +59,6 @@ func (controller *ApiController) setupRouter() *gin.Engine {
 	router.GET(completeUri, controller.completeAuth)
 	router.POST("/admin", controller.completeAdminAuth)
 
-	router.StaticFile("/close.html", "./templates/close.html")
-
 	router.Any("/healthcheck", func(c *gin.Context) {
 		c.String(http.StatusOK, "health")
 	})
