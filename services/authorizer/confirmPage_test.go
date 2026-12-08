@@ -1,11 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gin-gonic/gin"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/stretchr/testify/assert"
 	"rsc.io/qr"
@@ -45,6 +50,33 @@ func TestQrCodePath(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestQrCodePathTooLong(t *testing.T) {
+	// a QR code holds 2331 bytes at most at level M
+	_, _, err := qrCodePath(strings.Repeat("a", 2400))
+	assert.Error(t, err)
+}
+
+func TestConfirmLoginPageWithoutQrCode(t *testing.T) {
+	out := &bytes.Buffer{}
+	controller := &ApiController{out: out}
+	router := controller.setupRouter()
+
+	// a deep link too long for a QR code: isConfirmRedirectUri lets other parameters through
+	redirectUri := testBotDeepLink + "&padding=" + strings.Repeat("a", 2400)
+	router.GET("/test-confirm", func(c *gin.Context) {
+		controller.confirmLoginPage(c, authorizerapi.AuthOptionsClaims{RedirectUri: redirectUri}, events.NewConfirmationCode())
+	})
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodGet, "/test-confirm", nil)
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), `<a class="button" href="https://t.me/test_bot?padding=`)
+	assert.NotContains(t, w.Body.String(), "<svg")
+	assert.Contains(t, out.String(), "Failed to draw the QR code of the confirmation link: ")
 }
 
 func TestNewNonce(t *testing.T) {
