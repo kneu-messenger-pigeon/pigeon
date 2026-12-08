@@ -15,6 +15,10 @@ var (
 	UnhandledCallbackCount = metrics.NewCounter(`error_count{type="unhandledCallback"}`)
 	SlowUpdateCount        = metrics.NewCounter(`error_count{type="slowUpdate"}`)
 
+	// replies to chats that are not logged in that anonymousReplyLimiter refused, by the limit that refused them
+	anonymousRepliesSkippedChatCount  = metrics.NewCounter(`anonymous_replies_skipped_total{limit="chat"}`)
+	anonymousRepliesSkippedTotalCount = metrics.NewCounter(`anonymous_replies_skipped_total{limit="total"}`)
+
 	DisciplinesListActionRequestTotal  = metrics.NewCounter(`request_total{type="DisciplinesListAction"}`)
 	DisciplineScoresActionRequestTotal = metrics.NewCounter(`request_total{type="DisciplineScoresAction"}`)
 
@@ -24,6 +28,13 @@ var (
 		return float64(sendWaitingCount.Load())
 	})
 )
+
+func anonymousRepliesSkippedCount(limit anonymousLimit) *metrics.Counter {
+	if limit == anonymousLimitChat {
+		return anonymousRepliesSkippedChatCount
+	}
+	return anonymousRepliesSkippedTotalCount
+}
 
 func telegramApiErrorCounter(method string) *metrics.Counter {
 	return metrics.GetOrCreateCounter(fmt.Sprintf(`error_count{type="telegramApi",method=%q}`, method))

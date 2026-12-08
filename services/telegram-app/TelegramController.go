@@ -50,8 +50,9 @@ type TelegramController struct {
 	scoreClient                    scoreclient.ClientInterface
 	welcomeAnonymousDelayedDeleter contracts.DeleterInterface
 
-	rateLimiter     *rate.Limiter
-	authRedirectUrl string
+	rateLimiter      *rate.Limiter
+	anonymousReplies *anonymousReplyLimiter
+	authRedirectUrl  string
 
 	logMutex    sync.Mutex
 	logThrottle *logThrottle
@@ -86,6 +87,7 @@ func (controller *TelegramController) Init() {
 	controller.composer.SetValueEscaper(escapeMarkDownValue)
 	controller.authRedirectUrl = fmt.Sprintf("https://t.me/%s?start", controller.bot.Me.Username)
 	controller.logThrottle = newLogThrottle(diagnosticLogInterval)
+	controller.anonymousReplies = newAnonymousReplyLimiter()
 
 	controller.markups.disciplineButton = &tele.InlineButton{
 		Unique: "discipline",
@@ -141,7 +143,7 @@ func (controller *TelegramController) setupRoutes() {
 	controller.bot.Use(onlyPrivateChatMiddleware())
 	controller.bot.Use(confirmLoginMiddleware(controller.ConfirmLoginAction))
 	controller.bot.Use(authMiddleware(controller.userRepository))
-	controller.bot.Use(onlyAuthorizedMiddleware(controller.WelcomeAnonymousAction))
+	controller.bot.Use(onlyAuthorizedMiddleware(controller.limitAnonymousReplies(controller.WelcomeAnonymousAction)))
 
 	controller.bot.Handle(resetCommand, controller.ResetAction)
 	controller.bot.Handle(startCommand, controller.DisciplinesListAction)
@@ -217,6 +219,11 @@ func (controller *TelegramController) ConfirmLoginAction(c tele.Context) error {
 		return err
 	}
 
+	// a code that confirms nothing: a chat can send any number of them
+	if !controller.allowAnonymousReply(c) {
+		return nil
+	}
+
 	var message string
 	if result == models.LoginOfOtherChat {
 		err, message = controller.composer.ComposeLoginOfOtherChatMessage()
@@ -229,6 +236,32 @@ func (controller *TelegramController) ConfirmLoginAction(c tele.Context) error {
 	}
 
 	return err
+}
+
+// limitAnonymousReplies runs the handler of a chat that is not logged in only within anonymousReplyLimiter.
+func (controller *TelegramController) limitAnonymousReplies(handler tele.HandlerFunc) tele.HandlerFunc {
+	return func(c tele.Context) error {
+		if !controller.allowAnonymousReply(c) {
+			return nil
+		}
+		return handler(c)
+	}
+}
+
+// allowAnonymousReply tells whether the bot may reply to the chat of the update, which is not logged in (see
+// anonymousReplyLimiter). A refused reply is counted, noted in the trace of the update, and logged now and then.
+func (controller *TelegramController) allowAnonymousReply(c tele.Context) bool {
+	limit := controller.anonymousReplies.Allow(c.Chat().ID, time.Now())
+	if limit == anonymousLimitNone {
+		return true
+	}
+
+	anonymousRepliesSkippedCount(limit).Inc()
+	getTrace(c).note("anonymous_reply_skipped=%s", limit)
+	controller.logThrottledf(
+		"anonymous_flood", "anonymous: skipped a reply to a chat that is not logged in, over the %s limit", limit,
+	)
+	return false
 }
 
 func (controller *TelegramController) HandleDeleteTask(task *contracts.DeleteTask) error {
