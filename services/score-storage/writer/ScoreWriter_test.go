@@ -10,10 +10,28 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
+
+// newTestRedis is the Redis of one test: a miniredis, or the Redis at REDIS_ADDR, flushed,
+// to run ScoreWriter.lua on the Lua of a real Redis:
+//
+//	REDIS_ADDR=localhost:6379 go test -tags test -run TestWriteScore ./services/score-storage/writer
+func newTestRedis(t *testing.T) *redis.Client {
+	addr := os.Getenv("REDIS_ADDR")
+	if addr == "" {
+		return redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	}
+	redisClient := redis.NewClient(&redis.Options{Addr: addr})
+	if err := redisClient.FlushDB(context.Background()).Err(); err != nil {
+		t.Fatal(err)
+	}
+	return redisClient
+}
 
 func TestWriteScore(t *testing.T) {
 	ctx := context.Background()
@@ -52,10 +70,24 @@ func TestWriteScore(t *testing.T) {
 	studentDisciplinesKey := "2028:1:student_disciplines:123"
 
 	disciplineSemesterUpdatedAtKey := "2028:discipline_semester_updated_at:234"
+	scoreVersionsKey := "2028:1:score_versions:123:234"
 	firstPartUpdatedAtValue := "1" + strconv.Itoa(int(firstPartUpdatedAt.Unix()))
 	secondPartUpdatedAtValue := "1" + strconv.Itoa(int(secondPartUpdatedAt.Unix()))
 
 	absentValue := strconv.Itoa(int(IsAbsentScoreValue))
+
+	// version is what the projection keeps as the update time of a half's stored state
+	version := func(updatedAt time.Time) string {
+		return strconv.FormatInt(updatedAt.Unix(), 10)
+	}
+	firstPartVersion := version(firstPartUpdatedAt)
+	secondPartVersion := version(secondPartUpdatedAt)
+	// an hour before the first half was updated: an older copy of the DB has it
+	olderUpdatedAt := firstPartUpdatedAt.Add(-time.Hour)
+	updatedAt := func(part events.ScorePart, updatedAt time.Time) events.ScorePart {
+		part.UpdatedAt = updatedAt
+		return part
+	}
 
 	// the ID of the outbox entry that the script added for the change
 	outboxEntry := mock.MatchedBy(func(id string) bool { return id != "" })
@@ -76,6 +108,8 @@ func TestWriteScore(t *testing.T) {
 		total       *float64
 		updatedAt   string
 		disciplines []string
+		// versions are the update times of the halves' stored states, deleted halves' too
+		versions map[string]string
 	}
 
 	total := func(value float64) *float64 {
@@ -94,6 +128,9 @@ func TestWriteScore(t *testing.T) {
 		}
 		for _, discipline := range stored.disciplines {
 			assert.NoError(t, redisClient.SAdd(ctx, studentDisciplinesKey, discipline).Err())
+		}
+		if len(stored.versions) != 0 {
+			assert.NoError(t, redisClient.HSet(ctx, scoreVersionsKey, stored.versions).Err())
 		}
 	}
 
@@ -119,6 +156,12 @@ func TestWriteScore(t *testing.T) {
 			expected.disciplines = []string{}
 		}
 		assert.ElementsMatch(t, expected.disciplines, disciplines)
+
+		versions := redisClient.HGetAll(ctx, scoreVersionsKey).Val()
+		if expected.versions == nil {
+			expected.versions = map[string]string{}
+		}
+		assert.Equal(t, expected.versions, versions)
 	}
 
 	t.Run("general expectation score", func(t *testing.T) {
@@ -153,6 +196,10 @@ func TestWriteScore(t *testing.T) {
 		expected projection
 		// previous are the stored states that the changed halves replaced, by LessonPart; no entry, no change
 		previous map[uint8]events.ScoreValue
+		// outboxStored is the field "stored" of the outbox entry, when the case checks it
+		outboxStored string
+		// stale is how many halves the write rejects as older than the stored state
+		stale uint64
 	}{
 		{
 			name:  "write score",
@@ -162,6 +209,7 @@ func TestWriteScore(t *testing.T) {
 				total:       total(2.5),
 				updatedAt:   firstPartUpdatedAtValue,
 				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion},
 			},
 			previous: map[uint8]events.ScoreValue{1: {IsDeleted: true}},
 		},
@@ -184,11 +232,13 @@ func TestWriteScore(t *testing.T) {
 				total:       total(6.5),
 				updatedAt:   firstPartUpdatedAtValue,
 				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion, secondLessonKey: secondPartVersion},
 			},
 			previous: map[uint8]events.ScoreValue{1: {IsDeleted: true}, 2: {Value: 3}},
 		},
 		{
-			// the update time is that of the changed half, not of the later unchanged one
+			// the update time is that of the changed half, not of the later unchanged one;
+			// the unchanged half has no stored time yet, as a score from before the times: it gets one
 			name: "write one of two halves changed",
 			parts: []events.ScorePart{
 				makePart(1, events.ScoreValue{Value: 2.5}),
@@ -204,12 +254,14 @@ func TestWriteScore(t *testing.T) {
 				total:       total(7.5),
 				updatedAt:   secondPartUpdatedAtValue,
 				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion, secondLessonKey: secondPartVersion},
 			},
 			previous: map[uint8]events.ScoreValue{2: {Value: 7}},
 		},
 		{
 			// an absence as stored, and a deletion of a half that the projection does not have:
-			// nothing is written, not even the discipline of the student
+			// only the time of the stored absence is written, not even the discipline of the student,
+			// and no tombstone for a half that has no score
 			name: "write not changed halves",
 			parts: []events.ScorePart{
 				makePart(1, events.ScoreValue{IsAbsent: true}),
@@ -219,7 +271,8 @@ func TestWriteScore(t *testing.T) {
 				scores: map[string]string{firstLessonKey: absentValue},
 			},
 			expected: projection{
-				scores: map[string]string{firstLessonKey: absentValue},
+				scores:   map[string]string{firstLessonKey: absentValue},
+				versions: map[string]string{firstLessonKey: firstPartVersion},
 			},
 		},
 		{
@@ -234,9 +287,11 @@ func TestWriteScore(t *testing.T) {
 				scores:    map[string]string{firstLessonKey: "2.5"},
 				total:     total(2.5),
 				updatedAt: secondPartUpdatedAtValue,
+				versions:  map[string]string{firstLessonKey: firstPartVersion},
 			},
 		},
 		{
+			// the deleted half keeps its time, as a tombstone
 			name: "delete half next to live one",
 			parts: []events.ScorePart{
 				makePart(1, events.ScoreValue{Value: 5}),
@@ -252,6 +307,7 @@ func TestWriteScore(t *testing.T) {
 				total:       total(5),
 				updatedAt:   firstPartUpdatedAtValue,
 				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion, secondLessonKey: secondPartVersion},
 			},
 			previous: map[uint8]events.ScoreValue{1: {Value: 4}, 2: {Value: 3.5}},
 		},
@@ -269,6 +325,7 @@ func TestWriteScore(t *testing.T) {
 				scores:      map[string]string{firstLessonKey: "3.5", secondLessonKey: "4"},
 				updatedAt:   firstPartUpdatedAtValue,
 				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion, secondLessonKey: secondPartVersion},
 			},
 			previous: map[uint8]events.ScoreValue{1: {Value: 4}, 2: {Value: 3.5}},
 		},
@@ -289,6 +346,7 @@ func TestWriteScore(t *testing.T) {
 				total:       total(3),
 				updatedAt:   "2" + strconv.Itoa(int(firstPartUpdatedAt.Unix())),
 				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion, secondLessonKey: secondPartVersion},
 			},
 			previous: map[uint8]events.ScoreValue{1: {IsDeleted: true}, 2: {IsAbsent: true}},
 		},
@@ -305,14 +363,191 @@ func TestWriteScore(t *testing.T) {
 				total:       total(float64(float32(2.2)) + 10 + (-float64(float32(2.2)) + float64(float32(3.3)))),
 				updatedAt:   firstPartUpdatedAtValue,
 				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion},
 			},
 			previous: map[uint8]events.ScoreValue{1: {Value: 2.2}},
+		},
+		{
+			// the import of a copy of the DB taken before the edit that the projection holds
+			name:  "reject older half",
+			parts: []events.ScorePart{updatedAt(makePart(1, events.ScoreValue{Value: 4}), olderUpdatedAt)},
+			stored: projection{
+				scores:   map[string]string{firstLessonKey: "5"},
+				total:    total(5),
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+			expected: projection{
+				scores:   map[string]string{firstLessonKey: "5"},
+				total:    total(5),
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+			stale: 1,
+		},
+		{
+			// a tie applies: one time, two states is a change that left REGDATE as it was
+			name:  "apply half of the stored time",
+			parts: []events.ScorePart{makePart(1, events.ScoreValue{Value: 4})},
+			stored: projection{
+				scores:   map[string]string{firstLessonKey: "5"},
+				total:    total(5),
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "4"},
+				total:       total(4),
+				updatedAt:   firstPartUpdatedAtValue,
+				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion},
+			},
+			previous: map[uint8]events.ScoreValue{1: {Value: 5}},
+		},
+		{
+			name:  "apply newer half",
+			parts: []events.ScorePart{makePart(1, events.ScoreValue{Value: 4})},
+			stored: projection{
+				scores:   map[string]string{firstLessonKey: "5"},
+				total:    total(5),
+				versions: map[string]string{firstLessonKey: version(olderUpdatedAt)},
+			},
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "4"},
+				total:       total(4),
+				updatedAt:   firstPartUpdatedAtValue,
+				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion},
+			},
+			previous: map[uint8]events.ScoreValue{1: {Value: 5}},
+		},
+		{
+			// the deletion of a lesson may leave REGDATE as it was: it is still applied, and the time stays
+			name:  "delete half of the stored time",
+			parts: []events.ScorePart{makePart(1, events.ScoreValue{Value: 5, IsDeleted: true})},
+			stored: projection{
+				scores:   map[string]string{firstLessonKey: "5"},
+				total:    total(5),
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+			expected: projection{
+				total:       total(0),
+				updatedAt:   firstPartUpdatedAtValue,
+				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion},
+			},
+			previous: map[uint8]events.ScoreValue{1: {Value: 5}},
+		},
+		{
+			name:  "reject older deletion",
+			parts: []events.ScorePart{updatedAt(makePart(1, events.ScoreValue{IsDeleted: true}), olderUpdatedAt)},
+			stored: projection{
+				scores:   map[string]string{firstLessonKey: "5"},
+				total:    total(5),
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+			expected: projection{
+				scores:   map[string]string{firstLessonKey: "5"},
+				total:    total(5),
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+			stale: 1,
+		},
+		{
+			// the tombstone of a deleted half rejects a score from before the deletion
+			name:  "reject older half after deletion",
+			parts: []events.ScorePart{updatedAt(makePart(1, events.ScoreValue{Value: 4}), olderUpdatedAt)},
+			stored: projection{
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+			expected: projection{
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+			stale: 1,
+		},
+		{
+			// a deleted half that is deleted again later keeps the later time
+			name:  "delete deleted half later",
+			parts: []events.ScorePart{makePart(1, events.ScoreValue{IsDeleted: true})},
+			stored: projection{
+				versions: map[string]string{firstLessonKey: version(olderUpdatedAt)},
+			},
+			expected: projection{
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+		},
+		{
+			// a stale half that matches the stored state changes nothing, so it is not counted, and the time stays
+			name:  "older half as stored",
+			parts: []events.ScorePart{updatedAt(makePart(1, events.ScoreValue{Value: 5}), olderUpdatedAt)},
+			stored: projection{
+				scores:   map[string]string{firstLessonKey: "5"},
+				total:    total(5),
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+			expected: projection{
+				scores:   map[string]string{firstLessonKey: "5"},
+				total:    total(5),
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+		},
+		{
+			// an event without an update time is applied and leaves the stored time as it is;
+			// it still sets the discipline's update time, as before the times were kept
+			name:  "apply half of unknown time",
+			parts: []events.ScorePart{updatedAt(makePart(1, events.ScoreValue{Value: 4}), time.Time{})},
+			stored: projection{
+				scores:   map[string]string{firstLessonKey: "5"},
+				total:    total(5),
+				versions: map[string]string{firstLessonKey: firstPartVersion},
+			},
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "4"},
+				total:       total(4),
+				updatedAt:   "1" + strconv.FormatInt(time.Time{}.Unix(), 10),
+				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion},
+			},
+			previous: map[uint8]events.ScoreValue{1: {Value: 5}},
+		},
+		{
+			name:  "unknown time keeps no time",
+			parts: []events.ScorePart{updatedAt(makePart(1, events.ScoreValue{Value: 4}), time.Time{})},
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "4"},
+				total:       total(4),
+				updatedAt:   "1" + strconv.FormatInt(time.Time{}.Unix(), 10),
+				disciplines: []string{"234"},
+			},
+			previous: map[uint8]events.ScoreValue{1: {IsDeleted: true}},
+		},
+		{
+			// the stale half is rejected and the other one written: the outbox entry has "=" for the rejected one,
+			// as for an unchanged half, and the change event only the written one
+			name: "reject one of two halves",
+			parts: []events.ScorePart{
+				updatedAt(makePart(1, events.ScoreValue{Value: 4}), olderUpdatedAt),
+				makePart(2, events.ScoreValue{Value: 4}),
+			},
+			stored: projection{
+				scores:      map[string]string{firstLessonKey: "5", secondLessonKey: "3"},
+				total:       total(8),
+				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion, secondLessonKey: version(olderUpdatedAt)},
+			},
+			expected: projection{
+				scores:      map[string]string{firstLessonKey: "5", secondLessonKey: "4"},
+				total:       total(9),
+				updatedAt:   secondPartUpdatedAtValue,
+				disciplines: []string{"234"},
+				versions:    map[string]string{firstLessonKey: firstPartVersion, secondLessonKey: secondPartVersion},
+			},
+			previous:     map[uint8]events.ScoreValue{2: {Value: 3}},
+			outboxStored: `["=","3"]`,
+			stale:        1,
 		},
 	}
 
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			redisClient := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+			redisClient := newTestRedis(t)
 			setProjection(t, redisClient, testCase.stored)
 
 			event := events.ScoreEvent{ScoreHeader: header, Parts: testCase.parts}
@@ -331,21 +566,27 @@ func TestWriteScore(t *testing.T) {
 				}, outboxEntry).Once()
 			}
 
+			staleBefore := unknownStaleScoresCount.Get()
 			err := scoreWriter.write(&event)
 
 			assert.NoError(t, err)
 			assertProjection(t, redisClient, testCase.expected)
+			// the header has no ScoreSource
+			assert.Equal(t, testCase.stale, unknownStaleScoresCount.Get()-staleBefore, "stale halves")
 			if len(testCase.previous) == 0 {
 				scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
 				assert.Zero(t, redisClient.XLen(ctx, ScoreChangesOutboxKey).Val(), "no change, no outbox entry")
 			} else {
-				assert.Equal(t, int64(1), redisClient.XLen(ctx, ScoreChangesOutboxKey).Val())
+				entries := redisClient.XRange(ctx, ScoreChangesOutboxKey, "-", "+").Val()
+				if assert.Len(t, entries, 1) && testCase.outboxStored != "" {
+					assert.Equal(t, testCase.outboxStored, entries[0].Values["stored"])
+				}
 			}
 		})
 	}
 
 	t.Run("stored score is not a number", func(t *testing.T) {
-		redisClient := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+		redisClient := newTestRedis(t)
 		stored := projection{
 			scores: map[string]string{firstLessonKey: "2.5", secondLessonKey: "four"},
 			total:  total(2.5),
@@ -371,7 +612,7 @@ func TestWriteScore(t *testing.T) {
 	})
 
 	t.Run("projection in redis", func(t *testing.T) {
-		redisClient := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+		redisClient := newTestRedis(t)
 
 		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
 
@@ -396,6 +637,7 @@ func TestWriteScore(t *testing.T) {
 			total:       total(2.5),
 			updatedAt:   firstPartUpdatedAtValue,
 			disciplines: []string{"234"},
+			versions:    map[string]string{firstLessonKey: firstPartVersion, secondLessonKey: secondPartVersion},
 		}
 		assert.NoError(t, scoreWriter.write(&event))
 		assertProjection(t, redisClient, expected)
@@ -436,6 +678,63 @@ func TestWriteScore(t *testing.T) {
 		assert.Equal(t, map[string]any{"event": string(payload), "stored": `["2.5","-999999"]`}, entries[1].Values)
 	})
 
+	t.Run("older copy of the DB after a realtime edit", func(t *testing.T) {
+		redisClient := newTestRedis(t)
+		scoreWriter, scoresChangesFeedWriter := newScoreWriter(t, redisClient)
+		scoresChangesFeedWriter.On("addToQueue", mock.Anything, outboxEntry)
+
+		at := func(hour int, minute int) time.Time {
+			return time.Date(2028, time.Month(11), 12, hour, minute, 0, 0, time.Local)
+		}
+		write := func(source events.ScoreSource, value events.ScoreValue, updatedAt time.Time) {
+			sourceHeader := header
+			sourceHeader.ScoreSource = source
+			event := events.ScoreEvent{
+				ScoreHeader: sourceHeader,
+				Parts:       []events.ScorePart{{Id: 112231, LessonPart: 1, ScoreValue: value, UpdatedAt: updatedAt}},
+			}
+			assert.NoError(t, scoreWriter.write(&event))
+		}
+		assertScore := func(expected map[string]string, changes int) {
+			assert.Equal(t, expected, redisClient.HGetAll(ctx, studentDisciplineScoresKey).Val())
+			assert.Len(t, scoresChangesFeedWriter.Calls, changes, "change events")
+		}
+
+		realtimeStale, secondaryStale := realtimeStaleScoresCount.Get(), secondaryStaleScoresCount.Get()
+
+		// 09:50 a teacher sets 4, realtime-importer writes it
+		write(events.Realtime, events.ScoreValue{Value: 4}, at(9, 50))
+		assertScore(map[string]string{firstLessonKey: "4"}, 1)
+
+		// the copy of the DB is taken at 10:00; at 10:02 the teacher corrects the score to 5
+		write(events.Realtime, events.ScoreValue{Value: 5}, at(10, 2))
+		assertScore(map[string]string{firstLessonKey: "5"}, 2)
+
+		// then the import of the copy brings 4 again: rejected, with no change event
+		write(events.Secondary, events.ScoreValue{Value: 4}, at(9, 50))
+		assertScore(map[string]string{firstLessonKey: "5"}, 2)
+		assert.Equal(t, secondaryStale+1, secondaryStaleScoresCount.Get())
+
+		// the lesson is deleted, REGDATE left as it was: the deletion is applied
+		write(events.Realtime, events.ScoreValue{Value: 5, IsDeleted: true}, at(10, 2))
+		assertScore(map[string]string{}, 3)
+
+		// a read of the realtime importer from before the deletion comes late: the tombstone rejects it
+		write(events.Realtime, events.ScoreValue{Value: 4}, at(9, 50))
+		assertScore(map[string]string{}, 3)
+		assert.Equal(t, realtimeStale+1, realtimeStaleScoresCount.Get())
+
+		// the change of the year deletes every key of the projection, the times too:
+		// all start with the year, but the outbox, which is not the projection's
+		keys := redisClient.Keys(ctx, "*").Val()
+		for _, key := range keys {
+			if key != ScoreChangesOutboxKey {
+				assert.True(t, strings.HasPrefix(key, "2028:"), key)
+			}
+		}
+		assert.Contains(t, keys, scoreVersionsKey)
+	})
+
 	errorEvent := events.ScoreEvent{
 		ScoreHeader: header,
 		Parts: []events.ScorePart{
@@ -448,7 +747,10 @@ func TestWriteScore(t *testing.T) {
 	expectScript := func(redisMock redismock.ClientMock) *redismock.ExpectedCmd {
 		return redisMock.ExpectEvalSha(
 			scoreWriterScript.Hash(),
-			[]string{studentDisciplineScoresKey, disciplineTotalsKey, disciplineSemesterUpdatedAtKey, studentDisciplinesKey, "scores_changes_outbox"},
+			[]string{
+				studentDisciplineScoresKey, disciplineTotalsKey, disciplineSemesterUpdatedAtKey, studentDisciplinesKey,
+				"scores_changes_outbox", scoreVersionsKey,
+			},
 			uint(123), uint(234), uint8(1), errorEventPayload,
 			firstLessonKey, "2.5", firstPartUpdatedAt.Unix(),
 			secondLessonKey, "", secondPartUpdatedAt.Unix(),

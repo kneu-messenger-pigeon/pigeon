@@ -22,6 +22,39 @@ stopped, even when it was killed, and those still waiting for their lesson. A cr
 to Kafka and the delete repeats a notification; it no longer loses one. Each line of the output starts with the name of its
 component: `[writer]`, `[api]` or `[supervisor]`.
 
+## Stale score events
+
+`raw-scores` keeps no order per student: realtime-importer and secondary-db-importer both write it,
+to 2 partitions, under one key, and the writer reads them in parallel. So the import of a copy of
+the DB can come after a later edit that realtime-importer wrote: a score set at 09:50, the copy
+taken at 10:00, the score corrected at 10:02, then the import of the copy would put the 09:50
+score back, and notify the student of it.
+
+The script that writes the scores therefore keeps, per half of a lesson, the update time of the
+state it stored: `T_EV_9.REGDATE`, the `UpdatedAt` of the event's half, in unix seconds. They are
+in the hash `<year>:<semester>:score_versions:<student>:<discipline>`, next to the scores hash
+`<year>:<semester>:scores:<student>:<discipline>` and with the same fields, `<lesson>:<half>`.
+Only the writer reads it; the API and every other reader are unchanged. It starts with the year,
+so the change of the year deletes it with the scores. A half that differs from the stored state
+is applied unless it was updated strictly before it:
+
+- a stale half is rejected: no change in Redis, no change event, no outbox entry. The writer
+  counts it in `scores__stale_count{source="realtime"|"secondary"|"unknown"}`; a stale half that
+  matches the stored state changes nothing and is not counted;
+- a tie applies: deleting a lesson may leave `REGDATE` as it was, so its deletion has the time
+  of the score it deletes;
+- a deleted half keeps its time, as a tombstone, so a score from before the deletion does not come
+  back. A deleted half that has no score and no time gets none, so the deletions of halves that
+  never had a score take no memory;
+- an event with no time (a zero `UpdatedAt`) is applied and leaves the stored time as it is;
+- a half with no stored time takes any event: the scores written before the times were kept.
+  The first event of a half with a time stores it, a matching one too, so the first reindex
+  writes the times of all stored scores.
+
+The times take about as much memory as the scores hashes they sit next to: on Redis 8.12,
+about 20 bytes per half plus 75 per (student, discipline), 1.03 to 1.2 times the scores hash
+of the same halves.
+
 When a component stops, the other is stopped too and the process exits 1, for Docker to restart
 it. After a signal, or after a component stopped, the requests in progress get 10 seconds to
 finish and the components 30 seconds to stop; the process exits 0 after a signal. The writer
