@@ -83,8 +83,12 @@ jobs:
         if: always() && hashFiles('docker-compose.yml') != ''
         run: docker compose down --volumes --timeout 30
 
+      # The repository is public, so is this artifact: chrome.log has only the direction, id and method
+      # of each DevTools message (cdpSummaryLogger), not what was typed or loaded. The screenshots show
+      # pages of the Dekanat test site; they are kept a week, enough to look into a failed run.
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: Check results
           path: workdir/
+          retention-days: 7
