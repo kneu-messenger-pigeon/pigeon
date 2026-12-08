@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strconv"
@@ -32,7 +34,7 @@ func main() {
 	healthCheckSuccessPingUrl := os.Getenv("HEALTHCHECK_PING_URL")
 	healthCheckErrorPingUrl := strings.TrimRight(healthCheckSuccessPingUrl, "/") + "/fail"
 
-	_, _ = fmt.Fprintln(os.Stdout, "HEALTHCHECK_PING_URL: "+healthCheckSuccessPingUrl)
+	_, _ = fmt.Fprintln(os.Stdout, "HEALTHCHECK_PING_URL: "+redactPingUrl(healthCheckSuccessPingUrl))
 
 	ignoreServices := parseIgnoreServices(os.Getenv("IGNORE_SERVICES"))
 	_, _ = fmt.Fprintln(os.Stdout, "IGNORE_SERVICES: "+strings.Join(ignoreServices, ", "))
@@ -119,14 +121,29 @@ func main() {
 	}
 }
 
-// ping posts body to url. It closes the response: an unclosed body keeps its connection, and the goroutines
-// of the connection, open for good.
-func ping(client *http.Client, url string, body string) error {
-	response, err := client.Post(url, contentType, strings.NewReader(body))
+// ping posts body to pingUrl. It closes the response: an unclosed body keeps its connection, and the goroutines
+// of the connection, open for good. Its error, which is printed, names the URL without its path.
+func ping(client *http.Client, pingUrl string, body string) error {
+	response, err := client.Post(pingUrl, contentType, strings.NewReader(body))
 	if err == nil {
 		_ = response.Body.Close()
 	}
+
+	var urlError *url.Error
+	if errors.As(err, &urlError) {
+		urlError.URL = redactPingUrl(urlError.URL)
+	}
 	return err
+}
+
+// redactPingUrl keeps the scheme and host of a ping URL. Its path is the key of the check: whoever has it can
+// report the check as up or down, so it stays out of the logs.
+func redactPingUrl(pingUrl string) string {
+	parsed, err := url.Parse(pingUrl)
+	if err != nil || parsed.Host == "" {
+		return "(not a URL)"
+	}
+	return parsed.Scheme + "://" + parsed.Host + "/…"
 }
 
 type IgnoreServices []string

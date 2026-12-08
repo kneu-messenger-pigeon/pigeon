@@ -483,7 +483,9 @@ func TestTelegramController_WelcomeAuthorizedAction(t *testing.T) {
 		err := telegramController.WelcomeAuthorizedAction(event)
 		assert.Error(t, err)
 		assert.Contains(t, out.String(), errorText)
-		assert.Contains(t, out.String(), testMessageText)
+		// the layout of the text, not its words and numbers
+		assert.Contains(t, out.String(), "text: xxxx-xxxxxxx ! 0000\n")
+		assert.NotContains(t, out.String(), testMessageText)
 		assert.True(t, gock.IsDone())
 	})
 
@@ -691,7 +693,9 @@ func TestTelegramController_LogoutFinishedAction(t *testing.T) {
 		assert.Error(t, err)
 		assert.EqualError(t, err, expectedError.Error())
 		assert.Contains(t, out.String(), errorText)
-		assert.Contains(t, out.String(), testMessageText)
+		// the layout of the text, not its words and numbers
+		assert.Contains(t, out.String(), "text: xxxx-xxxxxxx ! 0000\n")
+		assert.NotContains(t, out.String(), testMessageText)
 
 		assert.True(t, gock.IsDone())
 	})
@@ -960,7 +964,7 @@ func TestTelegramController_DisciplineScoresAction(t *testing.T) {
 		assert.Error(t, GetEndClearLastTelegramError())
 
 		outString := out.String()
-		expectedOut := "DisciplineScoresAction failed to send message: telegram: " + errorText + " (400); text: test-message ! 0101\n"
+		expectedOut := "DisciplineScoresAction failed to send message: telegram: " + errorText + " (400); text: xxxx-xxxxxxx ! 0000\n"
 		assert.True(t, strings.HasPrefix(outString, expectedOut), outString)
 		// the update diagnostic line
 		assert.Contains(t, outString, `update 0 (callback "discipline|199", chat 1238989): student 999, done in `)

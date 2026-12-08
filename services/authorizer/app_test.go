@@ -30,6 +30,8 @@ func setRunAppEnv(t *testing.T, listen string) {
 	t.Setenv("KAFKA_HOST", expectedConfig.kafkaHost)
 	t.Setenv("KNEU_CLIENT_ID", strconv.Itoa(int(expectedConfig.kneuClientId)))
 	t.Setenv("KNEU_CLIENT_SECRET", expectedConfig.kneuClientSecret)
+	t.Setenv("JWT_SECRET_KEY", string(expectedConfig.jwtSecretKey))
+	t.Setenv("APP_SECRET", expectedConfig.appSecret)
 	t.Setenv("AUTH_STATE_LIFETIME", "15m")
 }
 

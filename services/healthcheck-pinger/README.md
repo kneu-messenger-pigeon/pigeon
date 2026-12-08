@@ -6,7 +6,7 @@
 docker run --rm \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -e COMPOSE_PROJECT_NAME=pigeon-app \
-  -e HEALTHCHECK_PING_URL=https://hc-ping.com/cd205764-3489-43d2-9d26-41441830f67d \
+  -e HEALTHCHECK_PING_URL=https://hc-ping.com/<your-check-uuid> \
   -e INTERVAL=10 \
   ghcr.io/kneu-messenger-pigeon/healthcheck-pinger:main
 ```
@@ -21,6 +21,6 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     environment:
       - COMPOSE_PROJECT_NAME
-      - HEALTHCHECK_PING_URL=https://hc-ping.com/cd205764-3489-43d2-9d26-41441830f67d
+      - HEALTHCHECK_PING_URL=https://hc-ping.com/<your-check-uuid>
       - INTERVAL=90
 ```
