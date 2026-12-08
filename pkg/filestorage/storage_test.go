@@ -3,6 +3,7 @@ package filestorage
 import (
 	"github.com/stretchr/testify/assert"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -112,4 +113,41 @@ func TestStorageGetWithWrongPath(t *testing.T) {
 	var PathError *os.PathError
 	assert.ErrorAs(t, err, &PathError, "Expect for fs.PathError, got %v", err)
 	assert.Emptyf(t, value, "Not empty value: %s", value)
+}
+
+func TestStorageSetKeepsOldFileOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	// a directory in the place of the file: the new file cannot be renamed over it
+	filename := filepath.Join(dir, "state.bin")
+	assert.NoError(t, os.Mkdir(filename, 0755))
+
+	storage := Storage{File: filename}
+	err := storage.Set([]byte("new-value"))
+	assert.Error(t, err)
+
+	entries, err := os.ReadDir(dir)
+	assert.NoError(t, err)
+	assert.Len(t, entries, 1, "the temporary file is removed after a failure")
+	assert.True(t, entries[0].IsDir())
+}
+
+func TestStorageSetReplacesFile(t *testing.T) {
+	dir := t.TempDir()
+	filename := filepath.Join(dir, "state.bin")
+	assert.NoError(t, os.WriteFile(filename, []byte("a longer old value"), 0644))
+
+	storage := Storage{File: filename}
+	assert.NoError(t, storage.Set([]byte("new")))
+
+	actual, err := os.ReadFile(filename)
+	assert.NoError(t, err)
+	assert.Equal(t, []byte("new"), actual)
+
+	info, err := os.Stat(filename)
+	assert.NoError(t, err)
+	assert.Equal(t, os.FileMode(0644), info.Mode().Perm())
+
+	entries, err := os.ReadDir(dir)
+	assert.NoError(t, err)
+	assert.Len(t, entries, 1, "no temporary file is left behind")
 }
