@@ -17,7 +17,7 @@ func TestNewReaderConfig(t *testing.T) {
 	assert.Equal(t, "test-group", config.GroupID)
 	assert.Equal(t, "test_topic", config.Topic)
 	assert.Equal(t, 10, config.MinBytes)
-	assert.Equal(t, 10000, config.MaxBytes)
+	assert.Equal(t, 1000000, config.MaxBytes)
 	assert.Equal(t, time.Second, config.MaxWait)
 	assert.Equal(t, 2, config.MaxAttempts)
 	assert.Equal(t, 7*time.Second, config.Dialer.Timeout)

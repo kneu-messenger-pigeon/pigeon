@@ -17,13 +17,16 @@ type Connection struct {
 
 // NewReaderConfig returns the config of a reader of topic in the consumer group groupID, the same for all
 // the consumers. A reader with no group reads partition 0 of topic.
+//
+// A fetch takes up to 1 MB of a partition, the default of kafka-go: 10 KB, as before, took a few dozen
+// events of an import of the DB copy a round trip. It waits for 10 bytes, or a second at most.
 func NewReaderConfig(connection Connection, groupID string, topic string) kafka.ReaderConfig {
 	return kafka.ReaderConfig{
 		Brokers:     []string{connection.Host},
 		GroupID:     groupID,
 		Topic:       topic,
 		MinBytes:    10,
-		MaxBytes:    10e3,
+		MaxBytes:    1e6,
 		MaxWait:     time.Second,
 		MaxAttempts: connection.Attempts,
 		Dialer: &kafka.Dialer{

@@ -152,7 +152,7 @@ func TestNewMetaEventsReader(t *testing.T) {
 	assert.Equal(t, "secondary-db-test-importer", config.GroupID)
 	assert.Equal(t, events.MetaEventsTopic, config.Topic)
 	assert.Equal(t, 10, config.MinBytes)
-	assert.Equal(t, 10000, config.MaxBytes)
+	assert.Equal(t, 1000000, config.MaxBytes)
 	assert.Equal(t, time.Second, config.MaxWait)
 	assert.Equal(t, 2, config.MaxAttempts)
 	assert.Equal(t, time.Second*7, config.Dialer.Timeout)
