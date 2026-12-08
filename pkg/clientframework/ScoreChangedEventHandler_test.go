@@ -8,11 +8,14 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient"
 	scoreMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient/mocks"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"net/http"
 	"runtime"
 	"strings"
 	"testing"
@@ -614,9 +617,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		messageIdStorage.AssertNotCalled(t, "Set", event.StudentId, event.LessonId, chatIds[2], expectedMessageIds[2])
 	})
 
-	t.Run("success_score_client_err", func(t *testing.T) {
-		expectedError := errors.New("test expected error")
-
+	t.Run("score_client_err", func(t *testing.T) {
 		event := &events.ScoreChangedEvent{
 			ScoreHeader: events.ScoreHeader{
 				StudentId:    456,
@@ -633,37 +634,59 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			},
 		}
 
-		clientController := mocks.NewClientControllerInterface(t)
-
-		userRepository := mocks.NewUserRepositoryInterface(t)
-		userRepository.On("GetClientUserIds", event.StudentId).Return([]string{"test-chat-id-1"})
-
-		scoreClient := scoreMocks.NewClientInterface(t)
-		scoreClient.On(
-			"GetStudentScore", uint32(event.StudentId), int(event.DisciplineId), int(event.LessonId),
-		).Return(scoreapi.DisciplineScore{}, expectedError)
-
-		scoreChangeEventComposer := mocks.NewScoreChangeEventComposerInterface(t)
-		scoreChangeEventComposer.On("SavePreviousScore", event).Return()
-
-		out := newChanWriter()
-
-		handler := ScoreChangedEventHandler{
-			out:                       out,
-			debugLogger:               &DebugLogger{},
-			repository:                userRepository,
-			scoreClient:               scoreClient,
-			scoreChangedEventComposer: scoreChangeEventComposer,
-			serviceContainer: &ServiceContainer{
-				ClientController: clientController,
+		testCases := map[string]struct {
+			err         error
+			isPermanent bool
+		}{
+			// score-storage restarts: the consumer handles the event again
+			"transient": {err: &scoreclient.StatusError{StatusCode: http.StatusBadGateway}},
+			// score-storage does not hold the lesson any more: the consumer skips the event
+			"permanent": {
+				err:         &scoreclient.StatusError{StatusCode: http.StatusNotFound, Message: "Lesson not exists: 150"},
+				isPermanent: true,
 			},
 		}
-		actualErr := handler.Handle(event)
-		assert.NoError(t, actualErr)
-		// wait for async coroutine call
-		assert.Contains(t, out.next(t), "GetStudentScore return error: "+expectedError.Error())
-	})
+		for name, testCase := range testCases {
+			t.Run(name, func(t *testing.T) {
+				clientController := mocks.NewClientControllerInterface(t)
 
+				userRepository := mocks.NewUserRepositoryInterface(t)
+				userRepository.On("GetClientUserIds", event.StudentId).Return([]string{"test-chat-id-1"})
+
+				scoreClient := scoreMocks.NewClientInterface(t)
+				scoreClient.On(
+					"GetStudentScore", uint32(event.StudentId), int(event.DisciplineId), int(event.LessonId),
+				).Return(scoreapi.DisciplineScore{}, testCase.err)
+
+				scoreChangeEventComposer := mocks.NewScoreChangeEventComposerInterface(t)
+				scoreChangeEventComposer.On("SavePreviousScore", event).Return()
+
+				handler := ScoreChangedEventHandler{
+					out:                       &bytes.Buffer{},
+					debugLogger:               &DebugLogger{},
+					repository:                userRepository,
+					scoreClient:               scoreClient,
+					scoreChangedEventComposer: scoreChangeEventComposer,
+					serviceContainer: &ServiceContainer{
+						ClientController: clientController,
+					},
+				}
+				errorCount := scoreApiGetScoreAfterChangeErrorCount.Get()
+
+				err := handler.Handle(event)
+
+				assert.ErrorIs(t, err, testCase.err)
+				assert.Equal(t, testCase.isPermanent, errors.Is(err, kafkaconsumer.ErrPermanent))
+				assert.ErrorContains(t, err, "GetStudentScore of lesson 150, student 456: ")
+				assert.Equal(t, errorCount+1, scoreApiGetScoreAfterChangeErrorCount.Get())
+				// the lock of the score is not held while the consumer waits to retry, and no message is being sent
+				mutex := handler.multiMutex.Get((event.LessonId & event.StudentId) * (event.LessonId | event.StudentId))
+				assert.True(t, mutex.TryLock())
+				mutex.Unlock()
+				assert.NoError(t, handler.Commit())
+			})
+		}
+	})
 	t.Run("success_no_chat_ids", func(t *testing.T) {
 		event := &events.ScoreChangedEvent{
 			ScoreHeader: events.ScoreHeader{
@@ -973,11 +996,15 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			Once().
 			Return(nil, createdMessageIds[1])
 
-		err = handler.Handle(&event2)
+		handled := make(chan error, 1)
+		go func() { handled <- handler.Handle(&event2) }()
 		runtime.Gosched() // wait for async coroutine call
 		time.Sleep(time.Millisecond * 100)
 
-		// ensure that handler for second iteration message was not called yet (while first iteration isn't finished)
+		// ensure that the second message is not handled yet (while first iteration isn't finished): it waits for the
+		// lock of the score, so it gets the score only after the messages of the first are sent
+		scoreClient.AssertNumberOfCalls(t, "GetStudentScore", 1)
+		assert.Empty(t, handled)
 		clientController.AssertNotCalled(t, "ScoreChangedAction", chatIds[0], createdMessageIds[0], &disciplineScore2, &previousScore)
 		clientController.AssertNotCalled(t, "ScoreChangedAction", chatIds[1], createdMessageIds[1], &disciplineScore2, &previousScore)
 
@@ -985,14 +1012,39 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		firstMessageSendingWait <- time.Time{}
 		firstMessageSendingWait <- time.Time{}
 
-		runtime.Gosched() // wait for async coroutine call
-		time.Sleep(time.Millisecond * 100)
-
-		assert.NoError(t, err)
+		select {
+		case err = <-handled:
+			assert.NoError(t, err)
+		case <-time.After(asyncWaitTimeout):
+			t.Fatal("timed out waiting for the second event")
+		}
+		// Commit waits for the messages of the second event
+		assert.NoError(t, handler.Commit())
+		clientController.AssertNumberOfCalls(t, "ScoreChangedAction", 4)
 	})
 }
 
 func TestScoreChangedEventHandler_Commit(t *testing.T) {
-	handler := &ScoreChangedEventHandler{}
-	assert.NoError(t, handler.Commit())
+	t.Run("nothing to wait for", func(t *testing.T) {
+		handler := &ScoreChangedEventHandler{}
+		assert.NoError(t, handler.Commit())
+	})
+
+	t.Run("waits until the messages are sent", func(t *testing.T) {
+		handler := &ScoreChangedEventHandler{}
+		handler.sending.Add(1)
+		committed := make(chan error, 1)
+		go func() { committed <- handler.Commit() }()
+
+		time.Sleep(time.Millisecond * 40)
+		assert.Empty(t, committed)
+
+		handler.sending.Done()
+		select {
+		case err := <-committed:
+			assert.NoError(t, err)
+		case <-time.After(asyncWaitTimeout):
+			t.Fatal("timed out waiting for Commit")
+		}
+	})
 }
