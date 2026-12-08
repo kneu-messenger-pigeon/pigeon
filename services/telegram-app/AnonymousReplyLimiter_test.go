@@ -56,6 +56,21 @@ func TestAnonymousReplyLimiter(t *testing.T) {
 		}
 	})
 
+	t.Run("the integration test fits", func(t *testing.T) {
+		limiter := newAnonymousReplyLimiter()
+
+		// Test2EnsureAuthFlow: 6 replies to one chat within seconds
+		for i := 0; i < 6; i++ {
+			assert.Equal(t, anonymousLimitNone, limiter.Allow(104, start.Add(time.Duration(i)*time.Second)), "reply %d", i+1)
+		}
+		// tests 3 to 8 log in at the same time: /reset and /start each, within a second
+		for chatId := int64(105); chatId <= 110; chatId++ {
+			for i := 0; i < 2; i++ {
+				assert.Equal(t, anonymousLimitNone, limiter.Allow(chatId, start.Add(6*time.Second)), "chat %d", chatId)
+			}
+		}
+	})
+
 	t.Run("cleanup", func(t *testing.T) {
 		limiter := newAnonymousReplyLimiter()
 
