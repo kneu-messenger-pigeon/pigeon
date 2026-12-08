@@ -255,7 +255,7 @@ func (controller *TelegramController) WelcomeAuthorizedAction(event *events.User
 		)
 
 		if err != nil {
-			_, _ = fmt.Fprintf(controller.out, "WelcomeAuthorizedAction failed to send message: %v; text: %s\n", err, message)
+			_, _ = fmt.Fprintf(controller.out, "WelcomeAuthorizedAction failed to send message: %v; text: %s\n", err, maskMessageText(message))
 		}
 	}
 
@@ -268,7 +268,7 @@ func (controller *TelegramController) LogoutFinishedAction(event *events.UserAut
 		_, err = controller.send(nil, makeChatId(event.ClientUserId), message, controller.markups.logoutUserReplyMarkup)
 
 		if err != nil && !isBlockedByUserErr(err) {
-			_, _ = fmt.Fprintf(controller.out, "LogoutFinishedAction failed to send message: %v; text: %s\n", err, message)
+			_, _ = fmt.Fprintf(controller.out, "LogoutFinishedAction failed to send message: %v; text: %s\n", err, maskMessageText(message))
 		}
 
 	}
@@ -363,7 +363,7 @@ func (controller *TelegramController) DisciplineScoresAction(c tele.Context) err
 	}
 
 	if err != nil && strings.Contains(err.Error(), "Bad Request: can't parse entities") {
-		_, _ = fmt.Fprintf(controller.out, "DisciplineScoresAction failed to send message: %v; text: %s\n", err, message)
+		_, _ = fmt.Fprintf(controller.out, "DisciplineScoresAction failed to send message: %v; text: %s\n", err, maskMessageText(message))
 	}
 
 	return err
@@ -410,8 +410,8 @@ func (controller *TelegramController) ScoreChangedAction(
 		} else if previousMessageId == "" {
 			message, err = controller.send(nil, tele.ChatID(chatIdInt64), messageText, replyMarkup)
 			controller.debugLogger.Log(
-				"ScoreChangedAction: send new message to %s; err: %v; message: %#v",
-				chatId, err, message,
+				"ScoreChangedAction: send new message to %s; err: %v; message id: %s",
+				chatId, err, describeMessageId(message),
 			)
 
 		} else {
@@ -421,8 +421,8 @@ func (controller *TelegramController) ScoreChangedAction(
 			}, messageText, replyMarkup)
 
 			controller.debugLogger.Log(
-				"ScoreChangedAction: edit message with id %s, chatId %s; err: %v; message: %#v",
-				previousMessageId, chatId, err, message,
+				"ScoreChangedAction: edit message with id %s, chatId %s; err: %v; message id: %s",
+				previousMessageId, chatId, err, describeMessageId(message),
 			)
 
 			if errors.Is(err, tele.ErrSameMessageContent) || errors.Is(err, tele.ErrMessageNotModified) {

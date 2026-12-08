@@ -61,9 +61,20 @@ func (fetcher eventFetcher) Fetch(context context.Context) (event interface{}) {
 			return event
 		}
 
-		fmt.Fprintf(fetcher.out, "Failed to decode Event message: %v \n%+v\n", err, message)
+		// not the message itself: it holds the teacher's session id, IP address and form
+		fmt.Fprintf(
+			fetcher.out, "Failed to decode Event message %s (%d bytes): %v \n",
+			deref(sqsMessage.MessageId), len(deref(sqsMessage.Body)), err,
+		)
 		fetcher.deleter.Delete(message.ReceiptHandle)
 	}
 
 	return nil
+}
+
+func deref(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }

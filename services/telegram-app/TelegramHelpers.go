@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 func makeChatId(chatId string) tele.ChatID {
@@ -76,4 +77,26 @@ func isBlockedByUserErr(err error) bool {
 		return true
 	}
 	return false
+}
+
+// maskMessageText keeps the layout and the Markdown of a message for the log, where a failed message is
+// printed to tell why Telegram refused it, but not its words and numbers: a student's name and scores.
+func maskMessageText(text string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsLetter(r):
+			return 'x'
+		case unicode.IsDigit(r):
+			return '0'
+		}
+		return r
+	}, text)
+}
+
+// describeMessageId is the id of a sent message for the debug log, which used to print the whole message.
+func describeMessageId(message *tele.Message) string {
+	if message == nil {
+		return "none"
+	}
+	return strconv.Itoa(message.ID)
 }

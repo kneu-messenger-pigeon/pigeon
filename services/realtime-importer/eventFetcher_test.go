@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
@@ -34,7 +35,7 @@ func TestEventFetcher_Fetch(t *testing.T) {
 			TeacherId: "9999",
 		}
 
-		actualEvent := fetchMessage(t, expectedEvent.ToMessage().ToJson(), false)
+		actualEvent, _ := fetchMessage(t, expectedEvent.ToMessage().ToJson(), false)
 
 		assert.IsType(t, dekanatevents.LessonCreateEvent{}, actualEvent)
 		event := actualEvent.(dekanatevents.LessonCreateEvent)
@@ -74,16 +75,19 @@ func TestEventFetcher_Fetch(t *testing.T) {
 
 		testEventJson := testEvent.ToMessage().ToJson()
 		*testEventJson = strings.Replace(*testEventJson, `"st`, `"__`, -1)
-		actualEvent := fetchMessage(t, testEventJson, true)
+		actualEvent, out := fetchMessage(t, testEventJson, true)
 
 		assert.Nil(t, actualEvent)
+		assert.Equal(t, fmt.Sprintf("Failed to decode Event message MessageId (%d bytes): Unknown form: n=4, action= \n", len(*testEventJson)), out)
+		assert.NotContains(t, out, testEvent.SessionId)
 	})
 
 	t.Run("Fetch wrong message", func(t *testing.T) {
 		wrongJson := `test`
-		actualEvent := fetchMessage(t, &wrongJson, true)
+		actualEvent, out := fetchMessage(t, &wrongJson, true)
 
 		assert.Nil(t, actualEvent)
+		assert.Contains(t, out, "Failed to decode Event message MessageId (4 bytes): invalid character")
 	})
 
 	t.Run("failed to fetch message from SQS", func(t *testing.T) {
@@ -116,7 +120,7 @@ func TestEventFetcher_Fetch(t *testing.T) {
 	})
 }
 
-func fetchMessage(t *testing.T, messageJSON *string, expectDelete bool) interface{} {
+func fetchMessage(t *testing.T, messageJSON *string, expectDelete bool) (interface{}, string) {
 	var out bytes.Buffer
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -166,5 +170,11 @@ func fetchMessage(t *testing.T, messageJSON *string, expectDelete bool) interfac
 	sqsClientMock.AssertExpectations(t)
 	deleterMock.AssertExpectations(t)
 
-	return actualEvent
+	return actualEvent, out.String()
+}
+
+func TestDeref(t *testing.T) {
+	value := "value"
+	assert.Equal(t, "value", deref(&value))
+	assert.Equal(t, "", deref(nil))
 }

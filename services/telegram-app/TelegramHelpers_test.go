@@ -5,6 +5,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
+	tele "gopkg.in/telebot.v4"
 	"testing"
 	"time"
 )
@@ -126,4 +127,16 @@ func Test_ComposeWithMarkDownEscaping(t *testing.T) {
 				`&redirect_uri\=https%3A%2F%2Fintegration\-testing\-pigeon\.kneu\.edu\.ua%2Fauthorizer%2Fcomplete&state\=abc\.def\.ghi)`,
 		)
 	})
+}
+
+func TestMaskMessageText(t *testing.T) {
+	assert.Equal(
+		t, "xxxx xxx'x, *xxxxxxxxx 00*, _xxxxxxx #0/0_ [xxxxxx](xxxxx://xxxx.xx/xxxxxxx)",
+		maskMessageText("Пані Дар'я, *результат 24*, _рейтинг #3/3_ [журнал](https://cutt.ly/Dekanat)"),
+	)
+}
+
+func TestDescribeMessageId(t *testing.T) {
+	assert.Equal(t, "none", describeMessageId(nil))
+	assert.Equal(t, "42", describeMessageId(&tele.Message{ID: 42}))
 }

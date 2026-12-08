@@ -196,6 +196,7 @@ func TestLoadConfigFromEnvVars(t *testing.T) {
 		_ = os.Setenv("KNEU_CLIENT_ID", strconv.Itoa(int(expectedConfig.kneuClientId)))
 		_ = os.Setenv("KNEU_CLIENT_SECRET", expectedConfig.kneuClientSecret)
 		_ = os.Setenv("JWT_SECRET_KEY", string(expectedConfig.jwtSecretKey))
+		_ = os.Setenv("APP_SECRET", expectedConfig.appSecret)
 		_ = os.Setenv("AUTH_STATE_LIFETIME", expectedConfig.authStateLifetime.String())
 
 		_, err := loadConfig("")
@@ -241,21 +242,28 @@ func TestLoadConfigFromEnvVars(t *testing.T) {
 		)
 	})
 
-	t.Run("EmptyJwtSecretKeyExpectDefault", func(t *testing.T) {
-		_ = os.Setenv("AUTHORIZER_PUBLIC_URL", expectedConfig.publicUrl)
-		_ = os.Setenv("LISTEN", expectedConfig.listenAddress)
-		_ = os.Setenv("KAFKA_HOST", expectedConfig.kafkaHost)
-		_ = os.Setenv("KNEU_BASE_URI", expectedConfig.kneuBaseUri)
-		_ = os.Setenv("KNEU_CLIENT_ID", strconv.Itoa(int(expectedConfig.kneuClientId)))
-		_ = os.Setenv("KNEU_CLIENT_SECRET", expectedConfig.kneuClientSecret)
-		_ = os.Setenv("JWT_SECRET_KEY", "")
-		_ = os.Setenv("AUTH_STATE_LIFETIME", expectedConfig.authStateLifetime.String())
+	for name, emptyVar := range map[string]string{
+		"EmptyJwtSecretKey": "JWT_SECRET_KEY",
+		"EmptyAppSecret":    "APP_SECRET",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_ = os.Setenv("AUTHORIZER_PUBLIC_URL", expectedConfig.publicUrl)
+			_ = os.Setenv("LISTEN", expectedConfig.listenAddress)
+			_ = os.Setenv("KAFKA_HOST", expectedConfig.kafkaHost)
+			_ = os.Setenv("KNEU_BASE_URI", expectedConfig.kneuBaseUri)
+			_ = os.Setenv("KNEU_CLIENT_ID", strconv.Itoa(int(expectedConfig.kneuClientId)))
+			_ = os.Setenv("KNEU_CLIENT_SECRET", expectedConfig.kneuClientSecret)
+			_ = os.Setenv("JWT_SECRET_KEY", string(expectedConfig.jwtSecretKey))
+			_ = os.Setenv("APP_SECRET", expectedConfig.appSecret)
+			_ = os.Setenv("AUTH_STATE_LIFETIME", expectedConfig.authStateLifetime.String())
+			_ = os.Setenv(emptyVar, "")
 
-		config, err := loadConfig("")
+			config, err := loadConfig("")
 
-		assert.NoErrorf(t, err, "loadConfig() should not exit with error, actual error: %v", err)
-		assert.NotEmpty(t, config.jwtSecretKey)
-	})
+			assert.EqualError(t, err, "empty "+emptyVar)
+			assert.Empty(t, config.jwtSecretKey)
+		})
+	}
 
 	t.Run("NotExistConfigFile", func(t *testing.T) {
 		_ = os.Setenv("AUTHORIZER_PUBLIC_URL", "")

@@ -42,3 +42,19 @@ docker logs $NAME 2>&1 | grep -q 'GET /not-found'
 docker exec $NAME wget -q -O /dev/null http://127.0.0.1/authorizer/not-found || true
 docker logs $NAME 2>&1 | grep -qE '"GET /authorizer/not-found HTTP/[0-9.]+" [0-9]'
 echo "The access log has other requests and no healthchecks"
+
+# Only the routes a browser needs go to the authorizer. Here it does not run, so a proxied request fails with
+# 502 (and an error log line on stderr); the others get the 404 of nginx.
+docker exec $NAME wget -q -O /dev/null --post-data '' http://127.0.0.1/authorizer/url || true
+docker logs $NAME 2>/dev/null | grep -qE '"POST /authorizer/url HTTP/[0-9.]+" 404 '
+docker exec $NAME wget -q -O /dev/null 'http://127.0.0.1/authorizer/complete?code=SECRET-CODE&state=SECRET-STATE' \
+  --header 'Referer: https://auth.kneu.test/oauth?state=SECRET-REFERER' || true
+docker logs $NAME 2>/dev/null | grep -qE '"GET /authorizer/complete HTTP/[0-9.]+" 502 [0-9]+ "https://auth.kneu.test/oauth" '
+echo "The authorizer gets the login completion, not POST /url"
+
+# The access log (stdout) has neither the query string of a request nor that of its referer
+if docker logs $NAME 2>/dev/null | grep SECRET; then
+  echo "The access log has a query string"
+  exit 1
+fi
+echo "The access log has no query strings"

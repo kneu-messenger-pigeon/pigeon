@@ -1,5 +1,12 @@
 [![Release](https://github.com/kneu-messenger-pigeon/pigeon/actions/workflows/release.yaml/badge.svg)](https://github.com/kneu-messenger-pigeon/pigeon/actions/workflows/release.yaml)
 
+### Routes
+- `/authorizer/complete` and `/authorizer/admin` go to the authorizer: the redirect back from the KNEU login
+  and the form of the admin login. Every other path under `/authorizer/` is a 404, `POST /authorizer/url` too:
+  telegram-app asks the authorizer for login links inside the Docker network.
+- `/healthcheck` (Docker) and `/authorizer/healthcheck` (the uptime monitor) are not logged.
+- The access log has the path of each request and its referer, without their query strings.
+
 ### Run test
 ```shell
 docker build -t test-nginx . && \

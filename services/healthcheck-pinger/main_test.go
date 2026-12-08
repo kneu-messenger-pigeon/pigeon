@@ -6,8 +6,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"log"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -165,4 +167,22 @@ func TestMainFunc(t *testing.T) {
 		runMain(1)
 		assert.True(t, gock.IsDone())
 	})
+}
+
+func TestRedactPingUrl(t *testing.T) {
+	assert.Equal(t, "https://hc-ping.com/…", redactPingUrl("https://hc-ping.com/5c2a9e3e-key"))
+	assert.Equal(t, "(not a URL)", redactPingUrl(""))
+	assert.Equal(t, "(not a URL)", redactPingUrl("%zz"))
+}
+
+func TestPingErrorWithoutKey(t *testing.T) {
+	server := httptest.NewServer(http.NotFoundHandler())
+	pingUrl := server.URL + "/5c2a9e3e-key"
+	server.Close()
+
+	err := ping(&http.Client{Timeout: time.Second}, pingUrl, "")
+
+	assert.Error(t, err)
+	assert.NotContains(t, err.Error(), "5c2a9e3e-key")
+	assert.Contains(t, err.Error(), strings.TrimPrefix(server.URL, "http://")+"/…")
 }

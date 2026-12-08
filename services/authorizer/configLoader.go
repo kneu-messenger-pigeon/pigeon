@@ -1,8 +1,6 @@
 package main
 
 import (
-	"crypto/md5"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/joho/godotenv"
@@ -76,14 +74,16 @@ func loadConfig(envFilename string) (Config, error) {
 		return Config{}, errors.New("empty KNEU_CLIENT_SECRET")
 	}
 
+	// The key signs the state of the login links. It used to be derived from the time of the start and
+	// KNEU_CLIENT_SECRET when it was empty: a key that a restart changed, so the links of the students who
+	// were logging in stopped working, and that whoever knew the client secret could guess.
 	if len(config.jwtSecretKey) == 0 {
-		now := time.Now().Unix()
-		key := md5.Sum([]byte(
-			strconv.FormatInt(now, 16) + config.kneuClientSecret + strconv.FormatInt(now, 36),
-		))
+		return Config{}, errors.New("empty JWT_SECRET_KEY")
+	}
 
-		config.jwtSecretKey = make([]byte, len(key)*2)
-		hex.Encode(config.jwtSecretKey, key[:])
+	// With an empty secret, gin's basic auth lets "pigeon:" with no password ask for login links.
+	if config.appSecret == "" {
+		return Config{}, errors.New("empty APP_SECRET")
 	}
 
 	return config, nil
