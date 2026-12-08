@@ -199,6 +199,9 @@ jobs:
     # pigeon-deploy takes the digests of all the images, so one dispatch covers every image built
     if: >-
       ${{ !cancelled() && needs.build.result != 'skipped' && github.ref == 'refs/heads/main' }}
+    # TOKEN_TO_RUN_GITHUB_ACTION is a secret of the environment release, which only main may use
+    # (Settings > Environments): the PAT may bypass the rulesets, so no other branch may read it
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - name: Pigeon Deploy Repository Dispatch
