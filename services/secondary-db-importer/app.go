@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/supervisor"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/kneu-messenger-pigeon/pigeon/services/secondary-db-importer/disciplines"
@@ -16,7 +17,6 @@ import (
 	"github.com/segmentio/kafka-go"
 	"io"
 	"os"
-	"time"
 )
 
 const ExitCodeMainError = 1
@@ -98,21 +98,8 @@ func newWriter(config Config, topic string) *kafka.Writer {
 
 // newMetaEventsReader makes the reader of the meta events of an importer, configured as the former services did.
 func newMetaEventsReader(config Config, groupID string) *kafka.Reader {
-	return kafka.NewReader(
-		kafka.ReaderConfig{
-			Brokers:     []string{config.kafkaHost},
-			GroupID:     groupID,
-			Topic:       events.MetaEventsTopic,
-			MinBytes:    10,
-			MaxBytes:    10e3,
-			MaxWait:     time.Second,
-			MaxAttempts: config.kafkaAttempts,
-			Dialer: &kafka.Dialer{
-				Timeout:   config.kafkaTimeout,
-				DualStack: kafka.DefaultDialer.DualStack,
-			},
-		},
-	)
+	connection := kafkaconsumer.Connection{Host: config.kafkaHost, Timeout: config.kafkaTimeout, Attempts: config.kafkaAttempts}
+	return kafkaconsumer.NewReader(connection, groupID, events.MetaEventsTopic)
 }
 
 func handleExitError(errStream io.Writer, err error) int {

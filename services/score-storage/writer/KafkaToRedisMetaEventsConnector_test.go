@@ -77,7 +77,8 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		}
 		payload, _ := json.Marshal(event)
 		message := kafka.Message{
-			Key:   []byte(events.LessonTypesListName),
+			// matched by the event name of its key, as a key may carry data after it
+			Key:   []byte(events.LessonTypesListName + "-2035"),
 			Value: payload,
 		}
 
@@ -111,7 +112,7 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		assert.Contains(t, out.String(), "Commit LessonTypesList message \n")
+		assert.Contains(t, out.String(), "Commit LessonTypesList-2035 message \n")
 		assert.NotContains(t, out.String(), "err")
 	})
 

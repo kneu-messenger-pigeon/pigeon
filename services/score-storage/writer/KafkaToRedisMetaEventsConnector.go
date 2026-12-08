@@ -2,14 +2,14 @@ package writer
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	"github.com/redis/go-redis/v9"
-	"github.com/segmentio/kafka-go"
 	"io"
 	"sync"
+
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
+	"github.com/redis/go-redis/v9"
+	"github.com/segmentio/kafka-go"
 )
 
 type KafkaToRedisMetaEventsConnector struct {
@@ -21,14 +21,9 @@ type KafkaToRedisMetaEventsConnector struct {
 }
 
 func (connector *KafkaToRedisMetaEventsConnector) execute(ctx context.Context, wg *sync.WaitGroup) {
-	var err error
-	var message kafka.Message
-	var messageKey string
-	currentYearEvent := &events.CurrentYearEvent{}
-	lessonTypeList := &events.LessonTypesList{}
+	defer wg.Done()
 
 	if connector.currentYearWriter == nil || connector.lessonTypesListWriter == nil {
-		wg.Done()
 		return
 	}
 
@@ -37,36 +32,30 @@ func (connector *KafkaToRedisMetaEventsConnector) execute(ctx context.Context, w
 
 	fmt.Fprintf(connector.out, "%T connector started \n", connector)
 
-	for ctx.Err() == nil {
-		message, err = connector.reader.FetchMessage(ctx)
-		messageKey = string(message.Key)
-		if err == nil {
-			if messageKey == events.CurrentYearEventName {
-				err = json.Unmarshal(message.Value, &currentYearEvent)
-				if err == nil {
-					err = connector.currentYearWriter.write(currentYearEvent)
-				}
-			} else if messageKey == events.LessonTypesListName {
-				err = json.Unmarshal(message.Value, &lessonTypeList)
-				if err == nil {
-					err = connector.lessonTypesListWriter.write(lessonTypeList)
-				}
-			}
-		}
-
-		if err == nil {
-			err = connector.reader.CommitMessages(context.Background(), message)
-			if err == nil {
-				fmt.Fprintf(connector.out, "%T Commit %s message \n", connector, messageKey)
-			} else {
-				err = fmt.Errorf("commit %s message: %w", messageKey, err)
-			}
-		}
-
-		if err != nil && !errors.Is(err, context.Canceled) {
-			fmt.Fprintf(connector.out, "%T error: %v \n", connector, err)
-		}
+	consumer := kafkaconsumer.Consumer{
+		Name:   fmt.Sprintf("%T", connector),
+		Out:    connector.out,
+		Reader: connector.reader,
+		Handlers: map[string]kafkaconsumer.Handler{
+			events.CurrentYearEventName: func(message kafka.Message) error {
+				return writeEvent(message, &events.CurrentYearEvent{}, connector.currentYearWriter)
+			},
+			events.LessonTypesListName: func(message kafka.Message) error {
+				return writeEvent(message, &events.LessonTypesList{}, connector.lessonTypesListWriter)
+			},
+		},
+		// each message is committed once written: they are few
+		CommitEvery: 1,
 	}
+	_ = consumer.Run(ctx)
+}
 
-	wg.Done()
+// writeEvent decodes the message into event and writes it with writer. A value that does not decode is a
+// permanent error; an error of the writer, of Redis, is transient: the consumer writes the event again.
+func writeEvent(message kafka.Message, event any, writer WriterInterface) error {
+	err := kafkaconsumer.DecodeJSON(message, event)
+	if err == nil {
+		err = writer.write(event)
+	}
+	return err
 }

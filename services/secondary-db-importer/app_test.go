@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"os"
 	"regexp"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -55,7 +57,7 @@ func TestRunApp(t *testing.T) {
 		assert.Equal(t, "secondary-db-importer", victoriametricsinit.LastInstance)
 	})
 
-	t.Run("an importer fails", func(t *testing.T) {
+	t.Run("Kafka is unreachable: the importers log it and fetch again", func(t *testing.T) {
 		unsetEnv(t, envNames...)
 		useSqlmock(t)
 		setEnv(t, map[string]string{
@@ -67,16 +69,25 @@ func TestRunApp(t *testing.T) {
 			"ERROR_COUNT_TO_BREAK": "100",
 		})
 
-		var out bytes.Buffer
-		err := runApp(context.Background(), &out)
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		// the run is stopped once each importer has logged a failed fetch
+		out := &cancelOnOutput{cancel: cancel, awaited: []string{
+			"[disciplines] disciplines.EventLoop error: ",
+			"[lessons] lessons.EventLoop error: ",
+			"[scores] scores.EventLoop error: ",
+		}}
+		err := runApp(ctx, out)
 
-		assert.Error(t, err)
-		assert.Regexp(t, `^(disciplines|lessons|scores): .*failed to dial: failed to open connection to `+unreachableKafkaHost, err.Error())
-		// the watcher, stopped by the failure of the importer, waited for its next check
+		assert.NoError(t, err)
+		for _, component := range []string{"disciplines", "lessons", "scores"} {
+			assert.Regexp(t,
+				`(?m)^\[`+component+`\] `+component+`\.EventLoop error: .*failed to dial: failed to open connection to `+unreachableKafkaHost,
+				out.String(),
+			)
+		}
 		assert.Contains(t, out.String(), "[watcher] cancelled\n")
-		assert.Equal(t, ExitCodeMainError, handleExitError(&bytes.Buffer{}, err))
 	})
-
 	t.Run("storage file is a directory", func(t *testing.T) {
 		unsetEnv(t, envNames...)
 		useSqlmock(t)
@@ -141,7 +152,7 @@ func TestNewMetaEventsReader(t *testing.T) {
 	assert.Equal(t, "secondary-db-test-importer", config.GroupID)
 	assert.Equal(t, events.MetaEventsTopic, config.Topic)
 	assert.Equal(t, 10, config.MinBytes)
-	assert.Equal(t, 10000, config.MaxBytes)
+	assert.Equal(t, 1000000, config.MaxBytes)
 	assert.Equal(t, time.Second, config.MaxWait)
 	assert.Equal(t, 2, config.MaxAttempts)
 	assert.Equal(t, time.Second*7, config.Dialer.Timeout)
@@ -170,4 +181,35 @@ func TestHandleExitError(t *testing.T) {
 			assert.Equal(t, testCase.err.Error()+"\n", out.String())
 		}
 	}
+}
+
+// cancelOnOutput keeps what is written to it, and calls cancel once it holds all the awaited texts.
+type cancelOnOutput struct {
+	mutex   sync.Mutex
+	buffer  bytes.Buffer
+	cancel  context.CancelFunc
+	awaited []string
+}
+
+func (o *cancelOnOutput) Write(p []byte) (int, error) {
+	o.mutex.Lock()
+	defer o.mutex.Unlock()
+	n, err := o.buffer.Write(p)
+	var awaited []string
+	for _, text := range o.awaited {
+		if !strings.Contains(o.buffer.String(), text) {
+			awaited = append(awaited, text)
+		}
+	}
+	o.awaited = awaited
+	if len(o.awaited) == 0 {
+		o.cancel()
+	}
+	return n, err
+}
+
+func (o *cancelOnOutput) String() string {
+	o.mutex.Lock()
+	defer o.mutex.Unlock()
+	return o.buffer.String()
 }

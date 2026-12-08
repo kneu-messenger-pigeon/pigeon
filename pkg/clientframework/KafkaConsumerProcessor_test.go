@@ -168,3 +168,12 @@ func TestKafkaConsumerProcessor_Disable(t *testing.T) {
 
 	assert.Less(t, executionTime, time.Millisecond*100)
 }
+
+func TestKafkaConsumerProcessor_Close(t *testing.T) {
+	reader := eventsMocks.NewReaderInterface(t)
+	reader.On("Close").Return(nil).Once()
+
+	processor := KafkaConsumerProcessor{reader: reader}
+
+	assert.NoError(t, processor.Close())
+}

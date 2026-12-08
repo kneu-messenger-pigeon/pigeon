@@ -7,10 +7,13 @@ import (
 	"errors"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"io"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -18,7 +21,8 @@ func TestEventLoopExecute(t *testing.T) {
 	var out bytes.Buffer
 
 	expectedError := errors.New("Expected error")
-	breakLoopError := errors.New("breakLoop")
+	// the reader is closed: the loop ends
+	breakLoopError := io.EOF
 	matchContext := mock.MatchedBy(func(ctx context.Context) bool { return true })
 
 	expectedStartDatetime := time.Date(2023, 4, 10, 4, 0, 0, 0, time.UTC)
@@ -33,7 +37,8 @@ func TestEventLoopExecute(t *testing.T) {
 
 	payload, _ := json.Marshal(event)
 	message := kafka.Message{
-		Key:   []byte(events.SecondaryDbLoadedEventName),
+		// matched by the event name of its key, as a key may carry data after it
+		Key:   []byte(events.SecondaryDbLoadedEventName + "-2030"),
 		Value: payload,
 	}
 
@@ -59,9 +64,11 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.AssertExpectations(t)
 	})
 
-	t.Run("process one valid message with error on commit", func(t *testing.T) {
+	t.Run("log an error on commit, and go on", func(t *testing.T) {
 		reader := mocks.NewReaderInterface(t)
+		out.Reset()
 		reader.On("FetchMessage", matchContext).Return(message, nil).Once()
+		reader.On("FetchMessage", matchContext).Return(kafka.Message{}, breakLoopError)
 		reader.On("CommitMessages", matchContext, message).Return(expectedError)
 
 		importer := NewMockImporterInterface(t)
@@ -75,21 +82,53 @@ func TestEventLoopExecute(t *testing.T) {
 
 		err := eventLoop.execute(context.Background())
 
-		assert.Error(t, err)
-		assert.Equal(t, expectedError, err)
+		assert.ErrorIs(t, err, breakLoopError)
+		assert.Contains(t, out.String(), "error: commit "+string(message.Key)+" message: "+expectedError.Error()+" \n")
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
 
-		reader.AssertNumberOfCalls(t, "FetchMessage", 1)
+		reader.AssertNumberOfCalls(t, "FetchMessage", 2)
 		reader.AssertNumberOfCalls(t, "CommitMessages", 1)
 	})
 
-	t.Run("process one valid message with error on importer execute", func(t *testing.T) {
+	t.Run("retry a failed import", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			reader := mocks.NewReaderInterface(t)
+			reader.On("FetchMessage", matchContext).Return(message, nil).Once()
+			reader.On("FetchMessage", matchContext).Return(kafka.Message{}, breakLoopError)
+			reader.On("CommitMessages", matchContext, message).Return(nil).Once()
+
+			importer := NewMockImporterInterface(t)
+			importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(expectedError).Once()
+			importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil).Once()
+
+			eventLoop := EventLoop{
+				out:      out,
+				reader:   reader,
+				importer: importer,
+			}
+
+			start := time.Now()
+			err := eventLoop.execute(context.Background())
+
+			assert.ErrorIs(t, err, breakLoopError)
+			assert.Equal(t, time.Second, time.Since(start))
+			assert.Contains(t, out.String(), "error: Expected error; attempt 1 of "+events.SecondaryDbLoadedEventName+" ")
+			assert.Contains(t, out.String(), "at attempt 2 \n")
+		})
+	})
+
+	t.Run("skip an event that does not decode", func(t *testing.T) {
+		out.Reset()
+		message := kafka.Message{Key: []byte(events.CurrentYearEventName), Value: []byte("not json")}
+
 		reader := mocks.NewReaderInterface(t)
 		reader.On("FetchMessage", matchContext).Return(message, nil).Once()
+		reader.On("FetchMessage", matchContext).Return(kafka.Message{}, breakLoopError)
+		reader.On("CommitMessages", matchContext, message).Return(nil).Once()
 
 		importer := NewMockImporterInterface(t)
-		importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(expectedError)
 
 		eventLoop := EventLoop{
 			out:      &out,
@@ -99,13 +138,10 @@ func TestEventLoopExecute(t *testing.T) {
 
 		err := eventLoop.execute(context.Background())
 
-		assert.Error(t, err)
-		assert.Equal(t, expectedError, err)
-		reader.AssertExpectations(t)
-		importer.AssertExpectations(t)
-
-		reader.AssertNumberOfCalls(t, "FetchMessage", 1)
-		reader.AssertNotCalled(t, "CommitMessages")
+		assert.ErrorIs(t, err, breakLoopError)
+		assert.Contains(t, out.String(), "skip "+events.CurrentYearEventName+" ")
+		assert.Contains(t, out.String(), "error: decode "+events.CurrentYearEventName+": invalid character")
+		importer.AssertNotCalled(t, "execute")
 	})
 
 	t.Run("process one ignore message", func(t *testing.T) {
@@ -140,11 +176,11 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.AssertExpectations(t)
 	})
 
-	t.Run("process one ignore message", func(t *testing.T) {
-		event := events.SecondaryDbScoreProcessedEvent{}
-		payload, _ := json.Marshal(event)
+	t.Run("skip an event with no start time", func(t *testing.T) {
+		out.Reset()
+		payload, _ := json.Marshal(events.SecondaryDbLoadedEvent{Year: expectedYear})
 		message := kafka.Message{
-			Key:   []byte(events.SecondaryDbScoreProcessedEventName),
+			Key:   []byte(events.SecondaryDbLoadedEventName),
 			Value: payload,
 		}
 
@@ -168,6 +204,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.AssertNotCalled(t, "execute")
 
 		assert.Equal(t, breakLoopError, err)
+		assert.Contains(t, out.String(), "Zero start time, skip event "+events.SecondaryDbLoadedEventName+"\n")
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
 	})
@@ -198,7 +235,8 @@ func TestGetDatetimeRangeFromEvent(t *testing.T) {
 			Value: payload,
 		}
 
-		actualStartDatetime, actualEndDatetime, year := eventLoop.getDatetimeRangeFromEvent(message)
+		actualStartDatetime, actualEndDatetime, year, err := eventLoop.getDatetimeRangeFromEvent(message)
+		assert.NoError(t, err)
 
 		assert.Equal(t, expectedStartDatetime, actualStartDatetime)
 		assert.Equal(t, expectedEndDatetime, actualEndDatetime)
@@ -220,7 +258,8 @@ func TestGetDatetimeRangeFromEvent(t *testing.T) {
 			Value: payload,
 		}
 
-		actualStartDatetime, actualEndDatetime, year := eventLoop.getDatetimeRangeFromEvent(message)
+		actualStartDatetime, actualEndDatetime, year, err := eventLoop.getDatetimeRangeFromEvent(message)
+		assert.NoError(t, err)
 
 		assert.Equal(t, expectedStartDatetime, actualStartDatetime)
 		assert.Equal(t, expectedEndDatetime, actualEndDatetime)
@@ -229,33 +268,19 @@ func TestGetDatetimeRangeFromEvent(t *testing.T) {
 
 	t.Run("Check invalid events", func(t *testing.T) {
 		for _, key := range []string{events.SecondaryDbLoadedEventName, events.CurrentYearEventName} {
-			out.Reset()
 			message := kafka.Message{
 				Key:   []byte(key),
 				Value: []byte("not json"),
 			}
 
-			actualStartDatetime, actualEndDatetime, year := eventLoop.getDatetimeRangeFromEvent(message)
+			actualStartDatetime, actualEndDatetime, year, err := eventLoop.getDatetimeRangeFromEvent(message)
 
 			assert.True(t, actualStartDatetime.IsZero(), key)
 			assert.True(t, actualEndDatetime.IsZero(), key)
 			assert.Empty(t, year, key)
-			assert.Contains(t, out.String(), "error: invalid character", key)
+			assert.ErrorIs(t, err, kafkaconsumer.ErrPermanent, key)
+			assert.ErrorContains(t, err, "decode "+key+": invalid character", key)
 		}
 	})
 
-	t.Run("Check Ignore Event", func(t *testing.T) {
-		event := events.SecondaryDbScoreProcessedEvent{}
-		payload, _ := json.Marshal(event)
-		message := kafka.Message{
-			Key:   []byte(events.SecondaryDbScoreProcessedEventName),
-			Value: payload,
-		}
-
-		actualStartDatetime, actualEndDatetime, year := eventLoop.getDatetimeRangeFromEvent(message)
-
-		assert.True(t, actualStartDatetime.IsZero())
-		assert.True(t, actualEndDatetime.IsZero())
-		assert.Empty(t, year)
-	})
 }

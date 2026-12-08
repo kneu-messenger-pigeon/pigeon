@@ -10,8 +10,10 @@ import (
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"io"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -19,7 +21,8 @@ func TestEventLoopExecute(t *testing.T) {
 	var out bytes.Buffer
 
 	expectedError := errors.New("Expected error")
-	breakLoopError := errors.New("breakLoop")
+	// the reader is closed: the loop ends
+	breakLoopError := io.EOF
 	matchContext := mock.MatchedBy(func(ctx context.Context) bool { return true })
 
 	expectedStartDatetime := time.Date(2023, 4, 10, 4, 0, 0, 0, time.UTC)
@@ -34,7 +37,8 @@ func TestEventLoopExecute(t *testing.T) {
 
 	payload, _ := json.Marshal(event)
 	message := kafka.Message{
-		Key:   []byte(events.SecondaryDbLoadedEventName),
+		// matched by the event name of its key, as a key may carry data after it
+		Key:   []byte(events.SecondaryDbLoadedEventName + "-2023"),
 		Value: payload,
 	}
 
@@ -78,11 +82,11 @@ func TestEventLoopExecute(t *testing.T) {
 		metaEventbus.AssertNumberOfCalls(t, "sendSecondaryDbLessonProcessedEventName", 1)
 
 		// Loki takes the level from the text: a success may not say "error".
-		assert.Contains(t, out.String(), "Finish processing "+events.SecondaryDbLoadedEventName+" 2023-04-10 04:00:00 - 2023-04-11 04:00:00 \n")
+		assert.Contains(t, out.String(), "Finish processing "+events.SecondaryDbLoadedEventName+"-2023 2023-04-10 04:00:00 - 2023-04-11 04:00:00 \n")
 		assert.NotContains(t, strings.ToLower(out.String()), "err")
 	})
 
-	t.Run("process one valid message with error on commit", func(t *testing.T) {
+	t.Run("log an error on commit, and go on", func(t *testing.T) {
 		lessonTypesList := make([]events.LessonType, 1)
 
 		metaEventbus := NewMockMetaEventbusInterface(t)
@@ -90,7 +94,9 @@ func TestEventLoopExecute(t *testing.T) {
 		metaEventbus.On("sendLessonTypesList", lessonTypesList, expectedYear).Return(nil)
 
 		reader := mocks.NewReaderInterface(t)
+		out.Reset()
 		reader.On("FetchMessage", matchContext).Return(message, nil).Once()
+		reader.On("FetchMessage", matchContext).Return(kafka.Message{}, breakLoopError)
 		reader.On("CommitMessages", matchContext, message).Return(expectedError)
 
 		importer := NewMockImporterInterface(t)
@@ -106,29 +112,66 @@ func TestEventLoopExecute(t *testing.T) {
 
 		err := eventLoop.execute(context.Background())
 
-		assert.Error(t, err)
-		assert.Equal(t, expectedError, err)
+		assert.ErrorIs(t, err, breakLoopError)
+		assert.Contains(t, out.String(), "error: commit "+string(message.Key)+" message: "+expectedError.Error()+" \n")
 		metaEventbus.AssertExpectations(t)
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
 
 		metaEventbus.AssertNotCalled(t, "sendSecondaryDbLessonProcessedEventName")
-		reader.AssertNumberOfCalls(t, "FetchMessage", 1)
+		reader.AssertNumberOfCalls(t, "FetchMessage", 2)
 		reader.AssertNumberOfCalls(t, "CommitMessages", 1)
 	})
 
-	t.Run("process one valid message with error on importer execute", func(t *testing.T) {
-		lessonTypesList := make([]events.LessonType, 1)
+	t.Run("retry a failed import", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			lessonTypesList := make([]events.LessonType, 1)
+
+			metaEventbus := NewMockMetaEventbusInterface(t)
+			metaEventbus.On("sendLessonTypesList", lessonTypesList, expectedYear).Return(nil).Twice()
+			metaEventbus.On("sendSecondaryDbLessonProcessedEventName", event).Return(nil).Once()
+
+			reader := mocks.NewReaderInterface(t)
+			reader.On("FetchMessage", matchContext).Return(message, nil).Once()
+			reader.On("FetchMessage", matchContext).Return(kafka.Message{}, breakLoopError)
+			reader.On("CommitMessages", matchContext, message).Return(nil).Once()
+
+			importer := NewMockImporterInterface(t)
+			importer.On("importLessonTypes").Return(lessonTypesList, nil).Twice()
+			importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(expectedError).Once()
+			importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil).Once()
+
+			eventLoop := EventLoop{
+				out:          out,
+				metaEventbus: metaEventbus,
+				reader:       reader,
+				importer:     importer,
+			}
+
+			start := time.Now()
+			err := eventLoop.execute(context.Background())
+
+			assert.ErrorIs(t, err, breakLoopError)
+			assert.Equal(t, time.Second, time.Since(start))
+			assert.Contains(t, out.String(), " - 2023-04-11 04:00:00, error: Expected error \n")
+			assert.Contains(t, out.String(), "error: Expected error; attempt 1 of "+events.SecondaryDbLoadedEventName+" ")
+			assert.Contains(t, out.String(), "at attempt 2 \n")
+		})
+	})
+
+	t.Run("skip an event that does not decode", func(t *testing.T) {
+		out.Reset()
+		message := kafka.Message{Key: []byte(events.SecondaryDbLoadedEventName), Value: []byte("not json")}
 
 		metaEventbus := NewMockMetaEventbusInterface(t)
-		metaEventbus.On("sendLessonTypesList", lessonTypesList, expectedYear).Return(nil)
 
 		reader := mocks.NewReaderInterface(t)
 		reader.On("FetchMessage", matchContext).Return(message, nil).Once()
+		reader.On("FetchMessage", matchContext).Return(kafka.Message{}, breakLoopError)
+		reader.On("CommitMessages", matchContext, message).Return(nil).Once()
 
 		importer := NewMockImporterInterface(t)
-		importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(expectedError)
-		importer.On("importLessonTypes").Return(lessonTypesList, nil)
 
 		eventLoop := EventLoop{
 			out:          &out,
@@ -139,15 +182,9 @@ func TestEventLoopExecute(t *testing.T) {
 
 		err := eventLoop.execute(context.Background())
 
-		assert.Error(t, err)
-		assert.Equal(t, expectedError, err)
-		reader.AssertExpectations(t)
-		importer.AssertExpectations(t)
-
-		metaEventbus.AssertNotCalled(t, "sendSecondaryDbLessonProcessedEventName")
-		reader.AssertNumberOfCalls(t, "FetchMessage", 1)
-		reader.AssertNotCalled(t, "CommitMessages")
-		assert.Contains(t, out.String(), " - 2023-04-11 04:00:00, error: Expected error \n")
+		assert.ErrorIs(t, err, breakLoopError)
+		assert.Contains(t, out.String(), "skip "+events.SecondaryDbLoadedEventName+" ")
+		importer.AssertNotCalled(t, "importLessonTypes")
 	})
 
 	t.Run("process one ignore message", func(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/go-redis/redismock/v9"
@@ -33,7 +34,8 @@ func TestKafkaToRedisConnector(t *testing.T) {
 
 		payload, _ := json.Marshal(event)
 		message := kafka.Message{
-			Key:   []byte(events.DisciplineEventName),
+			// matched by the event name of its key, as a key may carry data after it
+			Key:   []byte(events.DisciplineEventName + "-1"),
 			Value: payload,
 		}
 
@@ -177,6 +179,80 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		reader.AssertNotCalled(t, "CommitMessages")
 
 		assert.Contains(t, out.String(), expectedError.Error())
+	})
+
+	t.Run("Retry a failed write before the next message", func(t *testing.T) {
+		redis, redisMock := redismock.NewClientMock()
+		synctest.Test(t, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			event := events.DisciplineEvent{Year: 2035, Discipline: events.Discipline{Id: 1, Name: "test discipline name"}}
+			payload, _ := json.Marshal(event)
+			message := kafka.Message{Key: []byte(events.DisciplineEventName), Value: payload, Offset: 10}
+			next := kafka.Message{Key: []byte(events.DisciplineEventName), Value: payload, Offset: 11}
+
+			ctx, cancel := context.WithCancel(context.Background())
+
+			writer := NewMockWriterInterface(t)
+			writer.On("setRedis", redis).Once()
+			writer.On("getExpectedMessageKey").Return(events.DisciplineEventName)
+			writer.On("getExpectedEventType").Return(&events.DisciplineEvent{})
+			// Redis is down for a while: the score would be lost until the next import of the DB copy
+			writer.On("write", &event).Times(3).Return(errors.New("connection refused"))
+			writer.On("write", &event).Twice().Return(nil)
+
+			reader := mocks.NewReaderInterface(t)
+			reader.On("FetchMessage", matchContext).Once().Return(message, nil)
+			reader.On("FetchMessage", matchContext).Once().Return(next, nil)
+			reader.On("FetchMessage", matchContext).Once().Return(func(_ context.Context) kafka.Message {
+				cancel()
+				return kafka.Message{}
+			}, context.Canceled)
+			reader.On("CommitMessages", matchContext, message, next).Once().Return(nil)
+
+			connector := KafkaToRedisConnector{out: out, redis: redis, reader: reader, writer: writer}
+
+			wg := sync.WaitGroup{}
+			wg.Add(1)
+			start := time.Now()
+			connector.execute(ctx, &wg)
+
+			assert.Equal(t, (1+2+4)*time.Second, time.Since(start))
+			assert.Contains(t, out.String(), "*writer.MockWriterInterface error: connection refused; attempt 3 of DisciplineEvent /0/10 failed, retry in 4s \n")
+			assert.Contains(t, out.String(), "*writer.MockWriterInterface handled DisciplineEvent /0/10 at attempt 4 \n")
+			assert.Contains(t, out.String(), "*writer.MockWriterInterface Commit 2 messages \n")
+		})
+		assert.NoError(t, redisMock.ExpectationsWereMet())
+	})
+
+	t.Run("Skip a message that does not decode", func(t *testing.T) {
+		out := &bytes.Buffer{}
+		message := kafka.Message{Key: []byte(events.DisciplineEventName), Value: []byte("not json")}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		redis, redisMock := redismock.NewClientMock()
+
+		writer := NewMockWriterInterface(t)
+		writer.On("setRedis", redis).Once()
+		writer.On("getExpectedMessageKey").Return(events.DisciplineEventName)
+		writer.On("getExpectedEventType").Return(&events.DisciplineEvent{})
+
+		reader := mocks.NewReaderInterface(t)
+		reader.On("FetchMessage", matchContext).Once().Return(func(_ context.Context) kafka.Message {
+			cancel()
+			return message
+		}, nil)
+		reader.On("CommitMessages", matchContext, message).Return(nil)
+
+		connector := KafkaToRedisConnector{out: out, redis: redis, reader: reader, writer: writer}
+
+		wg := sync.WaitGroup{}
+		wg.Add(1)
+		connector.execute(ctx, &wg)
+
+		assert.NoError(t, redisMock.ExpectationsWereMet())
+		writer.AssertNotCalled(t, "write")
+		assert.Contains(t, out.String(), "*writer.MockWriterInterface skip DisciplineEvent /0/0, error: decode DisciplineEvent: invalid character")
+		assert.Contains(t, out.String(), "*writer.MockWriterInterface Commit 1 messages \n")
 	})
 
 	t.Run("Emulate writer init error", func(t *testing.T) {

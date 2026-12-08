@@ -61,7 +61,8 @@ func TestExecuteCurrentYearWatcher(t *testing.T) {
 
 		payload, _ := json.Marshal(event)
 		message := kafka.Message{
-			Key:   []byte(events.SecondaryDbLoadedEventName),
+			// matched by the event name of its key, as a key may carry data after it
+			Key:   []byte(events.SecondaryDbLoadedEventName + "-2026"),
 			Value: payload,
 		}
 
@@ -95,8 +96,8 @@ func TestExecuteCurrentYearWatcher(t *testing.T) {
 		actualYear := currentYearWatcher.GetYear()
 		assert.Equal(t, expectedYear, actualYear)
 
-		stringOutput := out.String()
-		assert.NotContains(t, stringOutput, expectedError.Error())
+		// a failed commit is logged
+		assert.Contains(t, out.String(), "Year watcher error: commit "+events.SecondaryDbLoadedEventName+"-2026 message: expected error \n")
 
 		reader.AssertExpectations(t)
 		storage.AssertExpectations(t)

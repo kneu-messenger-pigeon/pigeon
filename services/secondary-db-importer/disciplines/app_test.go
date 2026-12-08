@@ -4,13 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"io"
 	"testing"
 	"time"
 )
@@ -22,7 +22,6 @@ func TestConsumerGroup(t *testing.T) {
 
 func TestRun(t *testing.T) {
 	var out bytes.Buffer
-	expectedError := errors.New("expected error")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -45,7 +44,8 @@ func TestRun(t *testing.T) {
 	reader := mocks.NewReaderInterface(t)
 	reader.On("FetchMessage", ctx).Return(message, nil).Once()
 	reader.On("CommitMessages", mock.Anything, message).Return(nil).Once()
-	reader.On("FetchMessage", ctx).Return(kafka.Message{}, expectedError).Once()
+	// the reader is closed: Run returns
+	reader.On("FetchMessage", ctx).Return(kafka.Message{}, io.EOF).Once()
 
 	writer := mocks.NewWriterInterface(t)
 	writer.On("WriteMessages", mock.Anything, mock.MatchedBy(func(message kafka.Message) bool {
@@ -57,7 +57,7 @@ func TestRun(t *testing.T) {
 
 	err = Run(ctx, &out, db, reader, writer)
 
-	assert.Equal(t, expectedError, err)
+	assert.ErrorIs(t, err, io.EOF)
 	assert.NoError(t, dbMock.ExpectationsWereMet())
 	assert.Contains(t, out.String(), "Send 1 disciplines")
 }

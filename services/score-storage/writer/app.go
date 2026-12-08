@@ -3,6 +3,7 @@ package writer
 import (
 	"context"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"io"
@@ -108,19 +109,6 @@ func Run(ctx context.Context, out io.Writer, config Config, redisClient *redis.C
 }
 
 func newReader(config Config, topic string) *kafka.Reader {
-	return kafka.NewReader(
-		kafka.ReaderConfig{
-			Brokers:     []string{config.KafkaHost},
-			GroupID:     ConsumerGroup,
-			Topic:       topic,
-			MinBytes:    10,
-			MaxBytes:    10e3,
-			MaxWait:     time.Second,
-			MaxAttempts: config.KafkaAttempts,
-			Dialer: &kafka.Dialer{
-				Timeout:   config.KafkaTimeout,
-				DualStack: kafka.DefaultDialer.DualStack,
-			},
-		},
-	)
+	connection := kafkaconsumer.Connection{Host: config.KafkaHost, Timeout: config.KafkaTimeout, Attempts: config.KafkaAttempts}
+	return kafkaconsumer.NewReader(connection, ConsumerGroup, topic)
 }

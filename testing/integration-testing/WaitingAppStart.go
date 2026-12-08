@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
 	"github.com/segmentio/kafka-go"
 	"os"
 	"strings"
@@ -14,19 +15,9 @@ func WaitKafkaEvent(topicName string, eventName string) {
 	var err error
 	var m kafka.Message
 
-	reader := kafka.NewReader(
-		kafka.ReaderConfig{
-			Brokers:     []string{config.kafkaHost},
-			Topic:       topicName,
-			MinBytes:    10,
-			MaxBytes:    10e3,
-			MaxWait:     time.Second,
-			MaxAttempts: config.kafkaAttempts,
-			Dialer: &kafka.Dialer{
-				Timeout:   config.kafkaTimeout,
-				DualStack: kafka.DefaultDialer.DualStack,
-			},
-		},
+	reader := kafkaconsumer.NewReader(
+		kafkaconsumer.Connection{Host: config.kafkaHost, Timeout: config.kafkaTimeout, Attempts: config.kafkaAttempts},
+		"", topicName,
 	)
 	defer reader.Close()
 

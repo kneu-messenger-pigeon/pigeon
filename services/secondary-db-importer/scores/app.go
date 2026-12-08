@@ -18,7 +18,8 @@ type ImporterInterface interface {
 }
 
 // Run imports, for each SecondaryDbLessonProcessedEvent, the scores of its date range to the raw scores topic
-// with workerPoolSize workers, then sends SecondaryDbScoreProcessedEvent, until ctx is done or an error happens.
+// with workerPoolSize workers, then sends SecondaryDbScoreProcessedEvent, until ctx is done.
+// A failed import is retried.
 func Run(
 	ctx context.Context, out io.Writer, db *sql.DB, reader events.ReaderInterface,
 	rawScoresWriter events.WriterInterface, metaEventsWriter events.WriterInterface, workerPoolSize int,

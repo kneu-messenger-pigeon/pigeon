@@ -10,6 +10,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	_ "github.com/nakagami/firebirdsql"
 	"github.com/segmentio/kafka-go"
@@ -94,20 +95,13 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 
 	currentYearWatcher := &CurrentYearWatcher{
 		out: out,
-		reader: kafka.NewReader(
-			kafka.ReaderConfig{
-				Brokers:     []string{appConfig.kafkaHost},
-				GroupID:     "realtime-importer",
-				Topic:       events.MetaEventsTopic,
-				MinBytes:    10,
-				MaxBytes:    10e3,
-				MaxWait:     time.Second,
-				MaxAttempts: appConfig.kafkaAttempts,
-				Dialer: &kafka.Dialer{
-					Timeout:   appConfig.kafkaTimeout,
-					DualStack: kafka.DefaultDialer.DualStack,
-				},
+		reader: kafkaconsumer.NewReader(
+			kafkaconsumer.Connection{
+				Host:     appConfig.kafkaHost,
+				Timeout:  appConfig.kafkaTimeout,
+				Attempts: appConfig.kafkaAttempts,
 			},
+			"realtime-importer", events.MetaEventsTopic,
 		),
 		storage: &filestorage.Storage{
 			File: filepath.Join(appConfig.storageDir, "current-year.bin"),
