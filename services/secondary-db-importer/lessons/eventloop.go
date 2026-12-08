@@ -44,11 +44,16 @@ func (eventLoop EventLoop) execute(ctx context.Context) (err error) {
 				)
 			}
 
+			// Loki takes the level from the text: only a failed import may say "error".
+			errText := ""
+			if err != nil {
+				errText = fmt.Sprintf(", error: %v", err)
+			}
 			fmt.Fprintf(
-				eventLoop.out, "Finish processing %s %s - %s. Error: %v \n", string(m.Key),
+				eventLoop.out, "Finish processing %s %s - %s%s \n", string(m.Key),
 				event.PreviousSecondaryDatabaseDatetime.Format(dateFormat),
 				event.CurrentSecondaryDatabaseDatetime.Format(dateFormat),
-				err,
+				errText,
 			)
 
 			if err == nil {

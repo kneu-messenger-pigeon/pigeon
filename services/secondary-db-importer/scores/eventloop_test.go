@@ -10,6 +10,7 @@ import (
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"strings"
 	"testing"
 	"time"
 )
@@ -38,12 +39,14 @@ func TestEventLoopExecute(t *testing.T) {
 	}
 
 	t.Run("success process one valid message", func(t *testing.T) {
+		out.Reset()
 		metaEventbus := NewMockMetaEventbusInterface(t)
 		metaEventbus.On("sendSecondaryDbScoreProcessedEvent", event).Return(nil)
 
 		reader := mocks.NewReaderInterface(t)
 		reader.On("FetchMessage", matchContext).Return(message, nil).Once()
-		reader.On("FetchMessage", matchContext).Return(kafka.Message{}, breakLoopError)
+		// the cancel of a shutdown
+		reader.On("FetchMessage", matchContext).Return(kafka.Message{}, context.Canceled)
 		reader.On("CommitMessages", matchContext, message).Return(nil)
 
 		importer := NewMockImporterInterface(t)
@@ -58,12 +61,17 @@ func TestEventLoopExecute(t *testing.T) {
 
 		err := eventLoop.execute(context.Background())
 
-		assert.Equal(t, breakLoopError, err)
+		assert.Equal(t, context.Canceled, err)
 		metaEventbus.AssertExpectations(t)
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
 
 		metaEventbus.AssertNumberOfCalls(t, "sendSecondaryDbScoreProcessedEvent", 1)
+
+		// Loki takes the level from the text: neither a success nor a shutdown may say "error".
+		assert.Contains(t, out.String(), "Finish processing "+events.SecondaryDbLessonProcessedEventName+" 2023-04-10 04:00:00 - 2023-04-11 04:00:00 \n")
+		assert.Contains(t, out.String(), "Message "+events.SecondaryDbLessonProcessedEventName+" processed \n")
+		assert.NotContains(t, strings.ToLower(out.String()), "err")
 	})
 
 	t.Run("process one valid message with error on commit", func(t *testing.T) {
@@ -98,6 +106,7 @@ func TestEventLoopExecute(t *testing.T) {
 	})
 
 	t.Run("process one valid message with error on importer execute", func(t *testing.T) {
+		out.Reset()
 		metaEventbus := NewMockMetaEventbusInterface(t)
 
 		reader := mocks.NewReaderInterface(t)
@@ -122,6 +131,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.AssertExpectations(t)
 
 		metaEventbus.AssertNumberOfCalls(t, "sendSecondaryDbScoreProcessedEvent", 0)
+		assert.Contains(t, out.String(), " - 2023-04-11 04:00:00, error: expected error \n")
 		reader.AssertNumberOfCalls(t, "FetchMessage", 1)
 		reader.AssertNotCalled(t, "CommitMessages")
 	})

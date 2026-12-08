@@ -10,6 +10,7 @@ import (
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"strings"
 	"testing"
 	"time"
 )
@@ -38,6 +39,7 @@ func TestEventLoopExecute(t *testing.T) {
 	}
 
 	t.Run("success process one valid message", func(t *testing.T) {
+		out.Reset()
 		lessonTypesList := []events.LessonType{
 			{
 				Id:        30,
@@ -74,6 +76,10 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.AssertExpectations(t)
 
 		metaEventbus.AssertNumberOfCalls(t, "sendSecondaryDbLessonProcessedEventName", 1)
+
+		// Loki takes the level from the text: a success may not say "error".
+		assert.Contains(t, out.String(), "Finish processing "+events.SecondaryDbLoadedEventName+" 2023-04-10 04:00:00 - 2023-04-11 04:00:00 \n")
+		assert.NotContains(t, strings.ToLower(out.String()), "err")
 	})
 
 	t.Run("process one valid message with error on commit", func(t *testing.T) {
@@ -141,6 +147,7 @@ func TestEventLoopExecute(t *testing.T) {
 		metaEventbus.AssertNotCalled(t, "sendSecondaryDbLessonProcessedEventName")
 		reader.AssertNumberOfCalls(t, "FetchMessage", 1)
 		reader.AssertNotCalled(t, "CommitMessages")
+		assert.Contains(t, out.String(), " - 2023-04-11 04:00:00, error: Expected error \n")
 	})
 
 	t.Run("process one ignore message", func(t *testing.T) {
