@@ -4,15 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/redis/go-redis/v9"
 )
 
-// PendingAuthorizationExpiration is how long a login waits for its confirmation: the authorizer sends the
-// browser on to the bot right after the login, so the user confirms it within seconds or minutes.
-const PendingAuthorizationExpiration = 30 * time.Minute
+// PendingAuthorizationExpiration is how long a login waits for its confirmation: the page of the authorizer
+// sends the user on to the bot right after the login, so the user confirms it within seconds or minutes.
+const PendingAuthorizationExpiration = events.ConfirmationCodeLifetime
 
 const pendingAuthorizationPrefix = "pa:"
 

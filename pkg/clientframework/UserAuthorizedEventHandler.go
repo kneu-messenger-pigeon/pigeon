@@ -24,7 +24,7 @@ type UserAuthorizationConfirmerInterface interface {
 }
 
 // confirmWaitAttempts and confirmWaitInterval bound how long Confirm waits for a login that the authorizer
-// has sent but this client has not received yet: the redirect to the bot can be quicker than the event.
+// has sent but this client has not received yet: the student can open the bot quicker than the event comes.
 var confirmWaitAttempts = 10
 var confirmWaitInterval = 500 * time.Millisecond
 

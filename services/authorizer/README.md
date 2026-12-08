@@ -9,11 +9,18 @@
    the bot's deep link `https://t.me/<bot>?start` as `redirect_uri`. Any other `redirect_uri` is
    refused with 400.
 2. The student logs in at KNEU. `/complete` writes a `UserAuthorizedEvent` to `authorized-users`
-   with the SHA-256 of a new one-time confirmation code, and redirects the browser to
-   `https://t.me/<bot>?start=<code>`.
+   with the SHA-256 of a new one-time confirmation code, and shows a page, in Ukrainian, that asks
+   to confirm the login in Telegram (`templates/confirm.html`): a button to
+   `https://t.me/<bot>?start=<code>`, and the QR code of that link for a phone, when the login was
+   made on a computer. Until 2026-12-08 `/complete` redirected straight to the link, and a student
+   whose browser did not open Telegram was left on t.me with nothing to say that a step was left.
+   The page is not cached and sends no referrer. Its reload (a phone reloads a tab that it unloaded
+   while the student was in Telegram) shows the same code again for 30 minutes, without KNEU, whose
+   code the first request spent; the metric `confirm_page_shown_again_total` counts those.
 3. Telegram opens the bot and sends `/start <code>` from the student's chat. The client binds the
    student to the chat only if that chat is the one that asked for the link (`clientframework`
-   `UserAuthorizedEventHandler.Confirm`), within 30 minutes, and once.
+   `UserAuthorizedEventHandler.Confirm`), within 30 minutes (`events.ConfirmationCodeLifetime`),
+   and once.
 
 So a login link that someone passes to another student binds nothing: that student's Telegram
 sends the code from their own chat. The code itself never goes to Kafka, only its hash.

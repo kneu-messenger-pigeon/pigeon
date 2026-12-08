@@ -137,7 +137,7 @@ func loginUser(t *testing.T, chatId int, fakeUser *FakeUser, sender *User) {
 		expectWelcomeMessage(chatId).PostAction(catchMessage),
 	)
 
-	// 3. go to auth url and finish auth: the authorizer sends the browser to the bot with a confirmation code
+	// 3. go to auth url and finish auth: the page of the authorizer links to the bot with a confirmation code
 	confirmationCode := mocks.KneuAuthMockServer.EmulateAuthFlow(t, authUrl, fakeUser)
 
 	// 4. Telegram opens the bot with the code, in the chat that asked for the login

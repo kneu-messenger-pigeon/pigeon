@@ -7,8 +7,10 @@ import (
 	"github.com/vitorsalgado/mocha/v3"
 	"github.com/vitorsalgado/mocha/v3/expect"
 	"github.com/vitorsalgado/mocha/v3/reply"
+	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -50,8 +52,12 @@ func (mockServer *KneuAuthMockServer) Close() {
 	_ = mockServer.mocha.Close()
 }
 
-// EmulateAuthFlow logs fakeUser in through authUrlString and returns the confirmation code with which the
-// authorizer redirects the browser to the bot.
+// confirmButtonPattern finds the deep link of the button on the page of the authorizer that asks to confirm
+// the login in the bot.
+var confirmButtonPattern = regexp.MustCompile(`<a class="button" href="https://t\.me/test\?start=([^"]*)"`)
+
+// EmulateAuthFlow logs fakeUser in through authUrlString and returns the confirmation code that the page of
+// the authorizer shows, in its link to the bot.
 func (mockServer *KneuAuthMockServer) EmulateAuthFlow(t *testing.T, authUrlString string, fakeUser *FakeUser) (confirmationCode string) {
 	if authUrlString == "" {
 		t.Errorf("authUrlString is empty")
@@ -171,11 +177,16 @@ func (mockServer *KneuAuthMockServer) EmulateAuthFlow(t *testing.T, authUrlStrin
 
 	authorizerClientRequestsScope.AssertCalled(t)
 
-	assert.Equal(t, 302, response.StatusCode, "response status code is not 302")
+	body, err := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	assert.NoError(t, err)
+	assert.Equal(t, http.StatusOK, response.StatusCode, "response status code is not 200: %s", body)
 
-	location := response.Header.Get("Location")
-	confirmationCode, found := strings.CutPrefix(location, "https://t.me/test?start=")
-	assert.True(t, found, "unexpected redirect location: %s", location)
+	match := confirmButtonPattern.FindSubmatch(body)
+	if !assert.NotNil(t, match, "no link to the bot on the page: %s", body) {
+		return ""
+	}
+	confirmationCode = string(match[1])
 	assert.True(t, events.IsConfirmationCode(confirmationCode), "unexpected confirmation code: %s", confirmationCode)
 
 	return confirmationCode
