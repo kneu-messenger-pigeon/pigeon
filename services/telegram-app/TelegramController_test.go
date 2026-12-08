@@ -103,6 +103,7 @@ func CreateTelegramController(t *testing.T) (telegramController *TelegramControl
 		userRepository:                 mocks.NewUserRepositoryInterface(t),
 		userLogoutHandler:              mocks.NewUserLogoutHandlerInterface(t),
 		authorizerClient:               authorizerMocks.NewClientInterface(t),
+		authorizationConfirmer:         mocks.NewUserAuthorizationConfirmerInterface(t),
 		scoreClient:                    scoreMocks.NewClientInterface(t),
 		welcomeAnonymousDelayedDeleter: mocks.NewDeleterInterface(t),
 		rateLimiter:                    newSendRateLimiter(),

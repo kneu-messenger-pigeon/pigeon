@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,7 +60,7 @@ func TestGetAuthUrl(t *testing.T) {
 
 	t.Run("success", func(t *testing.T) {
 		expectedOauthUrl := "https://auth.kneu.edu.ua/oauth?response_type=code&client_id=0&redirect_uri=https%3A%2F%2Fpigeon.com%2Fcomplete&_state_"
-		redirectUrl := "https://example.com"
+		redirectUrl := "https://t.me/test_bot?start"
 		client := "telegram"
 		clientUserId := "99"
 
@@ -83,7 +84,7 @@ func TestGetAuthUrl(t *testing.T) {
 		startTime := time.Now().Truncate(jwt.TimePrecision)
 
 		w := httptest.NewRecorder()
-		req, _ := http.NewRequest(http.MethodPost, "/url", strings.NewReader("client="+client+"&client_user_id="+clientUserId+"&redirect_uri="+redirectUrl))
+		req, _ := http.NewRequest(http.MethodPost, "/url", strings.NewReader("client="+client+"&client_user_id="+clientUserId+"&redirect_uri="+url.QueryEscape(redirectUrl)))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.SetBasicAuth("pigeon", config.appSecret)
 		router.ServeHTTP(w, req)
@@ -129,6 +130,25 @@ func TestGetAuthUrl(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 		assert.Equal(t, "{\"error\":\"Wrong request data\"}", w.Body.String())
 	})
+
+	// the login is confirmed in the bot, through the code added to its deep link: no other redirect can do it
+	for _, redirectUri := range []string{"", "https://example.com/redirect", "http://t.me/test_bot?start", "https://t.me/test_bot", "https://t.me.example.com/x?start", "%zz"} {
+		t.Run("error redirect_uri "+redirectUri, func(t *testing.T) {
+			router := (&ApiController{
+				out:    &bytes.Buffer{},
+				config: config,
+			}).setupRouter()
+
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodPost, "/url", strings.NewReader("client=telegram&client_user_id=99&redirect_uri="+url.QueryEscape(redirectUri)))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.SetBasicAuth("pigeon", config.appSecret)
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Equal(t, "{\"error\":\"Wrong request data\"}", w.Body.String())
+		})
+	}
 }
 
 func TestCompleteAuth(t *testing.T) {
@@ -196,7 +216,8 @@ func TestCompleteAuth(t *testing.T) {
 				Key:   []byte(events.UserAuthorizedEventName),
 				Value: payload,
 			}
-			writer.On("WriteMessages", context.Background(), expectedMessage).Return(nil)
+			var codeHash string
+			writer.On("WriteMessages", context.Background(), matchLoginMessage(expectedMessage, &codeHash)).Return(nil)
 
 			controller := &ApiController{
 				out:         &bytes.Buffer{},
@@ -219,7 +240,7 @@ func TestCompleteAuth(t *testing.T) {
 				},
 				Client:       client,
 				ClientUserId: clientUserId,
-				RedirectUri:  "https://example.com/redirect",
+				RedirectUri:  testBotDeepLink,
 				KneuUserId:   0,
 			}
 
@@ -230,97 +251,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			router.ServeHTTP(w, req)
 
-			assert.Equal(t, http.StatusFound, w.Code)
-			assert.Equal(t, authOptionsClaims.RedirectUri, w.Header().Get("Location"))
-		})
-
-		t.Run("success default redirect", func(t *testing.T) {
-			client := "telegram"
-			clientUserId := "999"
-			code := "qwerty1234"
-			userId := uint(999)
-			studentId := uint(123)
-
-			oauthClient := kneuMocks.NewOauthClientInterface(t)
-			apiClient := kneuMocks.NewApiClientInterface(t)
-
-			writer := mocks.NewWriterInterface(t)
-
-			tokenResponse := kneu.OauthTokenResponse{
-				AccessToken: "test-access-tokem",
-				TokenType:   "Bearer",
-				ExpiresIn:   7200,
-				UserId:      userId,
-			}
-
-			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
-
-			userMeResponse := kneu.UserMeResponse{
-				Id:           userId,
-				Email:        "example@kneu.edu.ua",
-				Name:         "Коваль Валера Павлович",
-				LastName:     "Коваль",
-				FirstName:    "Валера",
-				MiddleName:   "Павлович",
-				Type:         "student",
-				StudentId:    studentId,
-				GroupId:      12,
-				Gender:       "female",
-				TeacherId:    0,
-				DepartmentId: 0,
-			}
-			apiClient.On("GetUserMe").Return(userMeResponse, nil)
-
-			payload, _ := json.Marshal(events.UserAuthorizedEvent{
-				Client:       client,
-				ClientUserId: clientUserId,
-				StudentId:    studentId,
-				LastName:     "Коваль",
-				FirstName:    "Валера",
-				MiddleName:   "Павлович",
-				Gender:       events.Female,
-			})
-
-			expectedMessage := kafka.Message{
-				Key:   []byte(events.UserAuthorizedEventName),
-				Value: payload,
-			}
-			writer.On("WriteMessages", context.Background(), expectedMessage).Return(nil)
-
-			controller := &ApiController{
-				out:         &bytes.Buffer{},
-				writer:      writer,
-				config:      config,
-				oauthClient: oauthClient,
-				apiClientFactory: func(token string) kneu.ApiClientInterface {
-					assert.Equal(t, tokenResponse.AccessToken, token)
-					return apiClient
-				},
-				countCache: NewCountCache(1),
-			}
-
-			router := (controller).setupRouter()
-
-			authOptionsClaims := authorizerapi.AuthOptionsClaims{
-				RegisteredClaims: jwt.RegisteredClaims{
-					Issuer:    "pigeonAuthorizer",
-					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
-				},
-				Client:       client,
-				ClientUserId: clientUserId,
-				RedirectUri:  "",
-				KneuUserId:   0,
-			}
-
-			state, _ := controller.buildState(authOptionsClaims)
-
-			w := httptest.NewRecorder()
-			req, _ := http.NewRequest(http.MethodGet, "/complete?code="+code+"&state="+state, nil)
-
-			router.ServeHTTP(w, req)
-
-			assert.Equal(t, http.StatusFound, w.Code)
-			assert.Equal(t, config.publicUrl+"/close.html", w.Header().Get("Location"))
+			assertConfirmRedirect(t, w, codeHash)
 		})
 
 		t.Run("success_admin", func(t *testing.T) {
@@ -355,7 +286,7 @@ func TestCompleteAuth(t *testing.T) {
 				},
 				Client:       client,
 				ClientUserId: clientUserId,
-				RedirectUri:  "",
+				RedirectUri:  testBotDeepLink,
 				KneuUserId:   0,
 			}
 
@@ -380,7 +311,7 @@ func TestCompleteAuth(t *testing.T) {
 		t.Run("error_not_student", func(t *testing.T) {
 			client := "telegram"
 			clientUserId := "999"
-			finalRedirectUri := "http://example.com"
+			finalRedirectUri := testBotDeepLink
 			code := "qwerty1234"
 			userId := uint(999)
 
@@ -453,7 +384,7 @@ func TestCompleteAuth(t *testing.T) {
 		t.Run("error_expired_state", func(t *testing.T) {
 			client := "telegram"
 			clientUserId := "999"
-			finalRedirectUri := "http://example.com"
+			finalRedirectUri := testBotDeepLink
 			code := "qwerty1234"
 
 			oauthClient := kneuMocks.NewOauthClientInterface(t)
@@ -533,10 +464,42 @@ func TestCompleteAuth(t *testing.T) {
 			assert.Contains(t, out.String(), "Failed to parse state")
 		})
 
+		// a login that cannot be confirmed in the bot stops before the token is asked for
+		t.Run("error_no_confirm_redirect", func(t *testing.T) {
+			out := &bytes.Buffer{}
+			controller := &ApiController{
+				out:         out,
+				config:      config,
+				oauthClient: kneuMocks.NewOauthClientInterface(t),
+				countCache:  NewCountCache(1),
+			}
+
+			router := (controller).setupRouter()
+
+			state, _ := controller.buildState(authorizerapi.AuthOptionsClaims{
+				RegisteredClaims: jwt.RegisteredClaims{
+					Issuer:    "pigeonAuthorizer",
+					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
+				},
+				Client:       "telegram",
+				ClientUserId: "999",
+				RedirectUri:  "",
+			})
+
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodGet, "/complete?code=qwerty1234&state="+state, nil)
+
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), "Некорректне посилання для авторизації через сайт КНЕУ")
+			assert.Contains(t, out.String(), "Failed to parse state: "+errNoConfirmRedirectUri.Error())
+		})
+
 		t.Run("error_fail_to_get_token", func(t *testing.T) {
 			client := "telegram"
 			clientUserId := "999"
-			finalRedirectUri := "http://example.com"
+			finalRedirectUri := testBotDeepLink
 			code := "qwerty1234"
 
 			oauthClient := kneuMocks.NewOauthClientInterface(t)
@@ -589,7 +552,7 @@ func TestCompleteAuth(t *testing.T) {
 		t.Run("error_fail_to_get_user_me", func(t *testing.T) {
 			client := "telegram"
 			clientUserId := "999"
-			finalRedirectUri := "http://example.com"
+			finalRedirectUri := testBotDeepLink
 			code := "qwerty1234"
 			userId := uint(999)
 
@@ -650,7 +613,7 @@ func TestCompleteAuth(t *testing.T) {
 		t.Run("error_fail_finish_auth", func(t *testing.T) {
 			client := "telegram"
 			clientUserId := "999"
-			finalRedirectUri := "http://example.com"
+			finalRedirectUri := testBotDeepLink
 			code := "qwerty1234"
 			studentId := uint(123)
 			userId := uint(999)
@@ -700,7 +663,8 @@ func TestCompleteAuth(t *testing.T) {
 			}
 
 			writerError := errors.New("dummy error")
-			writer.On("WriteMessages", context.Background(), expectedMessage).Return(writerError)
+			var codeHash string
+			writer.On("WriteMessages", context.Background(), matchLoginMessage(expectedMessage, &codeHash)).Return(writerError)
 
 			out := &bytes.Buffer{}
 
@@ -774,7 +738,7 @@ func TestCompleteAuth(t *testing.T) {
 				},
 				Client:       client,
 				ClientUserId: clientUserId,
-				RedirectUri:  "",
+				RedirectUri:  testBotDeepLink,
 				KneuUserId:   0,
 			}
 
@@ -831,7 +795,8 @@ func TestCompleteAdminAuth(t *testing.T) {
 			Key:   []byte(events.UserAuthorizedEventName),
 			Value: payload,
 		}
-		writer.On("WriteMessages", context.Background(), expectedMessage).Return(nil)
+		var codeHash string
+		writer.On("WriteMessages", context.Background(), matchLoginMessage(expectedMessage, &codeHash)).Return(nil)
 
 		controller := &ApiController{
 			out:    &bytes.Buffer{},
@@ -848,7 +813,7 @@ func TestCompleteAdminAuth(t *testing.T) {
 			},
 			Client:       client,
 			ClientUserId: clientUserId,
-			RedirectUri:  "",
+			RedirectUri:  testBotDeepLink,
 			KneuUserId:   adminUserid,
 		}
 
@@ -861,8 +826,7 @@ func TestCompleteAdminAuth(t *testing.T) {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 		router.ServeHTTP(w, req)
-		assert.Equal(t, http.StatusFound, w.Code)
-		assert.Equal(t, config.publicUrl+"/close.html", w.Header().Get("Location"))
+		assertConfirmRedirect(t, w, codeHash)
 	})
 
 	t.Run("empty_student_id", func(t *testing.T) {
@@ -883,7 +847,7 @@ func TestCompleteAdminAuth(t *testing.T) {
 			},
 			Client:       client,
 			ClientUserId: clientUserId,
-			RedirectUri:  "",
+			RedirectUri:  testBotDeepLink,
 			KneuUserId:   adminUserid,
 		}
 
@@ -921,4 +885,34 @@ func TestCompleteAdminAuth(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 		assert.Contains(t, w.Body.String(), "Не вдалося завершити авторизацію")
 	})
+}
+
+const testBotDeepLink = "https://t.me/test_bot?start"
+
+// matchLoginMessage matches the login event written to Kafka as expected, apart from its confirmation code
+// hash, which is random: it keeps that in codeHash.
+func matchLoginMessage(expected kafka.Message, codeHash *string) any {
+	return mock.MatchedBy(func(actual kafka.Message) bool {
+		var expectedEvent, actualEvent events.UserAuthorizedEvent
+		if string(actual.Key) != string(expected.Key) ||
+			json.Unmarshal(expected.Value, &expectedEvent) != nil || json.Unmarshal(actual.Value, &actualEvent) != nil {
+			return false
+		}
+
+		*codeHash = actualEvent.ConfirmationCodeHash
+		actualEvent.ConfirmationCodeHash = ""
+		return actualEvent == expectedEvent
+	})
+}
+
+// assertConfirmRedirect checks that the login redirects to the bot with the confirmation code whose hash
+// its event carries.
+func assertConfirmRedirect(t *testing.T, w *httptest.ResponseRecorder, codeHash string) {
+	assert.Equal(t, http.StatusFound, w.Code)
+
+	location := w.Header().Get("Location")
+	code, found := strings.CutPrefix(location, testBotDeepLink+"=")
+	assert.True(t, found, location)
+	assert.True(t, events.IsConfirmationCode(code), code)
+	assert.Equal(t, events.ConfirmationCodeHash(code), codeHash)
 }

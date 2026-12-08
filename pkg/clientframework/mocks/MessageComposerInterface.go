@@ -60,6 +60,54 @@ func (_m *MessageComposerInterface) ComposeDisciplinesListMessage(messageData mo
 	return r0, r1
 }
 
+// ComposeLoginNotFoundMessage provides a mock function with given fields:
+func (_m *MessageComposerInterface) ComposeLoginNotFoundMessage() (error, string) {
+	ret := _m.Called()
+
+	var r0 error
+	var r1 string
+	if rf, ok := ret.Get(0).(func() (error, string)); ok {
+		return rf()
+	}
+	if rf, ok := ret.Get(0).(func() error); ok {
+		r0 = rf()
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	if rf, ok := ret.Get(1).(func() string); ok {
+		r1 = rf()
+	} else {
+		r1 = ret.Get(1).(string)
+	}
+
+	return r0, r1
+}
+
+// ComposeLoginOfOtherChatMessage provides a mock function with given fields:
+func (_m *MessageComposerInterface) ComposeLoginOfOtherChatMessage() (error, string) {
+	ret := _m.Called()
+
+	var r0 error
+	var r1 string
+	if rf, ok := ret.Get(0).(func() (error, string)); ok {
+		return rf()
+	}
+	if rf, ok := ret.Get(0).(func() error); ok {
+		r0 = rf()
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	if rf, ok := ret.Get(1).(func() string); ok {
+		r1 = rf()
+	} else {
+		r1 = ret.Get(1).(string)
+	}
+
+	return r0, r1
+}
+
 // ComposeLogoutFinishedMessage provides a mock function with given fields:
 func (_m *MessageComposerInterface) ComposeLogoutFinishedMessage() (error, string) {
 	ret := _m.Called()

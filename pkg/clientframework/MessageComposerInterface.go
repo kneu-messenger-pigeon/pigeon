@@ -11,4 +11,6 @@ type MessageComposerInterface interface {
 	ComposeDisciplineScoresMessage(messageData models.DisciplinesScoresMessageData) (error, string)
 	ComposeScoreChanged(messageData models.ScoreChangedMessageData) (error, string)
 	ComposeLogoutFinishedMessage() (error, string)
+	ComposeLoginNotFoundMessage() (error, string)
+	ComposeLoginOfOtherChatMessage() (error, string)
 }

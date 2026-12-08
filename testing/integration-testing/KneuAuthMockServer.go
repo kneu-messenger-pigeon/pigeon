@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/stretchr/testify/assert"
 	"github.com/vitorsalgado/mocha/v3"
 	"github.com/vitorsalgado/mocha/v3/expect"
@@ -49,11 +50,13 @@ func (mockServer *KneuAuthMockServer) Close() {
 	_ = mockServer.mocha.Close()
 }
 
-func (mockServer *KneuAuthMockServer) EmulateAuthFlow(t *testing.T, authUrlString string, fakeUser *FakeUser) {
+// EmulateAuthFlow logs fakeUser in through authUrlString and returns the confirmation code with which the
+// authorizer redirects the browser to the bot.
+func (mockServer *KneuAuthMockServer) EmulateAuthFlow(t *testing.T, authUrlString string, fakeUser *FakeUser) (confirmationCode string) {
 	if authUrlString == "" {
 		t.Errorf("authUrlString is empty")
 		t.FailNow()
-		return
+		return ""
 	}
 
 	authUrlString = strings.ReplaceAll(authUrlString, "\\", "")
@@ -63,19 +66,19 @@ func (mockServer *KneuAuthMockServer) EmulateAuthFlow(t *testing.T, authUrlStrin
 	if err != nil || authUrl == nil {
 		t.Errorf("parse auth authUrl error: %v\n", err)
 		t.FailNow()
-		return
+		return ""
 	}
 
 	if !strings.HasPrefix(authUrlString, config.kneuBaseUrl) {
 		t.Errorf("auth authUrl does not start with kneuBaseUrl: %s", authUrlString)
 		t.FailNow()
-		return
+		return ""
 	}
 
 	if authUrl.Query().Get("response_type") != "code" {
 		t.Errorf("response_type is not code in auth authUrl: %s", authUrlString)
 		t.FailNow()
-		return
+		return ""
 	}
 
 	origRedirectUriString := authUrl.Query().Get("redirect_uri")
@@ -84,13 +87,13 @@ func (mockServer *KneuAuthMockServer) EmulateAuthFlow(t *testing.T, authUrlStrin
 	if origRedirectUriString == "" {
 		t.Errorf("redirect_uri is empty in auth authUrl: %s", authUrlString)
 		t.FailNow()
-		return
+		return ""
 	}
 
 	if state == "" {
 		t.Errorf("state is empty in auth authUrl: %s", authUrlString)
 		t.FailNow()
-		return
+		return ""
 	}
 
 	//	fmt.Println("redirect_uri: ", origRedirectUriString)
@@ -99,7 +102,7 @@ func (mockServer *KneuAuthMockServer) EmulateAuthFlow(t *testing.T, authUrlStrin
 	if err != nil || redirectUri == nil {
 		t.Errorf("parse redirectUri error: %v\n", err)
 		t.FailNow()
-		return
+		return ""
 	}
 
 	atomic.AddUint32(&mockServer.lastCodeIndex, 1)
@@ -163,13 +166,17 @@ func (mockServer *KneuAuthMockServer) EmulateAuthFlow(t *testing.T, authUrlStrin
 	response, err := client.Get(redirectUri.String())
 	if err != nil {
 		t.Errorf("navigate to redirectUri error: %v\n", err)
-		return
+		return ""
 	}
 
 	authorizerClientRequestsScope.AssertCalled(t)
 
 	assert.Equal(t, 302, response.StatusCode, "response status code is not 302")
-	assert.Equal(t, "https://t.me/test?start", response.Header.Get("Location"), "unexpected redirect location")
 
-	//	time.Sleep(time.Second * 5)
+	location := response.Header.Get("Location")
+	confirmationCode, found := strings.CutPrefix(location, "https://t.me/test?start=")
+	assert.True(t, found, "unexpected redirect location: %s", location)
+	assert.True(t, events.IsConfirmationCode(confirmationCode), "unexpected confirmation code: %s", confirmationCode)
+
+	return confirmationCode
 }

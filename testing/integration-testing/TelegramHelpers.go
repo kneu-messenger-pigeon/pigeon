@@ -61,6 +61,18 @@ func getDeleteMessageSuccessResponse() *reply.StdReply {
 	})
 }
 
+// sendStartWithCode sends what Telegram sends when the deep link of the authorizer opens the bot.
+func sendStartWithCode(sender *User, confirmationCode string) {
+	<-mocks.TelegramMockServer.SendUpdate(TelegramUpdate{
+		ID: 12344,
+		Message: &Message{
+			ID:     12344,
+			Sender: sender,
+			Text:   "/start " + confirmationCode,
+		},
+	})
+}
+
 func logoutUser(chatId int) {
 	catchMessage := &CatchMessagePostAction{}
 
@@ -125,12 +137,15 @@ func loginUser(t *testing.T, chatId int, fakeUser *FakeUser, sender *User) {
 		expectWelcomeMessage(chatId).PostAction(catchMessage),
 	)
 
-	// 3. go to auth url and finish auth
-	mocks.KneuAuthMockServer.EmulateAuthFlow(t, authUrl, fakeUser)
+	// 3. go to auth url and finish auth: the authorizer sends the browser to the bot with a confirmation code
+	confirmationCode := mocks.KneuAuthMockServer.EmulateAuthFlow(t, authUrl, fakeUser)
+
+	// 4. Telegram opens the bot with the code, in the chat that asked for the login
+	sendStartWithCode(sender, confirmationCode)
 
 	waitUntilCalled(expectWelcomeMessageScope, 10*time.Second)
 
-	// 4. expect Welcome message with success
+	// 5. expect Welcome message with success
 	expectWelcomeMessageScope.AssertCalled(t)
 	expectWelcomeMessageScope.Clean()
 

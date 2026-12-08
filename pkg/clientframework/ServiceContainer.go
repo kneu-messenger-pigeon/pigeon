@@ -22,6 +22,7 @@ type ServiceContainer struct {
 	AuthorizerClient               *authorizerclient.Client
 	ScoreClient                    *scoreclient.Client
 	UserAuthorizedEventProcessor   KafkaConsumerProcessorInterface
+	UserAuthorizationConfirmer     UserAuthorizationConfirmerInterface
 	ScoreChangedEventProcessorPool [ScoreChangedEventProcessorCount]KafkaConsumerProcessorInterface
 	WelcomeAnonymousDelayedDeleter contracts.DeleterInterface
 	Executor                       *Executor
@@ -76,16 +77,20 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 		Host: config.scoreStorageApiHost,
 	}
 
+	userAuthorizedEventHandler := &UserAuthorizedEventHandler{
+		out:              out,
+		clientName:       config.clientName,
+		repository:       container.UserRepository,
+		pendingStorage:   &PendingAuthorizationStorage{redis: redisClient},
+		serviceContainer: container,
+	}
+	container.UserAuthorizationConfirmer = userAuthorizedEventHandler
+
 	container.UserAuthorizedEventProcessor = &KafkaConsumerProcessor{
 		out:             out,
 		commitThreshold: config.commitThreshold,
-		handler: &UserAuthorizedEventHandler{
-			out:              out,
-			clientName:       config.clientName,
-			repository:       container.UserRepository,
-			serviceContainer: container,
-		},
-		reader: kafkaconsumer.NewReader(kafkaConnection, config.clientName, events.AuthorizedUsersTopic),
+		handler:         userAuthorizedEventHandler,
+		reader:          kafkaconsumer.NewReader(kafkaConnection, config.clientName, events.AuthorizedUsersTopic),
 	}
 
 	scoreChangesReaderConfig := kafkaconsumer.NewReaderConfig(kafkaConnection, config.clientName, events.ScoresChangesFeedTopic)
