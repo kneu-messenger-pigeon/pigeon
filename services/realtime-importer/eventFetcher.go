@@ -47,7 +47,8 @@ func (fetcher eventFetcher) Fetch(context context.Context) (event interface{}) {
 		sqsMessage = &msgResult.Messages[0]
 
 		message, err = dekanatevents.CreateMessage(sqsMessage.Body, sqsMessage.ReceiptHandle)
-		if err == nil {
+		isJson := err == nil
+		if isJson {
 			event, err = message.ToEvent()
 		}
 
@@ -61,10 +62,15 @@ func (fetcher eventFetcher) Fetch(context context.Context) (event interface{}) {
 			return event
 		}
 
-		// not the message itself: it holds the teacher's session id, IP address and form
+		// Not the message itself: it holds the teacher's session id, IP address and form.
+		// Its shape, the names of the fields without their values, tells which form it was.
+		shape := ""
+		if isJson {
+			shape = "; form shape: " + formShape(message)
+		}
 		fmt.Fprintf(
-			fetcher.out, "Failed to decode Event message %s (%d bytes): %v \n",
-			deref(sqsMessage.MessageId), len(deref(sqsMessage.Body)), err,
+			fetcher.out, "Failed to decode Event message %s (%d bytes): %v%s \n",
+			deref(sqsMessage.MessageId), len(deref(sqsMessage.Body)), err, shape,
 		)
 		fetcher.deleter.Delete(message.ReceiptHandle)
 	}

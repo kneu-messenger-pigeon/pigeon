@@ -19,3 +19,18 @@ and writers are closed and the process exits 0.
 The loops get 30 seconds to stop; one still running after that is cut off, and its rows are
 imported again after the restart. When a loop stops on its own, the others are stopped too and
 the process exits 1, for Docker to restart it.
+
+## Messages that fail to decode
+
+A message whose form is not one of the journal forms is deleted from SQS and logged on one line,
+by its SQS id and size, never with its content (the teacher's session id, IP address and form):
+
+```
+Failed to decode Event message <id> (747 bytes): invalid form; form shape: n=7, action=-, referer=dekanat.example.com/cgi-bin/teachers.cgi, hasChanges=true, changed=st#_#, fields(4)=n sesID st#_#×2
+```
+
+The shape (`formShape.go`) tells which form it was: the values of `n` and `action` (`-` when the
+form has no such field, `?` when the value is not a number or a word), the page without its query,
+whether the capture script saw a change and the fields it saw changed (`unknown` when it did not
+say), then the names of the fields, without their values. Each run of digits becomes `#`, so the
+score cells of a journal read as `st#_#-#×25`. A message that is not JSON has no shape.
