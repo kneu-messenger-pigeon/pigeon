@@ -78,8 +78,48 @@ func TestEventFetcher_Fetch(t *testing.T) {
 		actualEvent, out := fetchMessage(t, testEventJson, true)
 
 		assert.Nil(t, actualEvent)
-		assert.Equal(t, fmt.Sprintf("Failed to decode Event message MessageId (%d bytes): Unknown form: n=4, action= \n", len(*testEventJson)), out)
+		assert.Equal(
+			t,
+			fmt.Sprintf(
+				"Failed to decode Event message MessageId (%d bytes): Unknown form: n=4, action=; form shape: "+
+					"n=4, action=-, referer=-, hasChanges=false, changed=unknown, fields(11)=__#_#-#×5 d# hlf n prt prti sesID \n",
+				len(*testEventJson),
+			),
+			out,
+		)
 		assert.NotContains(t, out, testEvent.SessionId)
+	})
+
+	t.Run("Invalid form", func(t *testing.T) {
+		messageJson := `{
+			"timestamp": 1673000000,
+			"ip": "192.0.2.10",
+			"referer": "https://dekanat.example.com/cgi-bin/teachers.cgi?sesID=99FED80A-2E33-40CB-9CEF-01E25B5AA66B&n=7",
+			"formHasChanges": true,
+			"form": {
+				"n": "7",
+				"sesID": "99FED80A-2E33-40CB-9CEF-01E25B5AA66B",
+				"st110054_1": "нб/нп",
+				"st110055_1": "88"
+			},
+			"formPreviousValues": {"st110055_1": "75"}
+		}`
+		actualEvent, out := fetchMessage(t, &messageJson, true)
+
+		assert.Nil(t, actualEvent)
+		assert.Equal(
+			t,
+			fmt.Sprintf(
+				"Failed to decode Event message MessageId (%d bytes): invalid form; form shape: "+
+					"n=7, action=-, referer=dekanat.example.com/cgi-bin/teachers.cgi, hasChanges=true, changed=st#_#, "+
+					"fields(4)=n sesID st#_#×2 \n",
+				len(messageJson),
+			),
+			out,
+		)
+		for _, secret := range []string{"99FED80A", "192.0.2.10", "110054", "нб/нп", "88", "75"} {
+			assert.NotContains(t, out, secret)
+		}
 	})
 
 	t.Run("Fetch wrong message", func(t *testing.T) {
