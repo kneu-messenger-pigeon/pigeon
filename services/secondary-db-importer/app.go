@@ -17,11 +17,15 @@ import (
 	"github.com/segmentio/kafka-go"
 	"io"
 	"os"
+	"time"
 )
 
 const ExitCodeMainError = 1
 const ExitCodeLoopIsBroken = 2
 const ExitCodeTooManyErrorInLoop = 3
+
+// dbConnMaxIdleTime is shorter than PAUSE_AFTER_SUCCESS, the pause of the watcher between its checks.
+const dbConnMaxIdleTime = 5 * time.Minute
 
 // runApp runs the former secondary-db-watcher and secondary-db-{disciplines,lessons,scores}-importer
 // services as components of one process, until ctx is done or one of them stops.
@@ -43,6 +47,10 @@ func runApp(ctx context.Context, out io.Writer) error {
 		return errors.New("Wrong connection configuration for secondary Dekanat DB: " + err.Error())
 	}
 	defer db.Close()
+	// A connection left open stays attached to the copy of the DB it was opened to, until the DB is
+	// shut down (gfix -shut). Closing an idle one lets each check of the watcher, every
+	// PAUSE_AFTER_SUCCESS (10 minutes), open a new connection, to the copy restored since.
+	db.SetConnMaxIdleTime(dbConnMaxIdleTime)
 
 	logs := supervisor.NewOutput(out)
 
