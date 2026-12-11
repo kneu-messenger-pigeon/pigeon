@@ -51,6 +51,10 @@ Environment variables, or a `.env` file in the working directory (see [.env.exam
 | `WORKER_POOL_SIZE` | `4` | scores |
 | `VICTORIA_METRICS_HOST`, `VICTORIA_METRICS_INTERVAL` | `victoria-metrics:8428`, `10s` | metrics push |
 
+A connection to the DB idle for 5 minutes is closed. With `PAUSE_AFTER_SUCCESS` longer than that,
+each check of the watcher opens a new connection, to the copy restored since the last check, and the
+restore does not have to shut down the DB (`gfix -shut`) to cut off a connection to the old copy.
+
 `STORAGE_FILE` keeps the last state of the DB the watcher saw. The image declares `/storage` a
 volume: mount the same volume there on each deploy. With an empty one the watcher takes the DB as
 new and sends it with a zero previous time: the lessons and scores importers then import all the DB
