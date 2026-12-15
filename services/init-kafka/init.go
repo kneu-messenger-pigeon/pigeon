@@ -15,6 +15,16 @@ var connectRetryInterval = time.Second * 2
 // the connection and never answers would otherwise keep init-kafka waiting for good.
 var apiVersionsTimeout = time.Second * 10
 
+// readPartitionsTimeout bounds the Metadata request that reads the topics, which follows on the same connection: a
+// broker that stops answering after the connect would otherwise keep init-kafka waiting for good. The broker answers
+// it from memory, as ApiVersions, so it has the same 10 seconds.
+var readPartitionsTimeout = time.Second * 10
+
+// createTopicsTimeout bounds the CreateTopics request of all the missing topics, which waits for the broker to create
+// them: 30 seconds, the default request.timeout.ms of the Kafka clients. kafka-go sends the broker this deadline, less
+// a second, as the timeout of the request: a creation that takes longer is an error of the broker within the deadline.
+var createTopicsTimeout = time.Second * 30
+
 // initKafka creates the topics of events.GetTopics that Kafka does not have yet, and logs to log what it does.
 func initKafka(log *slog.Logger) error {
 	startTimeout, _ := time.ParseDuration(os.Getenv("START_TIMEOUT"))
@@ -30,6 +40,8 @@ func initKafka(log *slog.Logger) error {
 	if err == nil {
 		defer conn.Close()
 
+		// SetDeadline of kafka.Conn only stores the deadline, and returns no error
+		_ = conn.SetDeadline(time.Now().Add(readPartitionsTimeout))
 		partitions, err = conn.ReadPartitions()
 		for _, p := range partitions {
 			existsTopics[p.Topic] = true
@@ -54,6 +66,7 @@ func initKafka(log *slog.Logger) error {
 		}
 
 		if len(createTopicsConfigs) > 0 {
+			_ = conn.SetDeadline(time.Now().Add(createTopicsTimeout))
 			err = conn.CreateTopics(createTopicsConfigs...)
 			logCreateTopicsResult(log, len(createTopicsConfigs), err)
 		}

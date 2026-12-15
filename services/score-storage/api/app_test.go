@@ -59,7 +59,7 @@ func TestServe(t *testing.T) {
 		assert.ErrorIs(t, err, net.ErrClosed)
 	})
 
-	t.Run("an error of the server is an ERROR record", func(t *testing.T) {
+	t.Run("a failed accept, which the server retries, is a WARN record", func(t *testing.T) {
 		listener, err := net.Listen("tcp", "127.0.0.1:0")
 		assert.NoError(t, err)
 
@@ -88,7 +88,7 @@ func TestServe(t *testing.T) {
 		}
 		// one record, not the plain text of the standard logger on stderr
 		assert.Equal(t,
-			`{"level":"ERROR","msg":"http server error","error":"http: Accept error: too many open files; retrying in 5ms"}`+"\n",
+			`{"level":"WARN","msg":"http server error","error":"http: Accept error: too many open files; retrying in 5ms"}`+"\n",
 			out.String(),
 		)
 	})

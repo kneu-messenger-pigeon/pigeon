@@ -40,13 +40,15 @@ of them when it is not set; an unknown value stops the service at start.
 - INFO: `server started`, with its `address`, and `server stopped`, with how long the requests in
   progress `took` to finish.
 - WARN: `state parse failed`, a login link that is not valid (an expired one is only counted, in
-  `auth_error{error="expired_state"}`), and `qr code not drawn`, a confirmation page shown with its
-  button only.
+  `auth_error{error="expired_state"}`), `qr code not drawn`, a confirmation page shown with its
+  button only, and `http server error`, an accept that the HTTP server failed and retries, with
+  its line as `error`.
 - ERROR: a login that failed, `kneu token request failed`, `kneu user request failed`,
-  `login event write failed` or `admin state build failed`, and `requests in progress cut` at
+  `login event write failed` or `admin state build failed`; `state build failed`, a login link
+  that could not be signed, answered 500 to the client; and `requests in progress cut` at
   shutdown. A request whose handler panics is answered 500 and is `request panicked` (`method`,
-  `path`, `error`, `stack`); what the HTTP server reports on its error log is `http server error`,
-  with the line as `error`.
+  `path`, `error`, `stack`; `pkg/ginrecovery`); what else the HTTP server reports on its error
+  log, as a panic outside gin, is `http server error`, with the line as `error`.
 
 A request that succeeds writes no record. The error that stops the service is the last record,
 `service failed`, on stderr.
