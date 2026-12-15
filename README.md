@@ -21,6 +21,7 @@ packages of `pkg/` are the code they share.
 | `pkg/clientframework` | Framework of messenger clients (telegram-app) |
 | `pkg/filestorage` | A value kept in a file, cached in memory |
 | `pkg/supervisor` | Runs the components of a service in one process |
+| `pkg/logging` | The loggers of the services: log/slog records as JSON lines, and the levels they use |
 | `pkg/ginrecovery` | Recovery of the gin routers: a panic is answered 500 and logged |
 | `pkg/victoriametricsinit` | VictoriaMetrics setup |
 | `services/<name>` | One Docker image each, `ghcr.io/kneu-messenger-pigeon/<name>` |
@@ -49,7 +50,8 @@ The `test` build tag excludes each service's `main.go` from the tests.
 - **[Test](.github/workflows/test.yaml)**, on pull requests: `go vet` and the tests
   of the whole module. [build/coverage-gate.sh](build/coverage-gate.sh) checks the
   coverage of each unit: 100%, or 0 under `testing/`. A unit is a directory under `pkg/`,
-  `services/` or `testing/`; the packages nested in a service count towards it. The tests a
+  `services/` or `testing/`; the packages nested in a package of `pkg/` or in a service count
+  towards it, except mocks and the code protoc generates. The tests a
   change does not affect are not run again: `go test` takes their results and coverage from
   the build cache of the last run on main, while their packages, the packages those depend on,
   and the environment variables and files the tests read are the same.
