@@ -6,12 +6,12 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient"
-	"io"
+	"log/slog"
 	"sync"
 )
 
 type ScoreChangedEventHandler struct {
-	out                          io.Writer
+	log                          *slog.Logger
 	serviceContainer             *ServiceContainer
 	debugLogger                  *DebugLogger
 	repository                   UserRepositoryInterface
@@ -61,9 +61,8 @@ func (handler *ScoreChangedEventHandler) Handle(s any) error {
 
 	chatIds := handler.repository.GetClientUserIds(event.StudentId)
 
-	handler.debugLogger.Log(
-		"ScoreChangedEventHandler: receive change lessonId %d, studentId %d, chatIds: %v",
-		event.LessonId, event.StudentId, chatIds,
+	handler.debugLogger.Debug(
+		"score change received", "lesson_id", event.LessonId, "student_id", event.StudentId, "chat_ids", chatIds,
 	)
 	if len(chatIds) == 0 {
 		return nil
@@ -75,7 +74,7 @@ func (handler *ScoreChangedEventHandler) Handle(s any) error {
 	// each score could be identified by lessonId and studentId
 	mutex := handler.multiMutex.Get((event.LessonId & event.StudentId) * (event.LessonId | event.StudentId))
 	mutex.Lock()
-	handler.debugLogger.Log("Get lock to process event: %v", event)
+	handler.debugLogger.Debug("score lock taken", "lesson_id", event.LessonId, "student_id", event.StudentId)
 
 	disciplineScore, err := handler.scoreClient.GetStudentScore(
 		uint32(event.StudentId), int(event.DisciplineId), int(event.LessonId),
@@ -108,19 +107,18 @@ func (handler *ScoreChangedEventHandler) callControllerAction(
 ) {
 	previousScore := handler.scoreChangedEventComposer.Compose(event, &disciplineScore.Score)
 
-	handler.debugLogger.Log(
-		"ScoreChangedEventHandler: change (lessonId:%d, studentId %d) new score %.1f and %.1f, previous score: %.1f and %.1f",
-		event.LessonId, event.StudentId,
-		unpackFloatRef(disciplineScore.Score.FirstScore), unpackFloatRef(disciplineScore.Score.SecondScore),
-		unpackFloatRef(previousScore.FirstScore), unpackFloatRef(previousScore.SecondScore),
+	// a score of a half is a number, or null when the half has none
+	handler.debugLogger.Debug(
+		"score change composed", "lesson_id", event.LessonId, "student_id", event.StudentId,
+		"first_score", disciplineScore.Score.FirstScore, "second_score", disciplineScore.Score.SecondScore,
+		"previous_first_score", previousScore.FirstScore, "previous_second_score", previousScore.SecondScore,
 	)
 
 	// a change whose messages were sent has its state stored: an event handled again sends none
 	newState := CalculateState(&disciplineScore.Score, previousScore)
 	if handler.scoreChangedStateStorage.Get(event.StudentId, event.LessonId) == newState {
-		handler.debugLogger.Log(
-			"ScoreChangedEventHandler: change (lessonId:%d, studentId %d) skip as not changed",
-			event.LessonId, event.StudentId,
+		handler.debugLogger.Debug(
+			"score change sent already, skipped", "lesson_id", event.LessonId, "student_id", event.StudentId,
 		)
 		return
 	}
@@ -132,31 +130,28 @@ func (handler *ScoreChangedEventHandler) callControllerAction(
 			chatId, previousMessageIds[chatId], disciplineScore, previousScore,
 		)
 
-		handler.debugLogger.Log(
-			"ScoreChangedEventHandler: change (lessonId:%d, studentId %d) send update: message id %s, err: %v",
-			event.LessonId, event.StudentId, newMessageId, err,
-		)
-
 		if err != nil {
+			// the chat does not get the change
 			scoreChangeActionErrorCount.Inc()
-			_, _ = fmt.Fprintf(handler.out, "ScoreChangedAction return error: %v\n", err)
+			handler.log.Error(
+				"score change send failed", "lesson_id", event.LessonId, "student_id", event.StudentId,
+				"chat_id", chatId, "error", err,
+			)
+		} else {
+			handler.debugLogger.Debug(
+				"score change sent", "lesson_id", event.LessonId, "student_id", event.StudentId,
+				"chat_id", chatId, "message_id", newMessageId,
+			)
 		}
 
 		if newMessageId != previousMessageIds[chatId] && (newMessageId != "" || err == nil) {
-			handler.debugLogger.Log(
-				"ScoreChangedEventHandler: change (lessonId:%d, studentId %d) save message id `%s` (err: %v)",
-				event.LessonId, event.StudentId, newMessageId, err,
+			handler.debugLogger.Debug(
+				"saving score message id", "lesson_id", event.LessonId, "student_id", event.StudentId,
+				"chat_id", chatId, "message_id", newMessageId,
 			)
 			handler.scoreChangedMessageIdStorage.Set(event.StudentId, event.LessonId, chatId, newMessageId)
 		}
 	}
 
 	handler.scoreChangedStateStorage.Set(event.StudentId, event.LessonId, newState)
-}
-
-func unpackFloatRef(input *float32) float32 {
-	if input == nil {
-		return 0
-	}
-	return *input
 }

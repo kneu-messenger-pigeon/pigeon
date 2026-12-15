@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/joho/godotenv"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/redis/go-redis/v9"
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -22,7 +24,16 @@ type BaseConfig struct {
 	redisOptions                *redis.Options
 	repeatScoreChangesTimeframe time.Duration
 	commitThreshold             int
-	debug                       bool
+	// debug (DEBUG=true) lets DebugLogger write its records: those of each step of a score change and of each
+	// received update
+	debug bool
+	// logLevel is the lowest level of the records the client writes: LOG_LEVEL, all of them by default.
+	logLevel slog.Level
+}
+
+// LogLevel returns the lowest level of the records the client writes, for the logger it makes: LOG_LEVEL.
+func (config BaseConfig) LogLevel() slog.Level {
+	return config.logLevel
 }
 
 func LoadBaseConfig(envFilename string, clientName string) (BaseConfig, error) {
@@ -55,6 +66,11 @@ func LoadBaseConfig(envFilename string, clientName string) (BaseConfig, error) {
 		repeatScoreChangesTimeframeSeconds = 600
 	}
 
+	logLevel, err := logging.ParseLevel(os.Getenv("LOG_LEVEL"))
+	if err != nil {
+		return BaseConfig{}, err
+	}
+
 	config := BaseConfig{
 		clientName:                  clientName,
 		appSecret:                   os.Getenv("APP_SECRET"),
@@ -66,6 +82,7 @@ func LoadBaseConfig(envFilename string, clientName string) (BaseConfig, error) {
 		repeatScoreChangesTimeframe: time.Second * time.Duration(repeatScoreChangesTimeframeSeconds),
 		commitThreshold:             commitThreshold,
 		debug:                       os.Getenv("DEBUG") == "true",
+		logLevel:                    logLevel,
 	}
 
 	if config.appSecret == "" {

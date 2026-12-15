@@ -3,17 +3,17 @@ package clientframework
 import (
 	"context"
 	"fmt"
-	"io"
+	"log/slog"
 	"sync"
 
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
-	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 )
 
 type KafkaConsumerProcessor struct {
-	out             io.Writer
+	// log is the logger of the consumer: its start and its stop (INFO), and the records of kafkaconsumer
+	log             *slog.Logger
 	reader          events.ReaderInterface
 	handler         EventHandlerInterface
 	commitThreshold int
@@ -35,11 +35,12 @@ func (processor *KafkaConsumerProcessor) Execute(ctx context.Context, wg *sync.W
 		return
 	}
 
-	_, _ = fmt.Fprintf(processor.out, "Started consuming %T \n", processor.handler)
+	name := fmt.Sprintf("%T", processor.handler)
+	processor.log.Info("consumer started", "consumer", name)
 
 	consumer := kafkaconsumer.Consumer{
-		Name:         fmt.Sprintf("%T", processor.handler),
-		Log:          logging.FromWriter(processor.out),
+		Name:         name,
+		Log:          processor.log,
 		Reader:       processor.reader,
 		Handlers:     map[string]kafkaconsumer.Handler{expectedMessageKey: processor.handle},
 		BeforeCommit: processor.handler.Commit,
@@ -47,7 +48,7 @@ func (processor *KafkaConsumerProcessor) Execute(ctx context.Context, wg *sync.W
 	}
 	_ = consumer.Run(ctx)
 
-	_, _ = fmt.Fprintf(processor.out, "ScoreChangedEventHandler done \n")
+	processor.log.Info("consumer stopped", "consumer", name)
 }
 
 // handle decodes the message and hands it to the handler. A value that does not decode is a permanent error;

@@ -5,6 +5,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
+	"log/slog"
 	"os"
 	"strconv"
 	"testing"
@@ -27,6 +28,7 @@ var expectedBaseConfig = BaseConfig{
 		Network: "tcp",
 		Addr:    "REDIS:6379",
 	},
+	logLevel: slog.LevelDebug,
 }
 
 func TestLoadBaseConfigFromEnvVars(t *testing.T) {
@@ -269,6 +271,26 @@ func TestLoadBaseConfigFromEnvVars(t *testing.T) {
 		)
 	})
 
+	t.Run("LOG_LEVEL", func(t *testing.T) {
+		_ = os.Setenv("APP_SECRET", "dummy-not-empty")
+		_ = os.Setenv("KAFKA_HOST", "dummy-not-empty")
+		_ = os.Setenv("REDIS_DSN", "redis://localhost:6379")
+		_ = os.Setenv("SCORE_STORAGE_API_HOST", "dummy-not-empty")
+		_ = os.Setenv("AUTHORIZER_HOST", "dummy-not-empty")
+		t.Setenv("LOG_LEVEL", "warn")
+
+		baseConfig, err := LoadBaseConfig("", testClientName)
+
+		assert.NoError(t, err)
+		assert.Equal(t, slog.LevelWarn, baseConfig.LogLevel())
+
+		t.Setenv("LOG_LEVEL", "verbose")
+		baseConfig, err = LoadBaseConfig("", testClientName)
+
+		assert.EqualError(t, err, `LOG_LEVEL "verbose": expected debug, info, warn or error`)
+		assert.Empty(t, baseConfig.appSecret)
+	})
+
 	t.Run("NotExistConfigFile", func(t *testing.T) {
 		_ = os.Unsetenv("KAFKA_TIMEOUT")
 		_ = os.Unsetenv("KAFKA_ATTEMPTS")
@@ -305,6 +327,7 @@ func assertBaseConfig(t *testing.T, expected BaseConfig, actual BaseConfig) {
 	assert.Equal(t, expected.scoreStorageApiHost, actual.scoreStorageApiHost)
 	assert.Equal(t, expected.repeatScoreChangesTimeframe, actual.repeatScoreChangesTimeframe)
 	assert.Equal(t, expected.commitThreshold, actual.commitThreshold)
+	assert.Equal(t, expected.logLevel, actual.logLevel)
 }
 
 func BuildRedisDsn(options *redis.Options) string {

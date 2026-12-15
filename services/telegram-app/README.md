@@ -3,6 +3,43 @@
 
 # telegram-app
 
+## Logs
+
+Each record is a line of JSON on stdout (`pkg/logging`), with the part that writes it as its
+`component`: `controller` (the updates and the replies), `telegram api` (the failed and the slow
+calls of the Bot API), and from `pkg/clientframework` `executor`, `user authorized consumer`,
+`score changed consumer`, `user count syncer`, `delayed deleter`; the records of the Kafka readers
+have the `module` `kafkaconsumer` and the `consumer` too.
+
+`LOG_LEVEL` (`debug`, `info`, `warn` or `error`) is the lowest level written, all of them when it is
+not set; an unknown value stops the service at start. The records of each level:
+
+- ERROR, work lost: an update that failed (`update failed`, or `telegram error` outside an update);
+  a score change, a login or a logout message not sent (`score change send failed`, with the lesson,
+  the student and the chat; `user authorized action failed`); a failed call to Redis (`previous
+  score write failed`, `score message id save failed`, `user count sync failed`, `delete task not
+  queued`, `delete task not dequeued`); a welcome message not deleted (`message delete failed`);
+  at the stop, parts still running after 20 seconds (`components still running, exit anyway`) and
+  a failed close of the clients (`clients close failed`). The Kafka readers write `fetch failed`,
+  `message skipped` and `commit failed`.
+- WARN, unexpected but handled: a reply not sent or not cleaned up (`auth url request failed`,
+  `welcome message send failed`, `logout message send failed`, `discipline scores send failed`,
+  `reply markup not removed`); an update still in progress after 5 seconds; a callback without a
+  handler; an input dropped (`login without a confirmation code dropped`, `score change without
+  lesson parts, skipped`, `wrong lesson part, skipped`, `delete task not decoded, dropped`); a
+  failed ping of Redis at the start (`redis ping failed`); an event the Kafka readers retry. At most
+  once in 30 seconds for each kind, with the count of those left out as `suppressed`: a failed or
+  slow Telegram API call (component `telegram api`), a send held by the rate limiter or by
+  Telegram's flood limit, and a skipped reply to a chat that is not logged in.
+- INFO: the start and the stop of the controller and the consumers, the user count, and an event
+  the Kafka readers handled after retries.
+- DEBUG: a record for each update handled (`update handled`, with the time of its stages as
+  `trace`), an edit of a score message that changed nothing, and each commit of the Kafka readers.
+  The records of each update received, each step of a score change and each score message sent,
+  edited or deleted are written only when `DEBUG=true` too; production does not set it.
+
+The error that stops the service is the last record (`service failed`), on stderr.
+
 ## Send limit
 
 The bot sends at most 30 messages a second (Telegram's limit for bots), replies and score

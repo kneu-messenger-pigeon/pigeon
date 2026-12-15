@@ -6,9 +6,9 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/stretchr/testify/assert"
 	"io"
-	"strings"
 	"testing"
 	"time"
 )
@@ -31,7 +31,7 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 		pendingStorage := mocks.NewPendingAuthorizationStorageInterface(t)
 
 		handler := UserAuthorizedEventHandler{
-			out:            &bytes.Buffer{},
+			log:            logging.NewWithoutTime(&bytes.Buffer{}),
 			clientName:     testClientName,
 			repository:     userRepository,
 			pendingStorage: pendingStorage,
@@ -50,7 +50,7 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 	t.Run("login_save_error", func(t *testing.T) {
 		pendingStorage := mocks.NewPendingAuthorizationStorageInterface(t)
 		handler := UserAuthorizedEventHandler{
-			out:            &bytes.Buffer{},
+			log:            logging.NewWithoutTime(&bytes.Buffer{}),
 			clientName:     testClientName,
 			repository:     mocks.NewUserRepositoryInterface(t),
 			pendingStorage: pendingStorage,
@@ -66,7 +66,7 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 	t.Run("login_without_confirmation_code", func(t *testing.T) {
 		out := &bytes.Buffer{}
 		handler := UserAuthorizedEventHandler{
-			out:            out,
+			log:            logging.NewWithoutTime(out),
 			clientName:     testClientName,
 			repository:     mocks.NewUserRepositoryInterface(t),
 			pendingStorage: mocks.NewPendingAuthorizationStorageInterface(t),
@@ -76,13 +76,12 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 		event.ConfirmationCodeHash = ""
 
 		assert.NoError(t, handler.Handle(event))
-		assert.Contains(t, out.String(), "Drop a login without a confirmation code")
-		assert.NotContains(t, strings.ToLower(out.String()), "error")
+		assert.Equal(t, `{"level":"WARN","msg":"login without a confirmation code dropped"}`+"\n", out.String())
 	})
 
 	t.Run("other_client", func(t *testing.T) {
 		handler := UserAuthorizedEventHandler{
-			out:            &bytes.Buffer{},
+			log:            logging.NewWithoutTime(&bytes.Buffer{}),
 			clientName:     testClientName,
 			repository:     mocks.NewUserRepositoryInterface(t),
 			pendingStorage: mocks.NewPendingAuthorizationStorageInterface(t),
@@ -100,7 +99,7 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 
 		out := newChanWriter()
 		handler := UserAuthorizedEventHandler{
-			out:        out,
+			log:        logging.NewWithoutTime(out),
 			clientName: testClientName,
 			repository: userRepository,
 			serviceContainer: &ServiceContainer{
@@ -134,7 +133,7 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 		assert.NoError(t, err)
 
 		// wait for async coroutine call
-		assert.Contains(t, out.next(t), expectedError.Error())
+		assert.Equal(t, `{"level":"ERROR","msg":"user authorized action failed","error":"expected error"}`+"\n", out.next(t))
 		clientController.AssertNotCalled(t, "WelcomeAuthorizedAction")
 	})
 }
@@ -190,7 +189,7 @@ func TestUserAuthorizedEventHandler_Confirm(t *testing.T) {
 		pendingStorage := mocks.NewPendingAuthorizationStorageInterface(t)
 		clientController := mocks.NewClientControllerInterface(t)
 		return &UserAuthorizedEventHandler{
-			out:              out,
+			log:              logging.NewWithoutTime(out),
 			clientName:       testClientName,
 			repository:       userRepository,
 			pendingStorage:   pendingStorage,
@@ -213,7 +212,7 @@ func TestUserAuthorizedEventHandler_Confirm(t *testing.T) {
 		assert.Equal(t, models.LoginConfirmed, result)
 
 		// the welcome is sent asynchronously
-		assert.Contains(t, out.next(t), welcomeError.Error())
+		assert.Equal(t, `{"level":"ERROR","msg":"user authorized action failed","error":"expected welcome error"}`+"\n", out.next(t))
 	})
 
 	t.Run("confirmed_on_a_later_attempt", func(t *testing.T) {
@@ -229,7 +228,7 @@ func TestUserAuthorizedEventHandler_Confirm(t *testing.T) {
 		result, err := handler.Confirm(clientUserId, testConfirmationCode)
 		assert.NoError(t, err)
 		assert.Equal(t, models.LoginConfirmed, result)
-		assert.Contains(t, out.next(t), "sent")
+		assert.Equal(t, `{"level":"ERROR","msg":"user authorized action failed","error":"sent"}`+"\n", out.next(t))
 	})
 
 	t.Run("save_error", func(t *testing.T) {

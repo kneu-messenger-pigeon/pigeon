@@ -10,7 +10,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 )
 
 const ScoreChangedEventProcessorCount = 6
@@ -30,7 +30,10 @@ type ServiceContainer struct {
 	UserCountMetricsSyncer         UserCountMetricsSyncerInterface
 }
 
-func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
+// NewServiceContainer makes the parts of the client. They log to log, made by the client from the level of
+// LOG_LEVEL (BaseConfig.LogLevel), each with its name as its "component": executor, user authorized consumer,
+// score changed consumer, user count syncer, delayed deleter. DebugLogger writes to log only when DEBUG=true.
+func NewServiceContainer(config BaseConfig, log *slog.Logger) *ServiceContainer {
 	redisClient := redis.NewClient(config.redisOptions)
 
 	kafkaConnection := kafkaconsumer.Connection{
@@ -41,23 +44,18 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 
 	container := &ServiceContainer{}
 
-	container.DebugLogger = &DebugLogger{
-		out:     out,
-		enabled: config.debug,
-	}
+	container.DebugLogger = NewDebugLogger(log, config.debug)
 
 	container.UserRepository = &UserRepository{
-		out:   out,
 		redis: redisClient,
 	}
 
 	container.UserCountMetricsSyncer = &UserCountMetricsSyncer{
-		out:            out,
+		log:            log.With("component", "user count syncer"),
 		userRepository: container.UserRepository,
 	}
 
 	container.UserLogoutHandler = &UserLogoutHandler{
-		out:    out,
 		Client: config.clientName,
 		writer: &kafka.Writer{
 			Addr:        kafka.TCP(config.kafkaHost),
@@ -77,8 +75,9 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 		Host: config.scoreStorageApiHost,
 	}
 
+	userAuthorizedLog := log.With("component", "user authorized consumer")
 	userAuthorizedEventHandler := &UserAuthorizedEventHandler{
-		out:              out,
+		log:              userAuthorizedLog,
 		clientName:       config.clientName,
 		repository:       container.UserRepository,
 		pendingStorage:   &PendingAuthorizationStorage{redis: redisClient},
@@ -87,7 +86,7 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 	container.UserAuthorizationConfirmer = userAuthorizedEventHandler
 
 	container.UserAuthorizedEventProcessor = &KafkaConsumerProcessor{
-		out:             out,
+		log:             userAuthorizedLog,
 		commitThreshold: config.commitThreshold,
 		handler:         userAuthorizedEventHandler,
 		reader:          kafkaconsumer.NewReader(kafkaConnection, config.clientName, events.AuthorizedUsersTopic),
@@ -95,19 +94,21 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 
 	scoreChangesReaderConfig := kafkaconsumer.NewReaderConfig(kafkaConnection, config.clientName, events.ScoresChangesFeedTopic)
 
+	scoreChangedLog := log.With("component", "score changed consumer")
+	scoreChangedDebugLogger := container.DebugLogger.WithLogger(scoreChangedLog)
 	for i := 0; i < len(container.ScoreChangedEventProcessorPool); i++ {
 		container.ScoreChangedEventProcessorPool[i] = &KafkaConsumerProcessor{
-			out:             out,
+			log:             scoreChangedLog,
 			commitThreshold: config.commitThreshold,
 			reader:          kafka.NewReader(scoreChangesReaderConfig),
 			handler: &ScoreChangedEventHandler{
-				out:              out,
+				log:              scoreChangedLog,
 				serviceContainer: container,
-				debugLogger:      container.DebugLogger,
+				debugLogger:      scoreChangedDebugLogger,
 				repository:       container.UserRepository,
 				scoreClient:      container.ScoreClient,
 				scoreChangedEventComposer: &ScoreChangeEventComposer{
-					out:           out,
+					log:           scoreChangedLog,
 					redis:         redisClient,
 					storageExpire: config.repeatScoreChangesTimeframe,
 				},
@@ -116,7 +117,7 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 					storageExpire: config.repeatScoreChangesTimeframe,
 				},
 				scoreChangedMessageIdStorage: &ScoreChangedMessageIdStorage{
-					out:           out,
+					log:           scoreChangedLog,
 					redis:         redisClient,
 					storageExpire: config.repeatScoreChangesTimeframe,
 				},
@@ -125,11 +126,11 @@ func NewServiceContainer(config BaseConfig, out io.Writer) *ServiceContainer {
 	}
 
 	container.WelcomeAnonymousDelayedDeleter = delayeddeleter.NewWelcomeAnonymousMessageDelayedDeleter(
-		redisClient, out, "welcome_anonymous_message",
+		redisClient, log.With("component", "delayed deleter"), "welcome_anonymous_message",
 	)
 
 	container.Executor = &Executor{
-		out:              out,
+		log:              log.With("component", "executor"),
 		serviceContainer: container,
 	}
 

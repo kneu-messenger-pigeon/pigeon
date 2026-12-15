@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"runtime"
@@ -19,8 +20,9 @@ func TestUserCountMetricsSyncer_Execute(t *testing.T) {
 	userRepository := mocks.NewUserRepositoryInterface(t)
 	userRepository.On("GetUserCount", mock.Anything).Return(expectCount, nil).Times(2)
 
+	out := &bytes.Buffer{}
 	userCountMetricsSyncer := UserCountMetricsSyncer{
-		out:            &bytes.Buffer{},
+		log:            logging.NewWithoutTime(out),
 		userRepository: userRepository,
 	}
 
@@ -44,6 +46,8 @@ func TestUserCountMetricsSyncer_Execute(t *testing.T) {
 
 	assert.Equal(t, expectCount, userCount.Get())
 	userRepository.AssertNumberOfCalls(t, "GetUserCount", 2)
+	synced := `{"level":"INFO","msg":"user count synced","users":221}` + "\n"
+	assert.Equal(t, synced+synced, out.String())
 }
 
 func TestUserCountMetricsSyncer_ExecuteError(t *testing.T) {
@@ -55,7 +59,7 @@ func TestUserCountMetricsSyncer_ExecuteError(t *testing.T) {
 
 	out := &bytes.Buffer{}
 	userCountMetricsSyncer := UserCountMetricsSyncer{
-		out:            out,
+		log:            logging.NewWithoutTime(out),
 		userRepository: userRepository,
 	}
 
@@ -70,5 +74,5 @@ func TestUserCountMetricsSyncer_ExecuteError(t *testing.T) {
 	wg.Wait()
 
 	assert.Equal(t, previousCount, userCount.Get())
-	assert.Contains(t, out.String(), "UserCountMetricsSyncer error: expected error")
+	assert.Equal(t, `{"level":"ERROR","msg":"user count sync failed","error":"expected error"}`+"\n", out.String())
 }

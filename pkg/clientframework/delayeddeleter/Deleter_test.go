@@ -8,6 +8,7 @@ import (
 	"github.com/go-redis/redismock/v9"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -85,7 +86,7 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 			Addr:    miniredis.RunT(t).Addr(),
 		})
 
-		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, out, "test")
+		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test")
 		delayedDeleter.waitingTimeout = time.Second
 		delayedDeleter.SetHandler(handler)
 
@@ -131,7 +132,7 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		})
 
 		out := &bytes.Buffer{}
-		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, out, "test-errorDequeue")
+		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test-errorDequeue")
 		delayedDeleter.waitingTimeout = time.Second
 		delayedDeleter.SetHandler(handler)
 
@@ -150,7 +151,7 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		cancel()
 		wg.Wait()
 
-		assert.Contains(t, out.String(), "failed unmarshal task: ", "Error should be printed")
+		assert.Regexp(t, `^\{"level":"WARN","msg":"delete task not decoded, dropped","error":"[^"]+"\}\n$`, out.String())
 	})
 
 	t.Run("errorDequeue", func(t *testing.T) {
@@ -170,7 +171,7 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		redisMock.MatchExpectationsInOrder(true)
 
 		out := &bytes.Buffer{}
-		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, out, "test-errorDequeue")
+		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test-errorDequeue")
 		delayedDeleter.waitingTimeout = time.Second
 		delayedDeleter.SetHandler(handler)
 
@@ -189,6 +190,6 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		cancel()
 		wg.Wait()
 
-		assert.Contains(t, out.String(), "failed dequeue task: ", "Error should be printed")
+		assert.Equal(t, `{"level":"ERROR","msg":"delete task not dequeued","error":"dequeue error"}`+"\n", out.String())
 	})
 }

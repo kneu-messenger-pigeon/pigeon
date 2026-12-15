@@ -2,8 +2,7 @@ package clientframework
 
 import (
 	"context"
-	"fmt"
-	"io"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -15,7 +14,7 @@ type UserCountMetricsSyncerInterface interface {
 }
 
 type UserCountMetricsSyncer struct {
-	out            io.Writer
+	log            *slog.Logger
 	userRepository UserRepositoryInterface
 }
 
@@ -26,10 +25,11 @@ syncerLoop:
 	for {
 		repositoryUserCount, err := s.userRepository.GetUserCount(ctx)
 		if err == nil {
-			_, _ = fmt.Fprintf(s.out, "UserCountMetricsSyncer: %d \n", repositoryUserCount)
+			s.log.Info("user count synced", "users", repositoryUserCount)
 			userCount.Set(repositoryUserCount)
 		} else {
-			_, _ = fmt.Fprintf(s.out, "UserCountMetricsSyncer error: %v \n", err)
+			// the metric keeps its count until the next sync
+			s.log.Error("user count sync failed", "error", err)
 		}
 
 		select {

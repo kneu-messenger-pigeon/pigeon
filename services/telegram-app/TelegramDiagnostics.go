@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"path"
 	"strconv"
@@ -40,8 +41,9 @@ type traceStage struct {
 // updateTrace collects timings of the handling stages of one incoming update
 // to log where the time was spent and why the user did not receive an answer.
 type updateTrace struct {
-	mutex        sync.Mutex
-	title        string
+	mutex sync.Mutex
+	// attrs are the attributes of the update (updateAttrs) for its records
+	attrs        []any
 	start        time.Time
 	currentStage string
 	stages       []traceStage
@@ -50,7 +52,7 @@ type updateTrace struct {
 
 func newUpdateTrace(c tele.Context) *updateTrace {
 	return &updateTrace{
-		title: describeUpdate(c),
+		attrs: updateAttrs(c),
 		start: time.Now(),
 	}
 }
@@ -100,6 +102,14 @@ func (trace *updateTrace) note(format string, a ...any) {
 	trace.mutex.Unlock()
 }
 
+// recordArgs returns the attributes of a record of the update: those of the update, how long it has taken so far,
+// its stages and notes, then args.
+func (trace *updateTrace) recordArgs(args ...any) []any {
+	record := append([]any{}, trace.attrs...)
+	record = append(record, "took", formatDuration(time.Since(trace.start)), "trace", trace.summary())
+	return append(record, args...)
+}
+
 func (trace *updateTrace) summary() string {
 	trace.mutex.Lock()
 	defer trace.mutex.Unlock()
@@ -123,8 +133,9 @@ func formatDuration(duration time.Duration) string {
 	return duration.Round(time.Microsecond).String()
 }
 
-// describeUpdate returns a short description of the update without user's free text (privacy).
-func describeUpdate(c tele.Context) string {
+// updateAttrs returns the attributes of the update for its records: its id, what it is ("update") and its chat,
+// without the user's free text (privacy).
+func updateAttrs(c tele.Context) []any {
 	update := c.Update()
 
 	kind := "other"
@@ -134,7 +145,7 @@ func describeUpdate(c tele.Context) string {
 		if update.Callback.Unique != "" {
 			data = update.Callback.Unique + "|" + data
 		}
-		kind = "callback " + strconv.Quote(strings.TrimPrefix(data, "\f"))
+		kind = "callback " + strings.TrimPrefix(data, "\f")
 
 	case update.Message != nil:
 		kind = "message " + describeMessageText(update.Message.Text)
@@ -147,7 +158,7 @@ func describeUpdate(c tele.Context) string {
 		chatId = sender.ID
 	}
 
-	return fmt.Sprintf("update %d (%s, chat %d)", update.ID, kind, chatId)
+	return []any{"update_id", update.ID, "update", kind, "chat_id", chatId}
 }
 
 func describeMessageText(text string) string {
@@ -155,7 +166,7 @@ func describeMessageText(text string) string {
 		return "without text"
 	}
 	if strings.HasPrefix(text, "/") {
-		return strconv.Quote(strings.Fields(text)[0])
+		return strings.Fields(text)[0]
 	}
 	return fmt.Sprintf("text(%d chars)", utf8.RuneCountInString(text))
 }
@@ -207,37 +218,39 @@ func (throttle *logThrottle) allow(key string) (allowed bool, suppressed int) {
 	return true, suppressed
 }
 
-func suppressedSuffix(suppressed int) string {
+// appendSuppressed appends to the attributes of a record the number of the records of its kind that the throttle
+// left out since the last one, when there are any.
+func appendSuppressed(args []any, suppressed int) []any {
 	if suppressed == 0 {
-		return ""
+		return args
 	}
-	return fmt.Sprintf(" (%d similar messages suppressed)", suppressed)
+	return append(args, "suppressed", suppressed)
 }
 
-// telegramApiLogger logs failed and slow Telegram Bot API calls.
+// telegramApiLogger logs failed and slow Telegram Bot API calls, as WARN records: the caller handles the error
+// (the poller retries, an action returns it).
 // telebot swallows getUpdates errors of the long poller (they are passed to OnError only in verbose mode),
 // so without it e.g. "Conflict: terminated by other getUpdates request" (another bot instance with the same token)
 // or a webhook set for the bot are invisible: the bot just does not receive updates.
 type telegramApiLogger struct {
 	transport http.RoundTripper
-	out       io.Writer
-	outMutex  sync.Mutex
+	log       *slog.Logger
 	redactor  *strings.Replacer
 	throttle  *logThrottle
 }
 
-func newTelegramHttpClient(out io.Writer, token string) *http.Client {
+func newTelegramHttpClient(log *slog.Logger, token string) *http.Client {
 	return &http.Client{
 		// the same timeout as telebot sets for the default client
 		Timeout:   time.Minute,
-		Transport: newTelegramApiLogger(http.DefaultTransport, out, token),
+		Transport: newTelegramApiLogger(http.DefaultTransport, log, token),
 	}
 }
 
-func newTelegramApiLogger(transport http.RoundTripper, out io.Writer, token string) *telegramApiLogger {
+func newTelegramApiLogger(transport http.RoundTripper, log *slog.Logger, token string) *telegramApiLogger {
 	return &telegramApiLogger{
 		transport: transport,
-		out:       out,
+		log:       log,
 		redactor:  newTokenRedactor(token),
 		throttle:  newLogThrottle(diagnosticLogInterval),
 	}
@@ -264,10 +277,7 @@ func (logger *telegramApiLogger) RoundTrip(request *http.Request) (*http.Respons
 		}
 
 		telegramApiErrorCounter(method).Inc()
-		logger.log(
-			method+":transport", "Telegram API %s%s failed after %s: %v",
-			method, describeRequestChat(request), formatDuration(duration), err,
-		)
+		logger.warn(request, duration, method+":transport", "telegram api call failed", "error", err.Error())
 		return response, err
 	}
 
@@ -276,45 +286,54 @@ func (logger *telegramApiLogger) RoundTrip(request *http.Request) (*http.Respons
 		_ = response.Body.Close()
 		if readErr != nil {
 			telegramApiErrorCounter(method).Inc()
-			logger.log(
-				method+":read", "Telegram API %s%s: HTTP %d, failed to read response after %s: %v",
-				method, describeRequestChat(request), response.StatusCode, formatDuration(duration), readErr,
+			logger.warn(
+				request, duration, method+":read", "telegram api response not read",
+				"status", response.StatusCode, "error", readErr.Error(),
 			)
 			return nil, readErr
 		}
 		response.Body = io.NopCloser(bytes.NewReader(body))
 
 		telegramApiErrorCounter(method).Inc()
-		logger.log(
-			method+":"+strconv.Itoa(response.StatusCode), "Telegram API %s%s: HTTP %d %s in %s",
-			method, describeRequestChat(request), response.StatusCode, describeTelegramError(body), formatDuration(duration),
+		logger.warn(
+			request, duration, method+":"+strconv.Itoa(response.StatusCode), "telegram api error response",
+			append([]any{"status", response.StatusCode}, telegramErrorAttrs(body)...)...,
 		)
 
 	} else if duration >= slowTelegramApiCall && method != "getUpdates" {
-		logger.log(
-			method+":slow", "Telegram API %s%s: slow response in %s",
-			method, describeRequestChat(request), formatDuration(duration),
-		)
+		logger.warn(request, duration, method+":slow", "telegram api slow response")
 	}
 
 	return response, nil
 }
 
-func (logger *telegramApiLogger) log(throttleKey string, format string, a ...any) {
+// warn writes a WARN record of the call, at most one per diagnosticLogInterval of the kind throttleKey: its
+// method, its chat, args, and how long it took. The token is replaced in the string values (the error of the
+// transport has the URL of the call).
+func (logger *telegramApiLogger) warn(request *http.Request, duration time.Duration, throttleKey string, msg string, args ...any) {
 	allowed, suppressed := logger.throttle.allow(throttleKey)
 	if !allowed {
 		return
 	}
 
-	message := logger.redactor.Replace(fmt.Sprintf(format, a...)) + suppressedSuffix(suppressed)
+	record := []any{"method", path.Base(request.URL.Path)}
+	if chatId, ok := requestChatId(request); ok {
+		record = append(record, "chat_id", chatId)
+	}
+	record = append(record, args...)
+	record = append(record, "took", formatDuration(duration))
+	for i, value := range record {
+		if text, isText := value.(string); isText {
+			record[i] = logger.redactor.Replace(text)
+		}
+	}
 
-	logger.outMutex.Lock()
-	_, _ = fmt.Fprintln(logger.out, message)
-	logger.outMutex.Unlock()
+	logger.log.Warn(msg, appendSuppressed(record, suppressed)...)
 }
 
-// describeTelegramError extracts the error description from the Bot API error response.
-func describeTelegramError(body []byte) string {
+// telegramErrorAttrs returns the attributes of an error response of the Bot API: its description and the wait
+// that it asks for, or the start of a body that is not such a response.
+func telegramErrorAttrs(body []byte) []any {
 	var response struct {
 		Description string `json:"description"`
 		Parameters  struct {
@@ -327,25 +346,26 @@ func describeTelegramError(body []byte) string {
 		if len(body) > maxBodyLength {
 			body = body[:maxBodyLength]
 		}
-		return strconv.Quote(string(body))
+		return []any{"response", string(body)}
 	}
 
-	description := strconv.Quote(response.Description)
+	attrs := []any{"description", response.Description}
 	if response.Parameters.RetryAfter != 0 {
-		description += fmt.Sprintf(" (retry after %ds)", response.Parameters.RetryAfter)
+		attrs = append(attrs, "retry_in", (time.Second * time.Duration(response.Parameters.RetryAfter)).String())
 	}
-	return description
+	return attrs
 }
 
-// describeRequestChat returns the chat_id of the request (telebot sends JSON payload) to correlate failed calls with users.
-func describeRequestChat(request *http.Request) string {
+// requestChatId returns the chat_id of the request (telebot sends a JSON payload), to correlate a failed call
+// with a user: a number, or the text of a chat_id that is not one (the username of a channel).
+func requestChatId(request *http.Request) (any, bool) {
 	if request.GetBody == nil {
-		return ""
+		return nil, false
 	}
 
 	body, err := request.GetBody()
 	if err != nil {
-		return ""
+		return nil, false
 	}
 	defer body.Close()
 
@@ -353,10 +373,14 @@ func describeRequestChat(request *http.Request) string {
 		ChatId json.RawMessage `json:"chat_id"`
 	}
 	if json.NewDecoder(body).Decode(&payload) != nil || len(payload.ChatId) == 0 {
-		return ""
+		return nil, false
 	}
 
-	return " (chat " + strings.Trim(string(payload.ChatId), `"`) + ")"
+	chatId := strings.Trim(string(payload.ChatId), `"`)
+	if id, err := strconv.ParseInt(chatId, 10, 64); err == nil {
+		return id, true
+	}
+	return chatId, true
 }
 
 // traceMiddleware logs every handled update with the result, duration and stage timings.
@@ -370,29 +394,23 @@ func (controller *TelegramController) traceMiddleware() tele.MiddlewareFunc {
 
 			watchdog := time.AfterFunc(slowUpdateThreshold, func() {
 				SlowUpdateCount.Inc()
-				controller.logf(
-					"%s: still in progress after %s; %s",
-					trace.title, formatDuration(time.Since(trace.start)), trace.summary(),
-				)
+				controller.log.Warn("update still in progress", trace.recordArgs()...)
 			})
 
 			err := next(c)
 			watchdog.Stop()
-
-			result := "ok"
-			if err != nil {
-				result = "error: " + controller.redact(err.Error())
-			}
 
 			studentId := uint32(0)
 			if student := getStudent(c); student != nil {
 				studentId = student.Id
 			}
 
-			controller.logf(
-				"%s: student %d, done in %s; %s; %s",
-				trace.title, studentId, formatDuration(time.Since(trace.start)), trace.summary(), result,
-			)
+			args := trace.recordArgs("student_id", studentId)
+			if err != nil {
+				// the ERROR of the failure is the record of newTelegramOnError
+				args = append(args, "error", controller.redact(err.Error()))
+			}
+			controller.log.Debug("update handled", args...)
 
 			return err
 		}
@@ -403,9 +421,9 @@ func (controller *TelegramController) traceMiddleware() tele.MiddlewareFunc {
 func (controller *TelegramController) inspectIncomingUpdate(update *tele.Update) bool {
 	if update.Callback != nil && !controller.isKnownCallback(update.Callback.Data) {
 		UnhandledCallbackCount.Inc()
-		controller.logf("%s: no handler for the callback, the button click is ignored", describeUpdate(controller.bot.NewContext(*update)))
+		controller.log.Warn("callback without a handler, ignored", updateAttrs(controller.bot.NewContext(*update))...)
 	} else if controller.debugLogger != nil {
-		controller.debugLogger.Log("%s: received", describeUpdate(controller.bot.NewContext(*update)))
+		controller.debugLogger.Debug("update received", updateAttrs(controller.bot.NewContext(*update))...)
 	}
 
 	return true
@@ -420,17 +438,11 @@ func (controller *TelegramController) isKnownCallback(data string) bool {
 	return unique == controller.markups.disciplineButton.Unique || unique == controller.markups.listButton.Unique
 }
 
-func (controller *TelegramController) logf(format string, a ...any) {
-	controller.logMutex.Lock()
-	defer controller.logMutex.Unlock()
-	_, _ = fmt.Fprintf(controller.out, format+"\n", a...)
-}
-
-// logThrottledf logs the message of the kind at most once per diagnosticLogInterval.
-func (controller *TelegramController) logThrottledf(key string, format string, a ...any) {
+// warnThrottled writes a WARN record of the kind key at most once per diagnosticLogInterval.
+func (controller *TelegramController) warnThrottled(key string, msg string, args ...any) {
 	allowed, suppressed := controller.logThrottle.allow(key)
 	if allowed {
-		controller.logf(format+"%s", append(a, suppressedSuffix(suppressed))...)
+		controller.log.Warn(msg, appendSuppressed(args, suppressed)...)
 	}
 }
 

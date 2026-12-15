@@ -13,6 +13,7 @@ import (
 	"github.com/h2non/gock"
 	authorizerMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerclient/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	scoreMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient/mocks"
 	"github.com/stretchr/testify/assert"
@@ -29,39 +30,42 @@ func setTestVar[T any](t *testing.T, variable *T, value T) {
 	})
 }
 
-func TestDescribeUpdate(t *testing.T) {
+func TestUpdateAttrs(t *testing.T) {
 	bot := &tele.Bot{}
-	describe := func(update tele.Update) string {
-		return describeUpdate(bot.NewContext(update))
+	attrs := func(update tele.Update) []any {
+		return updateAttrs(bot.NewContext(update))
+	}
+	expected := func(id int, update string, chatId int64) []any {
+		return []any{"update_id", id, "update", update, "chat_id", chatId}
 	}
 
 	message := getTestSampleMessage()
 
 	message.Text = listCommand + " Мої результати"
-	assert.Equal(t, `update 7 (message "/list", chat 1238989)`, describe(tele.Update{ID: 7, Message: &message}))
+	assert.Equal(t, expected(7, "message /list", 1238989), attrs(tele.Update{ID: 7, Message: &message}))
 
 	message.Text = "Привіт, мій пароль 123"
-	assert.Equal(t, `update 7 (message text(22 chars), chat 1238989)`, describe(tele.Update{ID: 7, Message: &message}))
+	assert.Equal(t, expected(7, "message text(22 chars)", 1238989), attrs(tele.Update{ID: 7, Message: &message}))
 
 	message.Text = ""
-	assert.Equal(t, `update 7 (message without text, chat 1238989)`, describe(tele.Update{ID: 7, Message: &message}))
+	assert.Equal(t, expected(7, "message without text", 1238989), attrs(tele.Update{ID: 7, Message: &message}))
 
 	// callback after routing by telebot
-	assert.Equal(t, `update 8 (callback "discipline|199", chat 1238989)`, describe(tele.Update{
+	assert.Equal(t, expected(8, "callback discipline|199", 1238989), attrs(tele.Update{
 		ID: 8, Callback: &tele.Callback{Unique: "discipline", Data: "199", Message: &message, Sender: message.Sender},
 	}))
 
 	// raw callback, as received from Telegram
-	assert.Equal(t, `update 8 (callback "discipline|199", chat 1238989)`, describe(tele.Update{
+	assert.Equal(t, expected(8, "callback discipline|199", 1238989), attrs(tele.Update{
 		ID: 8, Callback: &tele.Callback{Data: "\fdiscipline|199", Message: &message, Sender: message.Sender},
 	}))
 
 	// callback without message: chat is taken from the sender
-	assert.Equal(t, `update 9 (callback "x", chat 1238989)`, describe(tele.Update{
+	assert.Equal(t, expected(9, "callback x", 1238989), attrs(tele.Update{
 		ID: 9, Callback: &tele.Callback{Data: "x", Sender: message.Sender},
 	}))
 
-	assert.Equal(t, `update 10 (other, chat 0)`, describe(tele.Update{ID: 10}))
+	assert.Equal(t, expected(10, "other", 0), attrs(tele.Update{ID: 10}))
 }
 
 func TestLogThrottle(t *testing.T) {
@@ -111,6 +115,20 @@ func TestUpdateTrace(t *testing.T) {
 
 		assert.Equal(t, "first=1.5s second=15µs current_stage=third items=3", trace.summary())
 	})
+
+	t.Run("record_args", func(t *testing.T) {
+		trace := &updateTrace{attrs: []any{"update_id", 7}, start: time.Now()}
+		trace.note("items=%d", 3)
+
+		args := trace.recordArgs("student_id", 999)
+
+		assert.Len(t, args, 8)
+		assert.Equal(t, []any{"update_id", 7, "took"}, args[:3])
+		assert.Regexp(t, `^[0-9.]+(µs|ms|s)$`, args[3])
+		assert.Equal(t, []any{"trace", "items=3", "student_id", 999}, args[4:])
+		// the attributes of the update stay as they were, for the next record
+		assert.Equal(t, []any{"update_id", 7}, trace.attrs)
+	})
 }
 
 type roundTripperFunc func(request *http.Request) (*http.Response, error)
@@ -140,11 +158,13 @@ func TestTelegramApiLogger(t *testing.T) {
 	}
 
 	t.Run("error_response", func(t *testing.T) {
+		setTestVar(t, &diagnosticLogInterval, time.Millisecond*100)
+
 		out := &bytes.Buffer{}
 		errorBody := `{"ok":false,"error_code":409,"description":"Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"}`
 		logger := newTelegramApiLogger(roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 			return newResponse(http.StatusConflict, errorBody), nil
-		}), out, token)
+		}), logging.NewWithoutTime(out), token)
 
 		errorCount := telegramApiErrorCounter("getUpdates").Get()
 
@@ -155,10 +175,10 @@ func TestTelegramApiLogger(t *testing.T) {
 		body, _ := io.ReadAll(response.Body)
 		assert.Equal(t, errorBody, string(body))
 
-		assert.Contains(
-			t, out.String(),
-			`Telegram API getUpdates: HTTP 409 "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running" in `,
-		)
+		record := `\{"level":"WARN","msg":"telegram api error response","method":"getUpdates","status":409,` +
+			`"description":"Conflict: terminated by other getUpdates request; make sure that only one bot instance is running",` +
+			`"took":"[^"]+"`
+		assert.Regexp(t, `^`+record+`\}\n$`, out.String())
 		assert.Equal(t, errorCount+1, telegramApiErrorCounter("getUpdates").Get())
 
 		// the poller repeats the failed request in a loop: the same errors are throttled
@@ -168,6 +188,11 @@ func TestTelegramApiLogger(t *testing.T) {
 		}
 		assert.Empty(t, out.String())
 		assert.Equal(t, errorCount+4, telegramApiErrorCounter("getUpdates").Get())
+
+		// the next record after the interval counts those left out
+		time.Sleep(time.Millisecond * 110)
+		_, _ = logger.RoundTrip(newRequest("getUpdates", `{}`))
+		assert.Regexp(t, `^`+record+`,"suppressed":3\}\n$`, out.String())
 	})
 
 	t.Run("error_response_with_chat_and_retry_after", func(t *testing.T) {
@@ -177,13 +202,15 @@ func TestTelegramApiLogger(t *testing.T) {
 				http.StatusTooManyRequests,
 				`{"ok":false,"error_code":429,"description":"Too Many Requests: retry after 17","parameters":{"retry_after":17}}`,
 			), nil
-		}), out, token)
+		}), logging.NewWithoutTime(out), token)
 
 		_, err := logger.RoundTrip(newRequest("sendMessage", `{"chat_id":"1238989","text":"test"}`))
 		assert.NoError(t, err)
-		assert.Contains(
-			t, out.String(),
-			`Telegram API sendMessage (chat 1238989): HTTP 429 "Too Many Requests: retry after 17" (retry after 17s) in `,
+		assert.Regexp(
+			t,
+			`^\{"level":"WARN","msg":"telegram api error response","method":"sendMessage","chat_id":1238989,"status":429,`+
+				`"description":"Too Many Requests: retry after 17","retry_in":"17s","took":"[^"]+"\}\n$`,
+			out.String(),
 		)
 	})
 
@@ -191,23 +218,32 @@ func TestTelegramApiLogger(t *testing.T) {
 		out := &bytes.Buffer{}
 		logger := newTelegramApiLogger(roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 			return newResponse(http.StatusBadGateway, `<html>502 Bad Gateway</html>`), nil
-		}), out, token)
+		}), logging.NewWithoutTime(out), token)
 
 		_, err := logger.RoundTrip(newRequest("sendMessage", `not json`))
 		assert.NoError(t, err)
-		assert.Contains(t, out.String(), `Telegram API sendMessage: HTTP 502 "<html>502 Bad Gateway</html>" in `)
+		assert.Regexp(
+			t,
+			`^\{"level":"WARN","msg":"telegram api error response","method":"sendMessage","status":502,`+
+				`"response":"<html>502 Bad Gateway</html>","took":"[^"]+"\}\n$`,
+			out.String(),
+		)
 	})
 
 	t.Run("transport_error_with_token_redacted", func(t *testing.T) {
 		out := &bytes.Buffer{}
 		logger := newTelegramApiLogger(roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 			return nil, errors.New("dial " + request.URL.String() + ": i/o timeout")
-		}), out, token)
+		}), logging.NewWithoutTime(out), token)
 
 		_, err := logger.RoundTrip(newRequest("getUpdates", `{}`))
 		assert.Error(t, err)
-		assert.Contains(t, out.String(), "Telegram API getUpdates failed after ")
-		assert.Contains(t, out.String(), "https://api.telegram.test/bot<token>/getUpdates: i/o timeout")
+		assert.Regexp(
+			t,
+			`^\{"level":"WARN","msg":"telegram api call failed","method":"getUpdates",`+
+				`"error":"dial https://api.telegram.test/bot<token>/getUpdates: i/o timeout","took":"[^"]+"\}\n$`,
+			out.String(),
+		)
 		assert.NotContains(t, out.String(), token)
 	})
 
@@ -215,7 +251,7 @@ func TestTelegramApiLogger(t *testing.T) {
 		out := &bytes.Buffer{}
 		logger := newTelegramApiLogger(roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 			return nil, context.Canceled
-		}), out, token)
+		}), logging.NewWithoutTime(out), token)
 
 		_, err := logger.RoundTrip(newRequest("getUpdates", `{}`))
 		assert.ErrorIs(t, err, context.Canceled)
@@ -226,12 +262,17 @@ func TestTelegramApiLogger(t *testing.T) {
 		out := &bytes.Buffer{}
 		logger := newTelegramApiLogger(roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: http.StatusBadGateway, Body: io.NopCloser(failingReader{})}, nil
-		}), out, token)
+		}), logging.NewWithoutTime(out), token)
 
 		response, err := logger.RoundTrip(newRequest("sendMessage", `{}`))
 		assert.Nil(t, response)
 		assert.EqualError(t, err, "read failed")
-		assert.Contains(t, out.String(), "Telegram API sendMessage: HTTP 502, failed to read response after ")
+		assert.Regexp(
+			t,
+			`^\{"level":"WARN","msg":"telegram api response not read","method":"sendMessage","status":502,`+
+				`"error":"read failed","took":"[^"]+"\}\n$`,
+			out.String(),
+		)
 	})
 
 	t.Run("success", func(t *testing.T) {
@@ -240,7 +281,7 @@ func TestTelegramApiLogger(t *testing.T) {
 		out := &bytes.Buffer{}
 		logger := newTelegramApiLogger(roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 			return newResponse(http.StatusOK, `{"ok":true}`), nil
-		}), out, token)
+		}), logging.NewWithoutTime(out), token)
 
 		_, err := logger.RoundTrip(newRequest("sendMessage", `{}`))
 		assert.NoError(t, err)
@@ -254,11 +295,14 @@ func TestTelegramApiLogger(t *testing.T) {
 		logger := newTelegramApiLogger(roundTripperFunc(func(request *http.Request) (*http.Response, error) {
 			time.Sleep(time.Millisecond)
 			return newResponse(http.StatusOK, `{"ok":true}`), nil
-		}), out, token)
+		}), logging.NewWithoutTime(out), token)
 
 		_, err := logger.RoundTrip(newRequest("sendMessage", `{"chat_id":"5"}`))
 		assert.NoError(t, err)
-		assert.Contains(t, out.String(), "Telegram API sendMessage (chat 5): slow response in ")
+		assert.Regexp(
+			t, `^\{"level":"WARN","msg":"telegram api slow response","method":"sendMessage","chat_id":5,"took":"[^"]+"\}\n$`,
+			out.String(),
+		)
 
 		// long polling is slow by design
 		out.Reset()
@@ -268,7 +312,7 @@ func TestTelegramApiLogger(t *testing.T) {
 	})
 
 	t.Run("http_client", func(t *testing.T) {
-		client := newTelegramHttpClient(&bytes.Buffer{}, token)
+		client := newTelegramHttpClient(logging.NewWithoutTime(&bytes.Buffer{}), token)
 		assert.Equal(t, time.Minute, client.Timeout)
 		assert.IsType(t, &telegramApiLogger{}, client.Transport)
 	})
@@ -282,7 +326,7 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 
 	t.Run("list_success", func(t *testing.T) {
 		telegramController := CreateTelegramController(t)
-		out := telegramController.out.(*bytes.Buffer)
+		out := logTo(telegramController)
 
 		telegramController.userRepository.(*mocks.UserRepositoryInterface).
 			On("GetStudent", testTelegramUserIdString).Return(sampleStudent).Once()
@@ -300,17 +344,18 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 
 		assert.True(t, gock.IsDone())
 
-		outString := out.String()
-		assert.Contains(t, outString, `update 501 (message "/list", chat 1238989): student 999, done in `)
-		for _, stage := range []string{"redis_get_student=", "score_api=", "compose=", "rate_limit_wait=", "telegram_send="} {
-			assert.Contains(t, outString, " "+stage)
-		}
-		assert.Contains(t, outString, " action=DisciplinesListAction disciplines=2 text_length=19; ok\n")
+		assert.Regexp(
+			t,
+			`^\{"level":"DEBUG","msg":"update handled","update_id":501,"update":"message /list","chat_id":1238989,"took":"[^"]+",`+
+				`"trace":"redis_get_student=\S+ score_api=\S+ compose=\S+ rate_limit_wait=\S+ telegram_send=\S+ `+
+				`action=DisciplinesListAction disciplines=2 text_length=19","student_id":999\}\n$`,
+			out.String(),
+		)
 	})
 
 	t.Run("list_score_api_error", func(t *testing.T) {
 		telegramController := CreateTelegramController(t)
-		out := telegramController.out.(*bytes.Buffer)
+		out := logTo(telegramController)
 
 		telegramController.userRepository.(*mocks.UserRepositoryInterface).
 			On("GetStudent", testTelegramUserIdString).Return(sampleStudent).Once()
@@ -328,15 +373,20 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 		assert.Error(t, GetEndClearLastTelegramError())
 
 		outString := out.String()
-		assert.Contains(t, outString, `update 502 (message "/list", chat 1238989): student 999, done in `)
-		assert.Contains(t, outString, ` action=DisciplinesListAction; error: Get "http://score-api/v1/students/999/disciplines?<token>": EOF`)
+		assert.Regexp(
+			t,
+			`^\{"level":"DEBUG","msg":"update handled","update_id":502,"update":"message /list","chat_id":1238989,"took":"[^"]+",`+
+				`"trace":"redis_get_student=\S+ score_api=\S+ action=DisciplinesListAction","student_id":999,`+
+				`"error":"Get \\"http://score-api/v1/students/999/disciplines\?<token>\\": EOF"\}\n$`,
+			outString,
+		)
 		assert.NotContains(t, outString, "telegram_send=")
 		assert.NotContains(t, outString, testTelegramToken)
 	})
 
 	t.Run("scores_api_error_removes_reply_markup", func(t *testing.T) {
 		telegramController := CreateTelegramController(t)
-		out := telegramController.out.(*bytes.Buffer)
+		out := logTo(telegramController)
 
 		telegramController.userRepository.(*mocks.UserRepositoryInterface).
 			On("GetStudent", testTelegramUserIdString).Return(sampleStudent).Once()
@@ -360,29 +410,35 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 
 		assert.True(t, gock.IsDone())
 		assert.Error(t, GetEndClearLastTelegramError())
-		assert.Contains(
-			t, out.String(),
-			" action=DisciplineScoresAction reply_markup_removed; error: API error: discipline not found\n",
+		assert.Regexp(
+			t,
+			`^\{"level":"DEBUG","msg":"update handled","update_id":503,"update":"callback discipline\|199","chat_id":1238989,`+
+				`"took":"[^"]+","trace":"redis_get_student=\S+ score_api=\S+ remove_reply_markup=\S+ `+
+				`action=DisciplineScoresAction reply_markup_removed","student_id":999,"error":"API error: discipline not found"\}\n$`,
+			out.String(),
 		)
-		assert.Contains(t, out.String(), " remove_reply_markup=")
 	})
 
 	t.Run("not_private_chat", func(t *testing.T) {
 		telegramController := CreateTelegramController(t)
-		out := telegramController.out.(*bytes.Buffer)
+		out := logTo(telegramController)
 
 		message := getTestSampleMessage()
 		message.Text = listCommand
 		message.Chat.Type = tele.ChatGroup
 		telegramController.bot.ProcessUpdate(tele.Update{ID: 504, Message: &message})
 
-		assert.Contains(t, out.String(), `update 504 (message "/list", chat 1238989): student 0, done in `)
-		assert.Contains(t, out.String(), " ignored_not_private_chat=group; ok\n")
+		assert.Regexp(
+			t,
+			`^\{"level":"DEBUG","msg":"update handled","update_id":504,"update":"message /list","chat_id":1238989,`+
+				`"took":"[^"]+","trace":"ignored_not_private_chat=group","student_id":0\}\n$`,
+			out.String(),
+		)
 	})
 
 	t.Run("anonymous_user", func(t *testing.T) {
 		telegramController := CreateTelegramController(t)
-		out := telegramController.out.(*bytes.Buffer)
+		out := logTo(telegramController)
 
 		telegramController.userRepository.(*mocks.UserRepositoryInterface).
 			On("GetStudent", testTelegramUserIdString).Return(nil).Once()
@@ -395,16 +451,21 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 		telegramController.bot.ProcessUpdate(tele.Update{ID: 505, Message: &message})
 
 		assert.Error(t, GetEndClearLastTelegramError())
-		assert.Contains(t, out.String(), `update 505 (message "/list", chat 1238989): student 0, done in `)
-		assert.Contains(t, out.String(), " authorizer_api=")
-		assert.Contains(t, out.String(), " anonymous_user action=WelcomeAnonymousAction; error: authorizer is down\n")
+		assert.Regexp(
+			t,
+			`^\{"level":"WARN","msg":"auth url request failed","error":"authorizer is down"\}\n`+
+				`\{"level":"DEBUG","msg":"update handled","update_id":505,"update":"message /list","chat_id":1238989,"took":"[^"]+",`+
+				`"trace":"redis_get_student=\S+ authorizer_api=\S+ anonymous_user action=WelcomeAnonymousAction","student_id":0,`+
+				`"error":"authorizer is down"\}\n$`,
+			out.String(),
+		)
 	})
 
 	t.Run("slow_update_is_reported_while_in_progress", func(t *testing.T) {
 		setTestVar(t, &slowUpdateThreshold, time.Millisecond*20)
 
 		telegramController := CreateTelegramController(t)
-		out := telegramController.out.(*bytes.Buffer)
+		out := logTo(telegramController)
 
 		telegramController.userRepository.(*mocks.UserRepositoryInterface).
 			On("GetStudent", testTelegramUserIdString).Return(sampleStudent).Once()
@@ -421,18 +482,18 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 
 		assert.Error(t, GetEndClearLastTelegramError())
 
-		telegramController.logMutex.Lock()
-		outString := out.String()
-		telegramController.logMutex.Unlock()
-
-		assert.Contains(t, outString, `update 506 (message "/list", chat 1238989): still in progress after `)
-		assert.Contains(t, outString, " current_stage=score_api action=DisciplinesListAction\n")
+		assert.Regexp(
+			t,
+			`(?m)^\{"level":"WARN","msg":"update still in progress","update_id":506,"update":"message /list","chat_id":1238989,`+
+				`"took":"[^"]+","trace":"redis_get_student=\S+ current_stage=score_api action=DisciplinesListAction"\}$`,
+			out.String(),
+		)
 		assert.Equal(t, slowUpdateCount+1, SlowUpdateCount.Get())
 	})
 
 	t.Run("unhandled_callback", func(t *testing.T) {
 		telegramController := CreateTelegramController(t)
-		out := telegramController.out.(*bytes.Buffer)
+		out := logTo(telegramController)
 
 		message := getTestSampleMessage()
 		unhandledCallbackCount := UnhandledCallbackCount.Get()
@@ -453,21 +514,25 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 				ID: 508, Callback: &tele.Callback{Data: data, Message: &message, Sender: message.Sender},
 			}))
 		}
-		assert.Contains(
-			t, out.String(),
-			`update 508 (callback "old_button|1", chat 1238989): no handler for the callback, the button click is ignored`,
-		)
-		assert.Contains(
-			t, out.String(),
-			`update 508 (callback "legacy", chat 1238989): no handler for the callback, the button click is ignored`,
+		assert.Equal(
+			t,
+			`{"level":"WARN","msg":"callback without a handler, ignored","update_id":508,"update":"callback old_button|1","chat_id":1238989}`+"\n"+
+				`{"level":"WARN","msg":"callback without a handler, ignored","update_id":508,"update":"callback legacy","chat_id":1238989}`+"\n",
+			out.String(),
 		)
 		assert.Equal(t, unhandledCallbackCount+2, UnhandledCallbackCount.Get())
 
 		// messages are passed to the debug logger only
-		out.Reset()
+		out = logTo(telegramController)
 		message.Text = listCommand
 		assert.True(t, telegramController.inspectIncomingUpdate(&tele.Update{ID: 509, Message: &message}))
 		assert.Empty(t, out.String())
+
+		out = logWithDebugTo(telegramController)
+		assert.True(t, telegramController.inspectIncomingUpdate(&tele.Update{ID: 509, Message: &message}))
+		assert.Equal(
+			t, `{"level":"DEBUG","msg":"update received","update_id":509,"update":"message /list","chat_id":1238989}`+"\n", out.String(),
+		)
 	})
 
 	t.Run("rate_limiter_wait", func(t *testing.T) {
@@ -475,7 +540,7 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 
 		telegramController := CreateTelegramController(t)
 		telegramController.rateLimiter = rate.NewLimiter(rate.Every(time.Millisecond*50), 1)
-		out := telegramController.out.(*bytes.Buffer)
+		out := logTo(telegramController)
 
 		defer gock.Off()
 		NewGock().Times(2).Post("/sendMessage").Reply(200).JSON(sendMessageSuccessResponse)
@@ -487,17 +552,16 @@ func TestTelegramController_UpdateDiagnostics(t *testing.T) {
 		}
 
 		assert.True(t, gock.IsDone())
-		assert.Contains(t, out.String(), "send: waited ")
-		assert.Contains(t, out.String(), " for the rate limiter, 0 more messages are waiting\n")
+		assert.Regexp(t, `^\{"level":"WARN","msg":"send waited for the rate limiter","took":"[^"]+","waiting":0\}\n$`, out.String())
 		assert.Equal(t, int64(0), sendWaitingCount.Load())
 		assert.Equal(t, 4, strings.Count(trace.summary(), "="), trace.summary())
 	})
 }
 
 func TestDiagnosticsEdgeCases(t *testing.T) {
-	t.Run("suppressed_suffix", func(t *testing.T) {
-		assert.Equal(t, "", suppressedSuffix(0))
-		assert.Equal(t, " (3 similar messages suppressed)", suppressedSuffix(3))
+	t.Run("append_suppressed", func(t *testing.T) {
+		assert.Equal(t, []any{"limit", "chat"}, appendSuppressed([]any{"limit", "chat"}, 0))
+		assert.Equal(t, []any{"limit", "chat", "suppressed", 3}, appendSuppressed([]any{"limit", "chat"}, 3))
 	})
 
 	t.Run("token_redactor", func(t *testing.T) {
@@ -505,41 +569,44 @@ func TestDiagnosticsEdgeCases(t *testing.T) {
 		assert.Equal(t, "bot<token>/getMe", newTokenRedactor("123:abc").Replace("bot123:abc/getMe"))
 	})
 
-	t.Run("describe_telegram_error", func(t *testing.T) {
+	t.Run("telegram_error_attrs", func(t *testing.T) {
 		// long not JSON body is truncated
-		assert.Equal(
-			t, `"`+strings.Repeat("x", 200)+`"`,
-			describeTelegramError([]byte(strings.Repeat("x", 250))),
-		)
+		assert.Equal(t, []any{"response", strings.Repeat("x", 200)}, telegramErrorAttrs([]byte(strings.Repeat("x", 250))))
 		// JSON without description
-		assert.Equal(t, `"{\"ok\":false}"`, describeTelegramError([]byte(`{"ok":false}`)))
+		assert.Equal(t, []any{"response", `{"ok":false}`}, telegramErrorAttrs([]byte(`{"ok":false}`)))
 		assert.Equal(
-			t, `"Bad Request: chat not found"`,
-			describeTelegramError([]byte(`{"ok":false,"description":"Bad Request: chat not found"}`)),
+			t, []any{"description", "Bad Request: chat not found"},
+			telegramErrorAttrs([]byte(`{"ok":false,"description":"Bad Request: chat not found"}`)),
 		)
 	})
 
-	t.Run("describe_request_chat", func(t *testing.T) {
+	t.Run("request_chat_id", func(t *testing.T) {
 		newRequest := func(body io.Reader) *http.Request {
 			request, _ := http.NewRequest(http.MethodPost, "https://api.telegram.test/bot1/sendMessage", body)
 			return request
 		}
+		chatId := func(request *http.Request) []any {
+			id, ok := requestChatId(request)
+			return []any{id, ok}
+		}
 
-		assert.Equal(t, " (chat 42)", describeRequestChat(newRequest(strings.NewReader(`{"chat_id":"42"}`))))
-		assert.Equal(t, " (chat 42)", describeRequestChat(newRequest(strings.NewReader(`{"chat_id":42}`))))
-		assert.Equal(t, "", describeRequestChat(newRequest(strings.NewReader(`not json`))))
-		assert.Equal(t, "", describeRequestChat(newRequest(strings.NewReader(`{"text":"x"}`))))
+		assert.Equal(t, []any{int64(42), true}, chatId(newRequest(strings.NewReader(`{"chat_id":"42"}`))))
+		assert.Equal(t, []any{int64(42), true}, chatId(newRequest(strings.NewReader(`{"chat_id":42}`))))
+		// the username of a channel
+		assert.Equal(t, []any{"@channel", true}, chatId(newRequest(strings.NewReader(`{"chat_id":"@channel"}`))))
+		assert.Equal(t, []any{nil, false}, chatId(newRequest(strings.NewReader(`not json`))))
+		assert.Equal(t, []any{nil, false}, chatId(newRequest(strings.NewReader(`{"text":"x"}`))))
 
 		// streamed body (e.g. multipart upload) can not be read again
 		pipeReader, pipeWriter := io.Pipe()
 		defer pipeWriter.Close()
-		assert.Equal(t, "", describeRequestChat(newRequest(pipeReader)))
+		assert.Equal(t, []any{nil, false}, chatId(newRequest(pipeReader)))
 
 		request := newRequest(strings.NewReader(`{"chat_id":"42"}`))
 		request.GetBody = func() (io.ReadCloser, error) {
 			return nil, errors.New("body is not available")
 		}
-		assert.Equal(t, "", describeRequestChat(request))
+		assert.Equal(t, []any{nil, false}, chatId(request))
 	})
 
 	t.Run("redact", func(t *testing.T) {

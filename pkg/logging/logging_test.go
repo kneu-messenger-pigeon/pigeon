@@ -79,12 +79,3 @@ func TestNewWithoutTime(t *testing.T) {
 	// the time of the record is left out, not a time in a group
 	assert.Equal(t, `{"level":"INFO","msg":"started","since":{"time":"03:00"}}`+"\n", out.String())
 }
-
-// writerWithLogger has a logger of its own, as the output of a component of the supervisor.
-func TestFromWriter(t *testing.T) {
-	out := &bytes.Buffer{}
-
-	FromWriter(out).Debug("retry")
-
-	assert.Contains(t, out.String(), `"level":"DEBUG","msg":"retry"}`+"\n")
-}

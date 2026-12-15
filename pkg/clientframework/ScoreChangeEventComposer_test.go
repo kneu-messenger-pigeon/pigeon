@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
@@ -113,7 +114,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -181,7 +182,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -247,7 +248,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -312,7 +313,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -386,7 +387,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -452,7 +453,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -516,7 +517,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -555,13 +556,17 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
 
 			composer.SavePreviousScore(event)
-			assert.Contains(t, out.String(), "Wrong lesson part")
+			assert.Equal(
+				t,
+				`{"level":"WARN","msg":"wrong lesson part, skipped","lesson_part":5,"lesson_id":154,"student_id":143,"discipline_id":234}`+"\n",
+				out.String(),
+			)
 			assert.Zero(t, composer.redis.Exists(context.Background(), composer.getStorageKey(event)).Val())
 		})
 
@@ -577,11 +582,15 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			// no Redis client: any Redis call would panic
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out: out,
+				log: logging.NewWithoutTime(out),
 			}
 
 			composer.SavePreviousScore(event)
-			assert.Contains(t, out.String(), "Score changed event has no lesson parts, storedKey SC:154:143")
+			assert.Equal(
+				t,
+				`{"level":"WARN","msg":"score change without lesson parts, skipped","lesson_id":154,"student_id":143,"discipline_id":234}`+"\n",
+				out.String(),
+			)
 		})
 
 		t.Run("wrong_lesson_part_next_to_good_one", func(t *testing.T) {
@@ -617,13 +626,17 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
 
 			composer.SavePreviousScore(event)
-			assert.Contains(t, out.String(), "Wrong lesson part 5")
+			assert.Equal(
+				t,
+				`{"level":"WARN","msg":"wrong lesson part, skipped","lesson_part":5,"lesson_id":154,"student_id":143,"discipline_id":234}`+"\n",
+				out.String(),
+			)
 
 			// the good half is still saved
 			storageKey := composer.getStorageKey(event)
@@ -671,7 +684,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -682,8 +695,9 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 			actualPreviousScore := composer.Compose(event, currentScore)
 
 			assert.Equal(t, expectedPreviousScore, *actualPreviousScore)
-			expectedError := "Redis error while composing changed scores: error WRONGTYPE Operation against a key holding the wrong kind of value, storageKey: SC:154:143"
-			assert.Equal(t, out.String(), expectedError)
+			expectedError := `{"level":"ERROR","msg":"previous score write failed","key":"SC:154:143",` +
+				`"error":"WRONGTYPE Operation against a key holding the wrong kind of value"}` + "\n"
+			assert.Equal(t, expectedError, out.String())
 		})
 	})
 
@@ -730,7 +744,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 		t.Run("first_part_newly_set_second_part_stored", func(t *testing.T) {
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -754,7 +768,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 		t.Run("nothing_newly_set_key_without_ttl", func(t *testing.T) {
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -777,7 +791,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 		t.Run("nothing_newly_set_key_with_ttl", func(t *testing.T) {
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -802,7 +816,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 	t.Run("multiple_events", func(t *testing.T) {
 		t.Run("score1_then_score2_then_score1_remove_score1_remove_score2", func(t *testing.T) {
 			composer := ScoreChangeEventComposer{
-				out:           &bytes.Buffer{},
+				log:           logging.NewWithoutTime(&bytes.Buffer{}),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -993,7 +1007,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 		t.Run("score1_then_score2_then_absent_score2", func(t *testing.T) {
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -1144,7 +1158,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 		t.Run("absent1_then_absent2_remove_absent1_remove_absent2", func(t *testing.T) {
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}
@@ -1333,7 +1347,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 		t.Run("score1_and_score2_then_remove_score1_and_score2", func(t *testing.T) {
 			miniRedis := miniredis.RunT(t)
 			composer := ScoreChangeEventComposer{
-				out: &bytes.Buffer{},
+				log: logging.NewWithoutTime(&bytes.Buffer{}),
 				redis: redis.NewClient(&redis.Options{
 					Network: "tcp",
 					Addr:    miniRedis.Addr(),
@@ -1463,7 +1477,7 @@ func TestScoreChangeEventComposer_Compose(t *testing.T) {
 		t.Run("score1_then_absent2_then_absent1", func(t *testing.T) {
 			out := &bytes.Buffer{}
 			composer := ScoreChangeEventComposer{
-				out:           out,
+				log:           logging.NewWithoutTime(out),
 				redis:         newMiniRedis(t),
 				storageExpire: expectedExpire,
 			}

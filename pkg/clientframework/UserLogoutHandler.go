@@ -5,11 +5,9 @@ import (
 	"encoding/json"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
-	"io"
 )
 
 type UserLogoutHandler struct {
-	out    io.Writer
 	Client string
 	writer events.WriterInterface
 }

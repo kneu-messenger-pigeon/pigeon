@@ -9,10 +9,11 @@ import (
 // (a failing test); a passing test continues as soon as the call is made.
 const asyncWaitTimeout = time.Second * 10
 
-// chanWriter is the io.Writer for tests of handlers that write from a goroutine they start themselves.
-// Every Write (fmt.Fprintf makes exactly one) is passed to the test through a channel, so receiving it
-// both waits for the handler goroutine and synchronizes with it. Reading a shared bytes.Buffer after
-// a sleep does neither: it is a data race, and the write may not have happened yet on a loaded machine.
+// chanWriter is the io.Writer of the logger for tests of handlers that log from a goroutine they start
+// themselves. Every Write (the logger writes each record in exactly one) is passed to the test through a
+// channel, so receiving it both waits for the handler goroutine and synchronizes with it. Reading a shared
+// bytes.Buffer after a sleep does neither: it is a data race, and the write may not have happened yet on a
+// loaded machine.
 type chanWriter chan string
 
 func newChanWriter() chanWriter {
