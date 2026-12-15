@@ -258,7 +258,7 @@ func TestCheckDekanatDb(t *testing.T) {
 
 		assert.Error(t, err, "checkDekanat should fails with error")
 
-		producer.AssertNotCalled(t, "sendSecondaryDbLoadedEvent")
+		producer.AssertNumberOfCalls(t, "sendSecondaryDbLoadedEvent", 0)
 		producer.AssertCalled(t, "sendCurrentYearEvent", 2023)
 		storageInstance.AssertCalled(t, "Set", serializeState(expectedState))
 		storageInstance.AssertCalled(t, "Set", serializeState(previousState))
@@ -334,7 +334,7 @@ func TestCheckDekanatDb(t *testing.T) {
 			t, "sendSecondaryDbLoadedEvent",
 			expectedState.ActualDatetime, previousState.ActualDatetime, expectedState.EducationYear,
 		)
-		producer.AssertNotCalled(t, "sendCurrentYearEvent")
+		producer.AssertNumberOfCalls(t, "sendCurrentYearEvent", 0)
 		storageInstance.AssertCalled(t, "Set", serializeState(expectedState))
 		storageInstance.AssertCalled(t, "Set", serializeState(previousState))
 	})

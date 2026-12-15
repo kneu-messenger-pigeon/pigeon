@@ -7,6 +7,13 @@
 - `/healthcheck` (Docker) and `/authorizer/healthcheck` (the uptime monitor) are not logged.
 - The access log has the path of each request and its referer, without their query strings.
 
+### Error log
+nginx resolves `authorizer` again every 10 seconds (`server authorizer:80 resolve`), so it follows the new
+container of a deploy. While the deploy recreates the authorizer, for a few seconds, Docker's DNS has no such
+name: nginx then logs `[error] ... authorizer could not be resolved (3: Host not found)` once and answers 502
+to a request in that time. One such line at a deploy of the authorizer is expected; more of them, every
+10 seconds, mean the authorizer is down.
+
 ### Run test
 ```shell
 docker build -t test-nginx . && \

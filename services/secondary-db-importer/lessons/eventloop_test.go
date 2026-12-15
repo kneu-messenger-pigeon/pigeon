@@ -128,7 +128,8 @@ func TestEventLoopExecute(t *testing.T) {
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
 
-		metaEventbus.AssertNotCalled(t, "sendSecondaryDbLessonProcessedEventName")
+		// the event is processed: its event is sent before the commit, which fails
+		metaEventbus.AssertNumberOfCalls(t, "sendSecondaryDbLessonProcessedEventName", 1)
 		reader.AssertNumberOfCalls(t, "FetchMessage", 2)
 		reader.AssertNumberOfCalls(t, "CommitMessages", 1)
 	})
@@ -282,14 +283,14 @@ func TestEventLoopExecute(t *testing.T) {
 
 		err := eventLoop.execute(context.Background())
 
-		importer.AssertNotCalled(t, "execute")
+		importer.AssertNumberOfCalls(t, "execute", 0)
 
 		assert.Equal(t, breakLoopError, err)
 		metaEventbus.AssertExpectations(t)
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
 
-		metaEventbus.AssertNotCalled(t, "sendSecondaryDbLessonProcessedEventName")
+		metaEventbus.AssertNumberOfCalls(t, "sendSecondaryDbLessonProcessedEventName", 0)
 	})
 
 	t.Run("process one ignore message", func(t *testing.T) {
@@ -320,14 +321,14 @@ func TestEventLoopExecute(t *testing.T) {
 
 		err := eventLoop.execute(context.Background())
 
-		importer.AssertNotCalled(t, "execute")
+		importer.AssertNumberOfCalls(t, "execute", 0)
 
 		assert.Equal(t, breakLoopError, err)
 		metaEventbus.AssertExpectations(t)
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
 
-		metaEventbus.AssertNotCalled(t, "sendSecondaryDbLessonProcessedEventName")
+		metaEventbus.AssertNumberOfCalls(t, "sendSecondaryDbLessonProcessedEventName", 0)
 	})
 
 }

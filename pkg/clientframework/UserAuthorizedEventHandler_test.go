@@ -44,7 +44,7 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 		pendingStorage.On("Save", event).Return(nil).Once()
 
 		assert.NoError(t, handler.Handle(event))
-		userRepository.AssertNotCalled(t, "SaveUser")
+		userRepository.AssertNumberOfCalls(t, "SaveUser", 0)
 	})
 
 	t.Run("login_save_error", func(t *testing.T) {
@@ -134,7 +134,7 @@ func TestUserAuthorizedEventHandler_Handle(t *testing.T) {
 
 		// wait for async coroutine call
 		assert.Equal(t, `{"level":"ERROR","msg":"user authorized action failed","error":"expected error"}`+"\n", out.next(t))
-		clientController.AssertNotCalled(t, "WelcomeAuthorizedAction")
+		clientController.AssertNumberOfCalls(t, "WelcomeAuthorizedAction", 0)
 	})
 }
 
@@ -252,7 +252,7 @@ func TestUserAuthorizedEventHandler_Confirm(t *testing.T) {
 		result, err := handler.Confirm(clientUserId, testConfirmationCode)
 		assert.NoError(t, err)
 		assert.Equal(t, models.LoginOfOtherChat, result)
-		userRepository.AssertNotCalled(t, "SaveUser")
+		userRepository.AssertNumberOfCalls(t, "SaveUser", 0)
 	})
 
 	t.Run("not_found", func(t *testing.T) {

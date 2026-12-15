@@ -298,7 +298,7 @@ func TestImporterExecute(t *testing.T) {
 		assert.NoError(t, err)
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
-		writer.AssertNotCalled(t, "WriteMessages")
+		writer.AssertNumberOfCalls(t, "WriteMessages", 0)
 		assert.Contains(t, out.String(), `"msg":"interval imported","from":"`+startDatetime.Format(time.RFC3339Nano)+`","to":"`+endDatetime.Format(time.RFC3339Nano)+`","scores":0,"events":0,"took":"`)
 	})
 

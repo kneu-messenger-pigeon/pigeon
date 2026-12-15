@@ -206,7 +206,7 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		reader.AssertNotCalled(t, "CommitMessages")
+		reader.AssertNumberOfCalls(t, "CommitMessages", 0)
 
 		assert.Contains(t, out.String(), expectedError.Error())
 	})
