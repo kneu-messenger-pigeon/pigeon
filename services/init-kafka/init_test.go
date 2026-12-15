@@ -8,6 +8,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/stretchr/testify/assert"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"strings"
@@ -100,12 +101,7 @@ func TestInitKafka(t *testing.T) {
 	})
 
 	t.Run("kafka is not running", func(t *testing.T) {
-		origStder := os.Stderr
-		_, w, _ := os.Pipe()
-		os.Stderr = w
-		defer func() {
-			os.Stderr = origStder
-		}()
+		stderr := captureStderr(t)
 
 		origConnectRetryInterval := connectRetryInterval
 		connectRetryInterval = time.Millisecond * 10
@@ -133,7 +129,75 @@ func TestInitKafka(t *testing.T) {
 			}
 			assert.Equal(t, `{"level":"INFO","msg":"finished","finish_timeout":"2ms"}`, lines[11])
 		}
+		// the error is returned, for main() to log it: initKafka writes nothing on stderr
+		assert.Empty(t, stderr())
 	})
+
+	t.Run("kafka does not answer", func(t *testing.T) {
+		// a server that accepts each connection and closes it: kafka.Dial, a TCP connect only, succeeds, and the
+		// ApiVersions request that follows fails
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return // closed
+				}
+				_ = conn.Close()
+			}
+		}()
+
+		origConnectRetryInterval := connectRetryInterval
+		connectRetryInterval = time.Millisecond * 10
+		defer func() {
+			connectRetryInterval = origConnectRetryInterval
+		}()
+
+		kafkaHost := listener.Addr().String()
+		t.Setenv("KAFKA_HOST", kafkaHost)
+		t.Setenv("START_TIMEOUT", "1ms")
+		t.Setenv("FINISH_TIMEOUT", "2ms")
+
+		out := &bytes.Buffer{}
+		err = initKafka(logging.NewWithoutTime(out))
+		assert.EqualError(t, err, "kafka is not available")
+
+		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		if assert.Len(t, lines, 12, out.String()) {
+			assert.Equal(t, `{"level":"INFO","msg":"started","start_timeout":"1ms","kafka_host":"`+kafkaHost+`"}`, lines[0])
+			for attempt := 1; attempt <= 10; attempt++ {
+				assert.Regexp(t,
+					fmt.Sprintf(`^\{"level":"WARN","msg":"kafka api versions failed","attempt":%d,"error":"[^"]+"\}$`, attempt),
+					lines[attempt],
+				)
+			}
+			assert.Equal(t, `{"level":"INFO","msg":"finished","finish_timeout":"2ms"}`, lines[11])
+		}
+	})
+}
+
+// captureStderr makes a file os.Stderr until the test ends, and returns a function that reads what was written
+// to it.
+func captureStderr(t *testing.T) func() string {
+	file, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	origStderr := os.Stderr
+	os.Stderr = file
+	t.Cleanup(func() {
+		os.Stderr = origStderr
+		_ = file.Close()
+	})
+	return func() string {
+		content, err := os.ReadFile(file.Name())
+		assert.NoError(t, err)
+		return string(content)
+	}
 }
 
 func TestLogCreateTopicsResult(t *testing.T) {
