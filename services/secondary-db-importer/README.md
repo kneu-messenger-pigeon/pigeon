@@ -25,17 +25,23 @@ Each record is a line of JSON on stdout (`pkg/logging`), with the component that
 one when `ERROR_COUNT_TO_BREAK` of them in a row stop it; an importer an INFO record for each event
 it receives and each import it finishes, a WARN one for an import that fails (the consumer then
 logs what it does with the event). DEBUG is each check of the watcher and each interval of scores.
+The first interval of scores that fails stops the import, with a WARN record `interval failed`:
+the queries and writes of the other intervals are cancelled, and each interval cut so is a DEBUG
+record `interval cancelled`, not a failure.
 
 When a component stops, the others are stopped too and the process exits, for Docker to restart it.
 After a signal, or after a component stopped, the others get 30 seconds to stop. Exit codes:
 0 after a signal, 3 when the watcher failed `ERROR_COUNT_TO_BREAK` times in a row, 1 otherwise.
 
 So a watcher that fails `ERROR_COUNT_TO_BREAK` checks in a row restarts the importers too, where
-before only its own container restarted. An import does not stop on the signal: one still running
-after the 30 seconds is cut off, and its event, not yet committed, is imported again after the
-restart. While the watcher keeps failing with the DB reachable, for example on a storage file it
-cannot read, an import longer than about `ERROR_COUNT_TO_BREAK` × `PAUSE_AFTER_ERROR` seconds
-never completes: fix the cause of the watcher's errors.
+before only its own container restarted. An import of scores stops on the signal, and when another
+component stops: its queries and writes are cancelled, the intervals it was importing are DEBUG
+records `interval cancelled`, and its event, not committed, is imported again after the restart.
+An import of disciplines or lessons does not stop on the signal: one still running after the 30
+seconds is cut off, and its event, not yet committed, is imported again after the restart too.
+While the watcher keeps failing with the DB reachable, for example on a storage file it cannot
+read, an import longer than about `ERROR_COUNT_TO_BREAK` × `PAUSE_AFTER_ERROR` seconds never
+completes: fix the cause of the watcher's errors.
 
 ## Configuration
 
