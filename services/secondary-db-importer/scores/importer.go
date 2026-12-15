@@ -19,7 +19,6 @@ type ScoresImporter struct {
 	writeThreshold int
 	workerPoolSize int
 	queue          chan ImportTask
-	queueError     chan error
 	year           int
 }
 
@@ -52,36 +51,45 @@ func (importer *ScoresImporter) execute(startDatetime time.Time, endDatetime tim
 
 	importer.year = year
 
-	importer.queueError = make(chan error)
+	// The first interval that fails cancels ctx with its error: the intervals left are not queued,
+	// and the workers end once the intervals they are importing are done.
+	ctx, stop := context.WithCancelCause(context.Background())
+	defer stop(nil)
 	importer.queue = make(chan ImportTask)
-	importer.runWorkerPool()
+	workers := importer.runWorkerPool(stop)
 
-	importer.prepareImportTaskQueue(startDatetime, endDatetime)
-
-	err = <-importer.queueError
+	importer.prepareImportTaskQueue(ctx, startDatetime, endDatetime)
+	workers.Wait()
 
 	// a failed interval has its record, and the consumer logs what it does with the error
+	err = context.Cause(ctx)
 	if err == nil {
 		importer.log.Info("import finished", "took", time.Since(startedAt).Round(time.Millisecond).String())
 	}
 	return
 }
 
-func (importer *ScoresImporter) prepareImportTaskQueue(startDatetime time.Time, endDatetime time.Time) {
+// prepareImportTaskQueue queues the intervals of the range, from its end back, until ctx is canceled.
+func (importer *ScoresImporter) prepareImportTaskQueue(ctx context.Context, startDatetime time.Time, endDatetime time.Time) {
 	chunkEndDatetime := endDatetime
 	var chunkStartDatetime time.Time
 
-	taskCount := int8(0)
-	for startDatetime.Before(chunkEndDatetime) {
+	taskCount := 0
+	for ctx.Err() == nil && startDatetime.Before(chunkEndDatetime) {
 		chunkStartDatetime = chunkEndDatetime.Add(-importer.chunkInterval + time.Second)
 		if startDatetime.After(chunkStartDatetime) || chunkStartDatetime.Sub(startDatetime) < time.Minute*30 {
 			chunkStartDatetime = startDatetime
 		}
 
-		taskCount++
-		importer.queue <- ImportTask{
+		task := ImportTask{
 			startDatetime: chunkStartDatetime,
 			endDatetime:   chunkEndDatetime,
+		}
+		select {
+		case importer.queue <- task:
+			taskCount++
+		case <-ctx.Done():
+			// an interval failed: the loop ends
 		}
 		chunkEndDatetime = chunkStartDatetime.Add(-time.Second)
 	}
@@ -90,34 +98,26 @@ func (importer *ScoresImporter) prepareImportTaskQueue(startDatetime time.Time, 
 	close(importer.queue)
 }
 
-func (importer *ScoresImporter) runWorkerPool() {
+// runWorkerPool starts the workers, which import the intervals of the queue until it is closed.
+// A worker that fails an interval stops the import with its error, and ends.
+func (importer *ScoresImporter) runWorkerPool(stop context.CancelCauseFunc) *sync.WaitGroup {
 	waitGroup := &sync.WaitGroup{}
-	errorHappened := false
 	worker := func() {
 		defer waitGroup.Done()
 		for task := range importer.queue {
-			err := importer.executeImportTask(task)
-			if err != nil {
-				importer.queueError <- err
-				errorHappened = true
-			}
-
-			if errorHappened {
-				break
+			if err := importer.executeImportTask(task); err != nil {
+				stop(err)
+				return
 			}
 		}
 	}
 
 	waitGroup.Add(importer.workerPoolSize)
-	go func() {
-		waitGroup.Wait()
-		close(importer.queueError)
-	}()
-
 	importer.log.Debug("workers started", "workers", importer.workerPoolSize)
 	for i := 0; i < importer.workerPoolSize; i++ {
 		go worker()
 	}
+	return waitGroup
 }
 
 func (importer *ScoresImporter) executeImportTask(task ImportTask) (err error) {

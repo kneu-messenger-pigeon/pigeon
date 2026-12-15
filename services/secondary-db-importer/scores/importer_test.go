@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
@@ -13,6 +14,9 @@ import (
 	"github.com/stretchr/testify/mock"
 	"log"
 	"regexp"
+	"runtime"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -78,6 +82,23 @@ func assertBatches(t *testing.T, expected [][]events.ScoreEvent, written [][]eve
 		}
 	}
 	assert.Equal(t, expected, written)
+}
+
+// executeWithin runs the import and fails the test if it does not return within 5 seconds:
+// a worker pool that deadlocks would otherwise hold the test until the timeout of go test.
+func executeWithin(t *testing.T, importer *ScoresImporter, startDatetime time.Time, endDatetime time.Time, year int) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() {
+		done <- importer.execute(startDatetime, endDatetime, year)
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("execute did not return within 5 seconds")
+		return nil
+	}
 }
 
 func TestImporterExecute(t *testing.T) {
@@ -445,6 +466,136 @@ func TestImporterExecute(t *testing.T) {
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
 		writer.AssertNumberOfCalls(t, "WriteMessages", 1)
 		assertBatches(t, expectedBatches, *written, startedAt)
+	})
+
+	t.Run("failed interval stops the queue", func(t *testing.T) {
+		// 9 intervals of 8 hours for one worker, as after a downtime: the first fails, and the others are not queued
+		startDatetime = time.Date(2023, 3, 1, 0, 0, 0, 0, time.Local)
+		endDatetime = time.Date(2023, 3, 4, 0, 0, 0, 0, time.Local)
+
+		db, dbMock, err := sqlmock.New()
+		if err != nil {
+			log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
+		}
+		dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(
+			endDatetime.Add(-time.Hour*8+time.Second).Format(dateFormat), endDatetime.Format(dateFormat),
+		).WillReturnError(expectedError)
+
+		writer := mocks.NewWriterInterface(t)
+
+		var failOut syncBuffer
+		importer := ScoresImporter{
+			log:            logging.NewWithoutTime(&failOut),
+			db:             db,
+			writer:         writer,
+			writeThreshold: 3,
+			workerPoolSize: 1,
+			chunkInterval:  time.Hour * 8,
+		}
+
+		err = executeWithin(t, &importer, startDatetime, endDatetime, year)
+
+		assert.Equal(t, expectedError, err)
+		err = dbMock.ExpectationsWereMet()
+		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
+		assert.Equal(t, 1, strings.Count(failOut.String(), `"msg":"interval failed"`))
+		assert.Contains(t, failOut.String(), `{"level":"DEBUG","msg":"intervals queued","intervals":1}`+"\n")
+		assert.NotContains(t, failOut.String(), `"msg":"import finished"`)
+	})
+
+	t.Run("failed intervals of several workers", func(t *testing.T) {
+		// each worker takes an interval and fails it, the workers at once; with as many intervals as workers,
+		// the workers after the first one had nobody to take their error, and with more, the queue was stuck too
+		const workers = 3
+		for _, days := range []int{1, 3} {
+			t.Run(fmt.Sprintf("%d intervals", days*workers), func(t *testing.T) {
+				startDatetime = time.Date(2023, 3, 4, 0, 0, 0, 0, time.Local)
+				endDatetime = startDatetime.AddDate(0, 0, days)
+
+				db, dbMock, err := sqlmock.New()
+				if err != nil {
+					log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
+				}
+				for i := uint(0); i < workers; i++ {
+					dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(
+						scoreRows(scoreEvent(224455, 111+i, scorePart(20+i, 1, events.ScoreValue{Value: 2}))),
+					)
+				}
+
+				// the writes fail together, once each worker has taken its interval
+				var arrived sync.WaitGroup
+				arrived.Add(workers)
+				writer := mocks.NewWriterInterface(t)
+				writer.On("WriteMessages", mock.Anything, mock.Anything).Return(expectedError).Times(workers).Run(
+					func(mock.Arguments) {
+						arrived.Done()
+						arrived.Wait()
+					},
+				)
+
+				var failOut syncBuffer
+				importer := ScoresImporter{
+					log:            logging.NewWithoutTime(&failOut),
+					db:             db,
+					writer:         writer,
+					writeThreshold: 1,
+					workerPoolSize: workers,
+					chunkInterval:  time.Hour * 8,
+				}
+
+				goroutines := runtime.NumGoroutine()
+				err = executeWithin(t, &importer, startDatetime, endDatetime, year)
+
+				assert.Equal(t, expectedError, err)
+				// the goroutines of the import end with it: wait a little for those on their way out
+				for deadline := time.Now().Add(time.Second); runtime.NumGoroutine() > goroutines && time.Now().Before(deadline); {
+					time.Sleep(time.Millisecond)
+				}
+				assert.LessOrEqual(t, runtime.NumGoroutine(), goroutines, "goroutines left by the import")
+
+				err = dbMock.ExpectationsWereMet()
+				assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
+				assert.Equal(t, workers, strings.Count(failOut.String(), `"msg":"interval failed"`))
+				assert.Contains(t, failOut.String(), `{"level":"DEBUG","msg":"intervals queued","intervals":3}`+"\n")
+				assert.NotContains(t, failOut.String(), `"msg":"import finished"`)
+			})
+		}
+	})
+
+	t.Run("more intervals than an int8 counts", func(t *testing.T) {
+		// 130 intervals of 8 hours, over 43 days, as after a long downtime or with an empty storage:
+		// "intervals queued" has them all, the count does not wrap past 127
+		const intervals = 130
+		startDatetime = time.Date(2023, 1, 1, 0, 0, 0, 0, time.Local)
+		endDatetime = startDatetime.Add(intervals * time.Hour * 8)
+
+		db, dbMock, err := sqlmock.New()
+		if err != nil {
+			log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
+		}
+		for i := 0; i < intervals; i++ {
+			dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(scoreRows())
+		}
+
+		var countOut syncBuffer
+		importer := ScoresImporter{
+			log:            logging.NewWithoutTime(&countOut),
+			db:             db,
+			writer:         mocks.NewWriterInterface(t),
+			writeThreshold: 3,
+			workerPoolSize: 1,
+			chunkInterval:  time.Hour * 8,
+		}
+
+		err = executeWithin(t, &importer, startDatetime, endDatetime, year)
+
+		assert.NoError(t, err)
+		err = dbMock.ExpectationsWereMet()
+		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
+		assert.Equal(t, intervals, strings.Count(countOut.String(), `"msg":"interval imported"`))
+		queued := regexp.MustCompile(`\{"level":"DEBUG","msg":"intervals queued",.*\n`).FindString(countOut.String())
+		assert.Equal(t, `{"level":"DEBUG","msg":"intervals queued","intervals":130}`+"\n", queued)
+		assert.Contains(t, countOut.String(), `{"level":"INFO","msg":"import finished","took":"`)
 	})
 
 	t.Run("db ping fails", func(t *testing.T) {
