@@ -11,6 +11,10 @@ import (
 
 var connectRetryInterval = time.Second * 2
 
+// apiVersionsTimeout bounds the ApiVersions request of each attempt to connect: a broker or a proxy that accepts
+// the connection and never answers would otherwise keep init-kafka waiting for good.
+var apiVersionsTimeout = time.Second * 10
+
 // initKafka creates the topics of events.GetTopics that Kafka does not have yet, and logs to log what it does.
 func initKafka(log *slog.Logger) error {
 	startTimeout, _ := time.ParseDuration(os.Getenv("START_TIMEOUT"))
@@ -71,8 +75,12 @@ func waitStartKafka(log *slog.Logger, kafkaHost string) (conn *kafka.Conn, err e
 		}
 
 		if err == nil {
+			// SetDeadline of kafka.Conn only stores the deadline, and returns no error
+			_ = conn.SetDeadline(time.Now().Add(apiVersionsTimeout))
 			if _, err = conn.ApiVersions(); err != nil {
 				log.Warn("kafka api versions failed", "attempt", i, "error", err)
+			} else {
+				_ = conn.SetDeadline(time.Time{})
 			}
 		}
 

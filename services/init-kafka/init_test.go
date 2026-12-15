@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -176,6 +177,61 @@ func TestInitKafka(t *testing.T) {
 				)
 			}
 			assert.Equal(t, `{"level":"INFO","msg":"finished","finish_timeout":"2ms"}`, lines[11])
+		}
+	})
+
+	t.Run("kafka hangs", func(t *testing.T) {
+		// a server that accepts each connection and never answers: without the deadline of ApiVersions, the first
+		// attempt would wait for good
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer listener.Close()
+		var held []net.Conn
+		var heldMutex sync.Mutex
+		defer func() {
+			heldMutex.Lock()
+			defer heldMutex.Unlock()
+			for _, conn := range held {
+				_ = conn.Close()
+			}
+		}()
+		go func() {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return // closed
+				}
+				heldMutex.Lock()
+				held = append(held, conn)
+				heldMutex.Unlock()
+			}
+		}()
+
+		origConnectRetryInterval, origApiVersionsTimeout := connectRetryInterval, apiVersionsTimeout
+		connectRetryInterval, apiVersionsTimeout = time.Millisecond*10, time.Millisecond*20
+		defer func() {
+			connectRetryInterval, apiVersionsTimeout = origConnectRetryInterval, origApiVersionsTimeout
+		}()
+
+		kafkaHost := listener.Addr().String()
+		t.Setenv("KAFKA_HOST", kafkaHost)
+		t.Setenv("START_TIMEOUT", "1ms")
+		t.Setenv("FINISH_TIMEOUT", "2ms")
+
+		out := &bytes.Buffer{}
+		err = initKafka(logging.NewWithoutTime(out))
+		assert.EqualError(t, err, "kafka is not available")
+
+		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		if assert.Len(t, lines, 12, out.String()) {
+			for attempt := 1; attempt <= 10; attempt++ {
+				assert.Regexp(t,
+					fmt.Sprintf(`^\{"level":"WARN","msg":"kafka api versions failed","attempt":%d,"error":"[^"]*timeout[^"]*"\}$`, attempt),
+					lines[attempt],
+				)
+			}
 		}
 	})
 }
