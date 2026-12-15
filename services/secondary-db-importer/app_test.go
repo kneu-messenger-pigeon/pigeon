@@ -73,16 +73,19 @@ func TestRunApp(t *testing.T) {
 		defer cancel()
 		// the run is stopped once each importer has logged a failed fetch
 		out := &cancelOnOutput{cancel: cancel, awaited: []string{
-			"[disciplines] disciplines.EventLoop error: ",
-			"[lessons] lessons.EventLoop error: ",
-			"[scores] scores.EventLoop error: ",
+			`"msg":"fetch failed","component":"disciplines",`,
+			`"msg":"fetch failed","component":"lessons",`,
+			`"msg":"fetch failed","component":"scores",`,
 		}}
 		err := runApp(ctx, out)
 
 		assert.NoError(t, err)
 		for _, component := range []string{"disciplines", "lessons", "scores"} {
 			assert.Regexp(t,
-				`(?m)^\[`+component+`\] `+component+`\.EventLoop error: .*failed to dial: failed to open connection to `+unreachableKafkaHost,
+				// a JSON line with no prefix: the component is its field
+				`(?m)^\{"time":"[^"]+","level":"ERROR","msg":"fetch failed","component":"`+component+`",`+
+					`"module":"kafkaconsumer","consumer":"`+component+`\.EventLoop",`+
+					`"error":"[^"]*failed to dial: failed to open connection to `+regexp.QuoteMeta(unreachableKafkaHost),
 				out.String(),
 			)
 		}

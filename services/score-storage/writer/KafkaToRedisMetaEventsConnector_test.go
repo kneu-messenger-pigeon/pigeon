@@ -112,7 +112,7 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		assert.Contains(t, out.String(), "Commit LessonTypesList-2035 message \n")
+		assert.Contains(t, out.String(), `"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"*writer.KafkaToRedisMetaEventsConnector","messages":1,"key":"LessonTypesList-2035"}`+"\n")
 		assert.NotContains(t, out.String(), "err")
 	})
 
@@ -160,7 +160,7 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		assert.Contains(t, out.String(), "error: commit CurrentYearEvent message: expected error \n")
+		assert.Contains(t, out.String(), `"level":"ERROR","msg":"commit failed","module":"kafkaconsumer","consumer":"*writer.KafkaToRedisMetaEventsConnector","messages":1,"key":"CurrentYearEvent","error":"expected error"}`+"\n")
 	})
 
 	t.Run("Emulate write error", func(t *testing.T) {

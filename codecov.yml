@@ -40,6 +40,9 @@ component_management:
     - component_id: kafkaconsumer
       name: pkg/kafkaconsumer
       paths: ["pkg/kafkaconsumer/**"]
+    - component_id: logging
+      name: pkg/logging
+      paths: ["pkg/logging/**"]
     - component_id: scoreapi
       name: pkg/scoreapi
       paths: ["pkg/scoreapi/**"]

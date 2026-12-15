@@ -113,7 +113,7 @@ func TestEventLoopExecute(t *testing.T) {
 		err := eventLoop.execute(context.Background())
 
 		assert.ErrorIs(t, err, breakLoopError)
-		assert.Contains(t, out.String(), "error: commit "+string(message.Key)+" message: "+expectedError.Error()+" \n")
+		assert.Contains(t, out.String(), `"level":"ERROR","msg":"commit failed","module":"kafkaconsumer","consumer":"lessons.EventLoop","messages":1,"key":"`+string(message.Key)+`","error":"`+expectedError.Error()+`"}`+"\n")
 		metaEventbus.AssertExpectations(t)
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
@@ -155,8 +155,8 @@ func TestEventLoopExecute(t *testing.T) {
 			assert.ErrorIs(t, err, breakLoopError)
 			assert.Equal(t, time.Second, time.Since(start))
 			assert.Contains(t, out.String(), " - 2023-04-11 04:00:00, error: Expected error \n")
-			assert.Contains(t, out.String(), "error: Expected error; attempt 1 of "+events.SecondaryDbLoadedEventName+" ")
-			assert.Contains(t, out.String(), "at attempt 2 \n")
+			assert.Contains(t, out.String(), `"level":"WARN","msg":"message failed, retry","module":"kafkaconsumer","consumer":"lessons.EventLoop","event":"`+events.SecondaryDbLoadedEventName+`","topic":"","partition":0,"offset":0,"attempt":1,"retry_in":"1s","error":"Expected error"}`+"\n")
+			assert.Contains(t, out.String(), `"level":"INFO","msg":"message handled after retries","module":"kafkaconsumer","consumer":"lessons.EventLoop","event":"`+events.SecondaryDbLoadedEventName+`","topic":"","partition":0,"offset":0,"attempt":2}`+"\n")
 		})
 	})
 
@@ -183,7 +183,7 @@ func TestEventLoopExecute(t *testing.T) {
 		err := eventLoop.execute(context.Background())
 
 		assert.ErrorIs(t, err, breakLoopError)
-		assert.Contains(t, out.String(), "skip "+events.SecondaryDbLoadedEventName+" ")
+		assert.Contains(t, out.String(), `"level":"ERROR","msg":"message skipped","module":"kafkaconsumer","consumer":"lessons.EventLoop","event":"`+events.SecondaryDbLoadedEventName+`","topic":"","partition":0,"offset":0,"error":"decode `+events.SecondaryDbLoadedEventName+`: invalid character`)
 		importer.AssertNotCalled(t, "importLessonTypes")
 	})
 

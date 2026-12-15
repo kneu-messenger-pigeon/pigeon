@@ -8,6 +8,7 @@ import (
 
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 )
 
@@ -38,7 +39,7 @@ func (processor *KafkaConsumerProcessor) Execute(ctx context.Context, wg *sync.W
 
 	consumer := kafkaconsumer.Consumer{
 		Name:         fmt.Sprintf("%T", processor.handler),
-		Out:          processor.out,
+		Log:          logging.FromWriter(processor.out),
 		Reader:       processor.reader,
 		Handlers:     map[string]kafkaconsumer.Handler{expectedMessageKey: processor.handle},
 		BeforeCommit: processor.handler.Commit,

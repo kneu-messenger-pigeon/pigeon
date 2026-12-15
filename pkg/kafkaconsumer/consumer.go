@@ -5,8 +5,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
@@ -35,13 +35,18 @@ type Handler func(message kafka.Message) error
 //
 // A message whose handler fails is never committed past: the consumer handles it again, with no fetch in
 // between, 1 second later, then twice as long after each failure up to 30 seconds, until it is handled or ctx
-// is done. It logs each retry with its attempt and counts it in kafka_consumer_retries_total{consumer="<Name>"}:
-// a count that keeps rising is a message that blocks its partition. A message whose handler returns a
-// permanent error is logged, counted in kafka_consumer_skipped_total{consumer="<Name>"} and committed.
+// is done. It logs each retry with its attempt (WARN) and counts it in
+// kafka_consumer_retries_total{consumer="<Name>"}: a count that keeps rising is a message that blocks its
+// partition. A message whose handler returns a permanent error is logged (ERROR), counted in
+// kafka_consumer_skipped_total{consumer="<Name>"} and committed.
+//
+// Its log records have the module "kafkaconsumer" and the consumer Name; a record about a message has its
+// event, topic, partition and offset too.
 type Consumer struct {
-	// Name starts the log lines of the consumer, and labels its metrics.
-	Name   string
-	Out    io.Writer
+	// Name is the "consumer" of the log records of the consumer, and labels its metrics.
+	Name string
+	// Log is the logger the consumer logs to: nil means slog.Default().
+	Log    *slog.Logger
 	Reader events.ReaderInterface
 	// Handlers by event name. A message whose key has another event name (events.GetEventName) is committed
 	// unhandled.
@@ -62,6 +67,7 @@ func (consumer *Consumer) Run(ctx context.Context) error {
 	commitEvery := max(consumer.CommitEvery, 1)
 	commitInterval := cmp.Or(consumer.CommitInterval, DefaultCommitInterval)
 	metrics := newConsumerMetrics(consumer.Name)
+	log := cmp.Or(consumer.Log, slog.Default()).With("module", "kafkaconsumer", "consumer", consumer.Name)
 
 	var batch []kafka.Message
 	// commitAt is the end of the commit interval of the batch: a batch that is not full is committed then
@@ -69,7 +75,7 @@ func (consumer *Consumer) Run(ctx context.Context) error {
 	for ctx.Err() == nil {
 		message, err := consumer.fetch(ctx, commitAt)
 		if err == nil {
-			if consumer.handle(ctx, message, metrics) {
+			if consumer.handle(ctx, log, message, metrics) {
 				if commitAt.IsZero() {
 					commitAt = time.Now().Add(commitInterval)
 				}
@@ -79,15 +85,14 @@ func (consumer *Consumer) Run(ctx context.Context) error {
 			return err
 		} else if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 			// a context error is the end of ctx or of the commit interval
-			consumer.logError(err)
+			log.Error("fetch failed", "error", err)
 		}
 
 		// the batch is committed when it is full, at the end of its interval, and when ctx is done
 		if len(batch) != 0 && (len(batch) >= commitEvery || isDue(commitAt) || ctx.Err() != nil) {
-			if err = consumer.commit(batch); err == nil {
+			if consumer.commit(log, batch) == nil {
 				batch, commitAt = nil, time.Time{}
 			} else {
-				consumer.logError(err)
 				commitAt = time.Now().Add(commitInterval)
 			}
 		}
@@ -119,46 +124,37 @@ func isDue(commitAt time.Time) bool {
 
 // handle hands message to the handler of its event until the handler is done with it: it has handled it,
 // or failed with a permanent error. It returns false when ctx is done first: then the message is not to commit.
-func (consumer *Consumer) handle(ctx context.Context, message kafka.Message, metrics consumerMetrics) bool {
+func (consumer *Consumer) handle(ctx context.Context, log *slog.Logger, message kafka.Message, metrics consumerMetrics) bool {
 	eventName := events.GetEventName(message.Key)
 	handler := consumer.Handlers[eventName]
 	if handler == nil {
 		return true
 	}
 
-	// Loki takes the level from the text: a success line must not say "err".
-	position := fmt.Sprintf("%s %s/%d/%d", eventName, message.Topic, message.Partition, message.Offset)
+	err := handler(message)
+	if err == nil {
+		return true
+	}
+
+	// A message is logged only after a failure: one handled at once, as most are, makes no logger.
+	log = log.With("event", eventName, "topic", message.Topic, "partition", message.Partition, "offset", message.Offset)
 	delay := retryDelay
 	for attempt := 1; ; attempt++ {
-		err := handler(message)
-		if err == nil {
-			if attempt > 1 {
-				_, _ = fmt.Fprintf(consumer.Out, "%s handled %s at attempt %d \n", consumer.Name, position, attempt)
-			}
-			return true
-		}
-
 		if errors.Is(err, ErrPermanent) {
 			metrics.skipped.Inc()
-			_, _ = fmt.Fprintf(consumer.Out, "%s skip %s, error: %v \n", consumer.Name, position, err)
+			log.Error("message skipped", "error", err)
 			return true
 		}
 
 		if ctx.Err() != nil {
 			// no retry on shutdown: the message is fetched again after the restart
 			if !errors.Is(err, context.Canceled) {
-				_, _ = fmt.Fprintf(
-					consumer.Out, "%s error: %v; attempt %d of %s failed, retry after the restart \n",
-					consumer.Name, err, attempt, position,
-				)
+				log.Warn("message failed, retry after the restart", "attempt", attempt, "error", err)
 			}
 			return false
 		}
 		metrics.retries.Inc()
-		_, _ = fmt.Fprintf(
-			consumer.Out, "%s error: %v; attempt %d of %s failed, retry in %s \n",
-			consumer.Name, err, attempt, position, delay,
-		)
+		log.Warn("message failed, retry", "attempt", attempt, "retry_in", delay.String(), "error", err)
 
 		timer := time.NewTimer(delay)
 		select {
@@ -168,10 +164,16 @@ func (consumer *Consumer) handle(ctx context.Context, message kafka.Message, met
 		case <-timer.C:
 		}
 		delay = min(2*delay, maxRetryDelay)
+
+		if err = handler(message); err == nil {
+			log.Info("message handled after retries", "attempt", attempt+1)
+			return true
+		}
 	}
 }
 
-func (consumer *Consumer) commit(batch []kafka.Message) error {
+// commit commits batch, after BeforeCommit, and logs the commit or its failure.
+func (consumer *Consumer) commit(log *slog.Logger, batch []kafka.Message) error {
 	var err error
 	if consumer.BeforeCommit != nil {
 		err = consumer.BeforeCommit()
@@ -182,22 +184,14 @@ func (consumer *Consumer) commit(batch []kafka.Message) error {
 		cancel()
 	}
 
-	// Loki takes the level from the text: a success line must not say "err", a failure is logged by the caller.
-	if consumer.CommitEvery <= 1 && len(batch) == 1 {
-		if err != nil {
-			return fmt.Errorf("commit %s message: %w", batch[0].Key, err)
-		}
-		_, _ = fmt.Fprintf(consumer.Out, "%s Commit %s message \n", consumer.Name, batch[0].Key)
-		return nil
+	attrs := []any{"messages", len(batch)}
+	if len(batch) == 1 {
+		attrs = append(attrs, "key", string(batch[0].Key))
 	}
-
 	if err != nil {
-		return fmt.Errorf("commit %d messages: %w", len(batch), err)
+		log.Error("commit failed", append(attrs, "error", err)...)
+		return err
 	}
-	_, _ = fmt.Fprintf(consumer.Out, "%s Commit %d messages \n", consumer.Name, len(batch))
+	log.Debug("committed", attrs...)
 	return nil
-}
-
-func (consumer *Consumer) logError(err error) {
-	_, _ = fmt.Fprintf(consumer.Out, "%s error: %v \n", consumer.Name, err)
 }

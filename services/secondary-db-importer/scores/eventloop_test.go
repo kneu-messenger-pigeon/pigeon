@@ -105,7 +105,7 @@ func TestEventLoopExecute(t *testing.T) {
 		err := eventLoop.execute(context.Background())
 
 		assert.ErrorIs(t, err, breakLoopError)
-		assert.Contains(t, out.String(), "error: commit "+string(message.Key)+" message: "+expectedError.Error()+" \n")
+		assert.Contains(t, out.String(), `"level":"ERROR","msg":"commit failed","module":"kafkaconsumer","consumer":"scores.EventLoop","messages":1,"key":"`+string(message.Key)+`","error":"`+expectedError.Error()+`"}`+"\n")
 		metaEventbus.AssertExpectations(t)
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
@@ -143,8 +143,8 @@ func TestEventLoopExecute(t *testing.T) {
 			assert.ErrorIs(t, err, breakLoopError)
 			assert.Equal(t, time.Second, time.Since(start))
 			assert.Contains(t, out.String(), " - 2023-04-11 04:00:00, error: expected error \n")
-			assert.Contains(t, out.String(), "error: expected error; attempt 1 of "+events.SecondaryDbLessonProcessedEventName+" ")
-			assert.Contains(t, out.String(), "at attempt 2 \n")
+			assert.Contains(t, out.String(), `"level":"WARN","msg":"message failed, retry","module":"kafkaconsumer","consumer":"scores.EventLoop","event":"`+events.SecondaryDbLessonProcessedEventName+`","topic":"","partition":0,"offset":0,"attempt":1,"retry_in":"1s","error":"expected error"}`+"\n")
+			assert.Contains(t, out.String(), `"level":"INFO","msg":"message handled after retries","module":"kafkaconsumer","consumer":"scores.EventLoop","event":"`+events.SecondaryDbLessonProcessedEventName+`","topic":"","partition":0,"offset":0,"attempt":2}`+"\n")
 		})
 	})
 
@@ -171,7 +171,7 @@ func TestEventLoopExecute(t *testing.T) {
 		err := eventLoop.execute(context.Background())
 
 		assert.ErrorIs(t, err, breakLoopError)
-		assert.Contains(t, out.String(), "skip "+events.SecondaryDbLessonProcessedEventName+" ")
+		assert.Contains(t, out.String(), `"level":"ERROR","msg":"message skipped","module":"kafkaconsumer","consumer":"scores.EventLoop","event":"`+events.SecondaryDbLessonProcessedEventName+`","topic":"","partition":0,"offset":0,"error":"decode `+events.SecondaryDbLessonProcessedEventName+`: invalid character`)
 		importer.AssertNotCalled(t, "execute")
 	})
 

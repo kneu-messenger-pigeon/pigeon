@@ -97,7 +97,7 @@ func TestExecuteCurrentYearWatcher(t *testing.T) {
 		assert.Equal(t, expectedYear, actualYear)
 
 		// a failed commit is logged
-		assert.Contains(t, out.String(), "Year watcher error: commit "+events.SecondaryDbLoadedEventName+"-2026 message: expected error \n")
+		assert.Contains(t, out.String(), `"level":"ERROR","msg":"commit failed","module":"kafkaconsumer","consumer":"Year watcher","messages":1,"key":"`+events.SecondaryDbLoadedEventName+`-2026","error":"expected error"}`+"\n")
 
 		reader.AssertExpectations(t)
 		storage.AssertExpectations(t)
