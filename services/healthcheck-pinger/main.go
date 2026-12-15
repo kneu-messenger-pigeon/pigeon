@@ -81,6 +81,12 @@ func main() {
 	for {
 		containers, err = cli.ContainerList(ctx, options)
 
+		// a signal that stops the pinger while it lists the containers cancels the list: the pinger stops, and the
+		// check is not reported, as a fail ping with the error of the cancelled list would report the project down
+		if ctx.Err() != nil {
+			return
+		}
+
 		runningServices = make([]string, 0, len(containers.Items))
 		exitedServices = make([]string, 0, len(containers.Items))
 		unhealthyServices = make([]string, 0, len(containers.Items))

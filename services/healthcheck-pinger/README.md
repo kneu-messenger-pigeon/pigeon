@@ -25,6 +25,11 @@ services:
       - INTERVAL=90
 ```
 
+### Stop
+SIGINT, SIGTERM or SIGQUIT stops the pinger once the check in progress has sent its ping. A signal
+that comes while the pinger lists the containers cancels the list, and the pinger stops at once with
+no ping: a restart or a redeploy of the pinger does not report the project down.
+
 ### Logs
 Each record is a line of JSON on stdout (`pkg/logging`). `LOG_LEVEL` (`debug`, `info`, `warn` or
 `error`) is the lowest level written, all of them when it is not set; an unknown value stops the

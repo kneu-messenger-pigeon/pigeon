@@ -224,6 +224,37 @@ func TestMainFunc(t *testing.T) {
 		assert.Regexp(t, `^`+containersListFailedRecord("ERROR", 1)+`$`, stdout())
 	})
 
+	t.Run("Signal while the containers are listed", func(t *testing.T) {
+		// a Docker API that sends SIGINT when it is asked for the list of the containers, and answers it only once
+		// the request is cancelled: the signal comes while main() lists the containers
+		dockerApi := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/containers/json") {
+				_ = syscall.Kill(syscall.Getpid(), syscall.SIGINT)
+				<-r.Context().Done()
+			}
+			// any other request is the ping of the API version negotiation: 200
+		}))
+		defer dockerApi.Close()
+		t.Setenv("DOCKER_HOST", "tcp://"+dockerApi.Listener.Addr().String())
+
+		// either ping, the success or the fail one, matches it
+		mockHealthCheckIo := "https://mock-healthcheck.io/signal-while-listed/"
+		gock.New(mockHealthCheckIo).
+			Post("/").
+			Reply(200)
+		defer gock.Off()
+
+		t.Setenv("COMPOSE_PROJECT_NAME", "test-signal-while-listed")
+		t.Setenv("HEALTHCHECK_PING_URL", mockHealthCheckIo)
+		stdout := captureStdout(t)
+
+		main()
+
+		// the pinger stops: no fail ping of the cancelled list, and no record of its error
+		assert.True(t, gock.IsPending(), "a ping was sent")
+		assert.Regexp(t, `^`+startedRecord("test-signal-while-listed", "mock-healthcheck.io", "", "1m0s")+`$`, stdout())
+	})
+
 	t.Run("Docker error below ERROR_THRESHOLD", func(t *testing.T) {
 		t.Setenv("DOCKER_HOST", "tcp://docker-host:2376")
 
