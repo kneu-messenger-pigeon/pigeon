@@ -24,7 +24,8 @@ Each record is a line of JSON on stdout (`pkg/logging`), with the component that
 `"module":"supervisor"` instead. The watcher writes a WARN record for each failed check and an ERROR
 one when `ERROR_COUNT_TO_BREAK` of them in a row stop it; an importer an INFO record for each event
 it receives and each import it finishes, a WARN one for an import that fails (the consumer then
-logs what it does with the event). DEBUG is each check of the watcher and each interval of scores.
+logs what it does with the event). DEBUG is each check of the watcher, each interval of scores, and
+an import that a shutdown cuts.
 The first interval of scores that fails stops the import, with a WARN record `interval failed`:
 the queries and writes of the other intervals are cancelled, and each interval cut so is a DEBUG
 record `interval cancelled`, not a failure.
@@ -34,11 +35,13 @@ After a signal, or after a component stopped, the others get 30 seconds to stop.
 0 after a signal, 3 when the watcher failed `ERROR_COUNT_TO_BREAK` times in a row, 1 otherwise.
 
 So a watcher that fails `ERROR_COUNT_TO_BREAK` checks in a row restarts the importers too, where
-before only its own container restarted. An import of scores stops on the signal, and when another
-component stops: its queries and writes are cancelled, the intervals it was importing are DEBUG
-records `interval cancelled`, and its event, not committed, is imported again after the restart.
-An import of disciplines or lessons does not stop on the signal: one still running after the 30
-seconds is cut off, and its event, not yet committed, is imported again after the restart too.
+before only its own container restarted. An import stops on the signal, and when another component
+stops: its queries and writes are cancelled, and its event, not committed, is imported again after
+the restart. An import of disciplines or lessons cut so is a DEBUG record `import cancelled`, with
+how far it went; for scores, each interval it was importing is a DEBUG record `interval cancelled`.
+An import done before the signal still sends what it has to (`LessonTypesList`,
+`SecondaryDbLessonProcessedEvent`, `SecondaryDbScoreProcessedEvent`), and an event whose imports are
+all done is committed.
 While the watcher keeps failing with the DB reachable, for example on a storage file it cannot
 read, an import longer than about `ERROR_COUNT_TO_BREAK` × `PAUSE_AFTER_ERROR` seconds never
 completes: fix the cause of the watcher's errors.

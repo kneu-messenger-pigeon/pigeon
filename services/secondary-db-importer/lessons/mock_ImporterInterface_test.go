@@ -3,6 +3,8 @@
 package lessons
 
 import (
+	context "context"
+
 	events "github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	mock "github.com/stretchr/testify/mock"
 
@@ -14,13 +16,13 @@ type MockImporterInterface struct {
 	mock.Mock
 }
 
-// execute provides a mock function with given fields: startDatetime, endDatetime, year
-func (_m *MockImporterInterface) execute(startDatetime time.Time, endDatetime time.Time, year int) error {
-	ret := _m.Called(startDatetime, endDatetime, year)
+// execute provides a mock function with given fields: ctx, startDatetime, endDatetime, year
+func (_m *MockImporterInterface) execute(ctx context.Context, startDatetime time.Time, endDatetime time.Time, year int) error {
+	ret := _m.Called(ctx, startDatetime, endDatetime, year)
 
 	var r0 error
-	if rf, ok := ret.Get(0).(func(time.Time, time.Time, int) error); ok {
-		r0 = rf(startDatetime, endDatetime, year)
+	if rf, ok := ret.Get(0).(func(context.Context, time.Time, time.Time, int) error); ok {
+		r0 = rf(ctx, startDatetime, endDatetime, year)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -28,13 +30,13 @@ func (_m *MockImporterInterface) execute(startDatetime time.Time, endDatetime ti
 	return r0
 }
 
-// importLessonsType provides a mock function with given fields:
-func (_m *MockImporterInterface) importLessonTypes() ([]events.LessonType, error) {
-	ret := _m.Called()
+// importLessonTypes provides a mock function with given fields: ctx
+func (_m *MockImporterInterface) importLessonTypes(ctx context.Context) ([]events.LessonType, error) {
+	ret := _m.Called(ctx)
 
 	var r0 []events.LessonType
-	if rf, ok := ret.Get(0).(func() []events.LessonType); ok {
-		r0 = rf()
+	if rf, ok := ret.Get(0).(func(context.Context) []events.LessonType); ok {
+		r0 = rf(ctx)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).([]events.LessonType)
@@ -42,8 +44,8 @@ func (_m *MockImporterInterface) importLessonTypes() ([]events.LessonType, error
 	}
 
 	var r1 error
-	if rf, ok := ret.Get(1).(func() error); ok {
-		r1 = rf()
+	if rf, ok := ret.Get(1).(func(context.Context) error); ok {
+		r1 = rf(ctx)
 	} else {
 		r1 = ret.Error(1)
 	}

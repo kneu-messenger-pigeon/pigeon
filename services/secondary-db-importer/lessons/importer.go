@@ -20,8 +20,8 @@ const LessonTypesQuery = `SELECT ID, SHIRTNAME, LONGNAME FROM T_VARZAN`
 const AdditionalDateRangeInDays = 2
 
 type ImporterInterface interface {
-	execute(startDatetime time.Time, endDatetime time.Time, year int) error
-	importLessonTypes() ([]events.LessonType, error)
+	execute(ctx context.Context, startDatetime time.Time, endDatetime time.Time, year int) error
+	importLessonTypes(ctx context.Context) ([]events.LessonType, error)
 }
 
 type LessonsImporter struct {
@@ -31,8 +31,12 @@ type LessonsImporter struct {
 	writeThreshold int
 }
 
-func (importer *LessonsImporter) execute(startDatetime time.Time, endDatetime time.Time, year int) (err error) {
-	if err = importer.db.Ping(); err != nil {
+// execute imports the lessons of the range, from AdditionalDateRangeInDays days before its start, until ctx is done.
+// It returns ctx.Err() when ctx stops the import.
+func (importer *LessonsImporter) execute(
+	ctx context.Context, startDatetime time.Time, endDatetime time.Time, year int,
+) (err error) {
+	if err = importer.db.PingContext(ctx); err != nil {
 		return
 	}
 
@@ -42,12 +46,29 @@ func (importer *LessonsImporter) execute(startDatetime time.Time, endDatetime ti
 	)
 
 	startedAt := time.Now()
-	rows, err := importer.db.Query(
+	i := 0
+	// An import that fails once ctx is done is cut, not failed: its error is that of its cancelled query, read or
+	// write. It is a DEBUG record "import cancelled", with how far it went, and returns ctx.Err(), whatever the
+	// cause of the end of ctx: the consumer then neither retries nor logs the event, and leaves it uncommitted, to
+	// import again after the restart.
+	cancelled := func() bool {
+		if err == nil || ctx.Err() == nil {
+			return false
+		}
+		took := time.Since(startedAt).Round(time.Millisecond).String()
+		importer.log.Debug("import cancelled", "lessons", i, "took", took, "error", err)
+		err = ctx.Err()
+		return true
+	}
+
+	rows, err := importer.db.QueryContext(ctx,
 		LessonQuery,
 		startDatetime.Format(dateFormat),
 		endDatetime.Format(dateFormat),
 	)
 	if err != nil {
+		// the consumer logs a query that fails; one that ctx cancels is cut
+		cancelled()
 		return
 	}
 
@@ -57,7 +78,10 @@ func (importer *LessonsImporter) execute(startDatetime time.Time, endDatetime ti
 	var nextErr error
 	writeMessages := func(threshold int) bool {
 		if len(messages) != 0 && len(messages) >= threshold {
-			nextErr = importer.writer.WriteMessages(context.Background(), messages...)
+			// No write once ctx is done: kafka-go sends the messages of a cancelled write all the same.
+			if nextErr = ctx.Err(); nextErr == nil {
+				nextErr = importer.writer.WriteMessages(ctx, messages...)
+			}
 			messages = []kafka.Message{}
 			if err == nil && nextErr != nil {
 				err = nextErr
@@ -67,7 +91,6 @@ func (importer *LessonsImporter) execute(startDatetime time.Time, endDatetime ti
 	}
 
 	var event events.LessonEvent
-	i := 0
 	for rows.Next() && writeMessages(importer.writeThreshold) {
 		i++
 		err = rows.Scan(&event.Id, &event.DisciplineId, &event.Date, &event.TypeId, &event.Semester, &event.IsDeleted)
@@ -80,8 +103,15 @@ func (importer *LessonsImporter) execute(startDatetime time.Time, endDatetime ti
 			})
 		}
 	}
+	// rows.Next is false at the end of the rows and at a read error, the end of ctx included: rows.Err tells them apart
+	if err == nil && rows.Err() != nil {
+		err = rows.Err()
+	}
 	writeMessages(0)
 
+	if cancelled() {
+		return
+	}
 	took := time.Since(startedAt).Round(time.Millisecond).String()
 	if err != nil {
 		// the consumer logs what it does with the error: this record tells how far the import went
@@ -93,8 +123,9 @@ func (importer *LessonsImporter) execute(startDatetime time.Time, endDatetime ti
 	return
 }
 
-func (importer *LessonsImporter) importLessonTypes() (list []events.LessonType, err error) {
-	rows, err := importer.db.Query(LessonTypesQuery)
+// importLessonTypes reads the lesson types, until ctx is done. It returns ctx.Err() when ctx stops it, as execute does.
+func (importer *LessonsImporter) importLessonTypes(ctx context.Context) (list []events.LessonType, err error) {
+	rows, err := importer.db.QueryContext(ctx, LessonTypesQuery)
 	if rows != nil {
 		defer rows.Close()
 	}
@@ -105,6 +136,13 @@ func (importer *LessonsImporter) importLessonTypes() (list []events.LessonType, 
 		lessonType.ShortName = cleanName(lessonType.ShortName)
 		lessonType.LongName = cleanName(lessonType.LongName)
 		list = append(list, lessonType)
+	}
+	// a list cut by a read error, or by the end of ctx, is not to send
+	if err == nil {
+		err = rows.Err()
+	}
+	if err != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	return
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"io"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -44,13 +46,16 @@ func TestEventLoopExecute(t *testing.T) {
 	}
 
 	t.Run("success process one valid message", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
 		reader := mocks.NewReaderInterface(t)
 		reader.On("FetchMessage", matchContext).Return(message, nil).Once()
 		reader.On("FetchMessage", matchContext).Return(kafka.Message{}, breakLoopError)
 		reader.On("CommitMessages", matchContext, message).Return(nil)
 
 		importer := NewMockImporterInterface(t)
-		importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil)
+		// the import has the context of the event loop, which the shutdown cancels
+		importer.On("execute", ctx, expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil)
 
 		eventLoop := EventLoop{
 			log:      logging.NewWithoutTime(&out),
@@ -58,7 +63,7 @@ func TestEventLoopExecute(t *testing.T) {
 			importer: importer,
 		}
 
-		err := eventLoop.execute(context.Background())
+		err := eventLoop.execute(ctx)
 
 		assert.Equal(t, breakLoopError, err)
 		reader.AssertExpectations(t)
@@ -77,7 +82,7 @@ func TestEventLoopExecute(t *testing.T) {
 		reader.On("CommitMessages", matchContext, message).Return(expectedError)
 
 		importer := NewMockImporterInterface(t)
-		importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil)
+		importer.On("execute", matchContext, expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil)
 
 		eventLoop := EventLoop{
 			log:      logging.NewWithoutTime(&out),
@@ -105,8 +110,8 @@ func TestEventLoopExecute(t *testing.T) {
 			reader.On("CommitMessages", matchContext, message).Return(nil).Once()
 
 			importer := NewMockImporterInterface(t)
-			importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(expectedError).Once()
-			importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil).Once()
+			importer.On("execute", matchContext, expectedStartDatetime, expectedEndDatetime, expectedYear).Return(expectedError).Once()
+			importer.On("execute", matchContext, expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil).Once()
 
 			eventLoop := EventLoop{
 				log:      logging.NewWithoutTime(out),
@@ -122,6 +127,51 @@ func TestEventLoopExecute(t *testing.T) {
 			assert.Contains(t, out.String(), `"level":"WARN","msg":"message failed, retry","module":"kafkaconsumer","consumer":"disciplines.EventLoop","event":"`+events.SecondaryDbLoadedEventName+`","topic":"","partition":0,"offset":0,"attempt":1,"retry_in":"1s","error":"Expected error"}`+"\n")
 			assert.Contains(t, out.String(), `"level":"INFO","msg":"message handled after retries","module":"kafkaconsumer","consumer":"disciplines.EventLoop","event":"`+events.SecondaryDbLoadedEventName+`","topic":"","partition":0,"offset":0,"attempt":2}`+"\n")
 		})
+	})
+
+	t.Run("shutdown during an import", func(t *testing.T) {
+		// the shutdown stops the import: the consumer neither retries the event nor logs it as failed, and leaves it
+		// uncommitted, to fetch again after the restart
+		var out bytes.Buffer
+		started := make(chan struct{})
+		db, dbMock, err := sqlmock.New(sqlmock.QueryMatcherOption(signalQueryStart(started)))
+		assert.NoError(t, err)
+		defer db.Close()
+		dbMock.ExpectQuery(expectedQuery).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillDelayFor(time.Minute).WillReturnRows(sqlmock.NewRows(expectedColumns).AddRow(10, "name"))
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		go func() {
+			<-started
+			cancel()
+		}()
+
+		reader := mocks.NewReaderInterface(t)
+		reader.On("FetchMessage", matchContext).Return(message, nil).Once()
+
+		eventLoop := EventLoop{
+			log:    logging.NewWithoutTime(&out),
+			reader: reader,
+			importer: Importer{
+				log:            logging.NewWithoutTime(&out),
+				db:             db,
+				writer:         mocks.NewWriterInterface(t),
+				writeThreshold: 100,
+			},
+		}
+
+		err = eventLoop.execute(ctx)
+
+		assert.NoError(t, err)
+		assert.NoError(t, dbMock.ExpectationsWereMet())
+		reader.AssertNumberOfCalls(t, "FetchMessage", 1)
+		reader.AssertNumberOfCalls(t, "CommitMessages", 0)
+		assert.Equal(t, 1, strings.Count(out.String(), `"msg":"event received"`), "no retry")
+		assert.Contains(t, out.String(), `{"level":"DEBUG","msg":"import cancelled","disciplines":0,`)
+		assert.NotContains(t, out.String(), `"msg":"import finished"`)
+		assert.NotContains(t, out.String(), `"level":"WARN"`)
+		assert.NotContains(t, out.String(), `"level":"ERROR"`)
 	})
 
 	t.Run("skip an event that does not decode", func(t *testing.T) {
