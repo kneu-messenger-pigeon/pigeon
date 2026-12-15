@@ -11,6 +11,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -66,7 +67,7 @@ func TestGetAuthUrl(t *testing.T) {
 		).Return(expectedOauthUrl)
 
 		router := (&ApiController{
-			out:         &bytes.Buffer{},
+			log:         logging.NewWithoutTime(&bytes.Buffer{}),
 			oauthClient: oauthClient,
 			config:      config,
 		}).setupRouter()
@@ -107,7 +108,7 @@ func TestGetAuthUrl(t *testing.T) {
 	t.Run("error", func(t *testing.T) {
 
 		router := (&ApiController{
-			out:    &bytes.Buffer{},
+			log:    logging.NewWithoutTime(&bytes.Buffer{}),
 			config: config,
 		}).setupRouter()
 
@@ -125,7 +126,7 @@ func TestGetAuthUrl(t *testing.T) {
 	for _, redirectUri := range []string{"", "https://example.com/redirect", "http://t.me/test_bot?start", "https://t.me/test_bot", "https://t.me.example.com/x?start", "%zz"} {
 		t.Run("error redirect_uri "+redirectUri, func(t *testing.T) {
 			router := (&ApiController{
-				out:    &bytes.Buffer{},
+				log:    logging.NewWithoutTime(&bytes.Buffer{}),
 				config: config,
 			}).setupRouter()
 
@@ -209,8 +210,9 @@ func TestCompleteAuth(t *testing.T) {
 			var codeHash string
 			writer.On("WriteMessages", context.Background(), matchLoginMessage(expectedMessage, &codeHash)).Return(nil).Once()
 
+			out := &bytes.Buffer{}
 			controller := &ApiController{
-				out:         &bytes.Buffer{},
+				log:         logging.NewWithoutTime(out),
 				writer:      writer,
 				config:      config,
 				oauthClient: oauthClient,
@@ -250,13 +252,14 @@ func TestCompleteAuth(t *testing.T) {
 
 			assert.Equal(t, confirmationCode, assertConfirmPage(t, w, codeHash))
 			assert.Equal(t, shownAgainBefore+1, confirmPageShownAgainTotal.Get())
+			assert.Empty(t, out.String(), "a login that succeeds writes no record")
 		})
 
 		t.Run("reload_after_code_expired", func(t *testing.T) {
 			code := "qwerty1234"
 
 			controller := &ApiController{
-				out:         &bytes.Buffer{},
+				log:         logging.NewWithoutTime(&bytes.Buffer{}),
 				writer:      mocks.NewWriterInterface(t),
 				config:      config,
 				oauthClient: kneuMocks.NewOauthClientInterface(t),
@@ -301,7 +304,7 @@ func TestCompleteAuth(t *testing.T) {
 			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
 
 			controller := &ApiController{
-				out:         &bytes.Buffer{},
+				log:         logging.NewWithoutTime(&bytes.Buffer{}),
 				config:      config,
 				oauthClient: oauthClient,
 				countCache:  NewCountCache(1),
@@ -376,7 +379,7 @@ func TestCompleteAuth(t *testing.T) {
 			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
 
 			controller := &ApiController{
-				out:         &bytes.Buffer{},
+				log:         logging.NewWithoutTime(&bytes.Buffer{}),
 				config:      config,
 				oauthClient: oauthClient,
 				apiClientFactory: func(token string) kneu.ApiClientInterface {
@@ -424,7 +427,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			controller := &ApiController{
-				out:         out,
+				log:         logging.NewWithoutTime(out),
 				config:      config,
 				oauthClient: oauthClient,
 				apiClientFactory: func(token string) kneu.ApiClientInterface {
@@ -457,6 +460,7 @@ func TestCompleteAuth(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 			assert.Contains(t, w.Body.String(), "Не вдалося завершити авторизацію")
 			assert.Contains(t, w.Body.String(), "Посилання для авторизації через сайт КНЕУ отримане через бот недійсне. Отримайте нове посилання надіславши боту команду /start")
+			assert.Empty(t, out.String(), "an expired link is counted, not logged")
 		})
 
 		t.Run("error_wrong_state", func(t *testing.T) {
@@ -469,7 +473,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			controller := &ApiController{
-				out:         out,
+				log:         logging.NewWithoutTime(out),
 				config:      config,
 				oauthClient: oauthClient,
 				apiClientFactory: func(token string) kneu.ApiClientInterface {
@@ -491,14 +495,14 @@ func TestCompleteAuth(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 			assert.Contains(t, w.Body.String(), "Не вдалося завершити авторизацію")
 			assert.Contains(t, w.Body.String(), "Некорректне посилання для авторизації через сайт КНЕУ")
-			assert.Contains(t, out.String(), "Failed to parse state")
+			assert.Equal(t, `{"level":"WARN","msg":"state parse failed","error":"token is malformed: token contains an invalid number of segments"}`+"\n", out.String())
 		})
 
 		// a login that cannot be confirmed in the bot stops before the token is asked for
 		t.Run("error_no_confirm_redirect", func(t *testing.T) {
 			out := &bytes.Buffer{}
 			controller := &ApiController{
-				out:         out,
+				log:         logging.NewWithoutTime(out),
 				config:      config,
 				oauthClient: kneuMocks.NewOauthClientInterface(t),
 				countCache:  NewCountCache(1),
@@ -523,7 +527,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 			assert.Contains(t, w.Body.String(), "Некорректне посилання для авторизації через сайт КНЕУ")
-			assert.Contains(t, out.String(), "Failed to parse state: "+errNoConfirmRedirectUri.Error())
+			assert.Equal(t, `{"level":"WARN","msg":"state parse failed","error":"`+errNoConfirmRedirectUri.Error()+`"}`+"\n", out.String())
 		})
 
 		t.Run("error_fail_to_get_token", func(t *testing.T) {
@@ -543,7 +547,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			controller := &ApiController{
-				out:         out,
+				log:         logging.NewWithoutTime(out),
 				config:      config,
 				oauthClient: oauthClient,
 				apiClientFactory: func(token string) kneu.ApiClientInterface {
@@ -576,7 +580,7 @@ func TestCompleteAuth(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 			assert.Contains(t, w.Body.String(), "Не вдалося завершити авторизацію")
 			assert.Contains(t, w.Body.String(), "Помилка отримання токена")
-			assert.Contains(t, out.String(), expectedError.Error())
+			assert.Equal(t, `{"level":"ERROR","msg":"kneu token request failed","error":"dummy expectedError"}`+"\n", out.String())
 		})
 
 		t.Run("error_fail_to_get_user_me", func(t *testing.T) {
@@ -604,7 +608,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			out := &bytes.Buffer{}
 			controller := &ApiController{
-				out:         out,
+				log:         logging.NewWithoutTime(out),
 				config:      config,
 				oauthClient: oauthClient,
 				apiClientFactory: func(token string) kneu.ApiClientInterface {
@@ -637,7 +641,7 @@ func TestCompleteAuth(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 			assert.Contains(t, w.Body.String(), "Не вдалося завершити авторизацію")
 			assert.Contains(t, w.Body.String(), "Помилка отримання даних користувача")
-			assert.Contains(t, out.String(), expectedError.Error())
+			assert.Equal(t, `{"level":"ERROR","msg":"kneu user request failed","error":"dummy expectedError"}`+"\n", out.String())
 		})
 
 		t.Run("error_fail_finish_auth", func(t *testing.T) {
@@ -699,7 +703,7 @@ func TestCompleteAuth(t *testing.T) {
 			out := &bytes.Buffer{}
 
 			controller := &ApiController{
-				out:         out,
+				log:         logging.NewWithoutTime(out),
 				config:      config,
 				oauthClient: oauthClient,
 				writer:      writer,
@@ -733,7 +737,7 @@ func TestCompleteAuth(t *testing.T) {
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 			assert.Contains(t, w.Body.String(), "Не вдалося завершити авторизацію")
 			assert.Contains(t, w.Body.String(), "Помилка завершення авторизації")
-			assert.Contains(t, out.String(), writerError.Error())
+			assert.Equal(t, `{"level":"ERROR","msg":"login event write failed","error":"dummy error"}`+"\n", out.String())
 		})
 
 		t.Run("error_admin", func(t *testing.T) {
@@ -753,7 +757,7 @@ func TestCompleteAuth(t *testing.T) {
 			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
 
 			controller := &ApiController{
-				out:         &bytes.Buffer{},
+				log:         logging.NewWithoutTime(&bytes.Buffer{}),
 				config:      config,
 				oauthClient: oauthClient,
 				countCache:  NewCountCache(1),
@@ -829,7 +833,7 @@ func TestCompleteAdminAuth(t *testing.T) {
 		writer.On("WriteMessages", context.Background(), matchLoginMessage(expectedMessage, &codeHash)).Return(nil)
 
 		controller := &ApiController{
-			out:    &bytes.Buffer{},
+			log:    logging.NewWithoutTime(&bytes.Buffer{}),
 			writer: writer,
 			config: config,
 		}
@@ -866,7 +870,7 @@ func TestCompleteAdminAuth(t *testing.T) {
 		clientUserId := "999"
 
 		controller := &ApiController{
-			out:    &bytes.Buffer{},
+			log:    logging.NewWithoutTime(&bytes.Buffer{}),
 			config: config,
 		}
 
@@ -901,7 +905,7 @@ func TestCompleteAdminAuth(t *testing.T) {
 
 	t.Run("error_state", func(t *testing.T) {
 		controller := &ApiController{
-			out:    &bytes.Buffer{},
+			log:    logging.NewWithoutTime(&bytes.Buffer{}),
 			config: config,
 		}
 

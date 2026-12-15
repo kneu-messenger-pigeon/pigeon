@@ -35,7 +35,7 @@ func (controller *ApiController) confirmLoginPage(c *gin.Context, claims authori
 	qrSize, qrPath, err := qrCodePath(deepLink.String())
 	if err != nil {
 		// the button is enough on the device that has Telegram
-		_, _ = fmt.Fprintf(controller.out, "Failed to draw the QR code of the confirmation link: %v\n", err)
+		controller.log.Warn("qr code not drawn", "error", err)
 	}
 
 	nonce := newNonce()

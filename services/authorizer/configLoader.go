@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/joho/godotenv"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -23,6 +25,9 @@ type Config struct {
 	authStateLifetime time.Duration
 
 	appSecret string
+
+	// logLevel is the lowest level of the records the service writes: LOG_LEVEL, all of them by default.
+	logLevel slog.Level
 }
 
 func loadConfig(envFilename string) (Config, error) {
@@ -43,6 +48,11 @@ func loadConfig(envFilename string) (Config, error) {
 		return Config{}, errors.New(fmt.Sprintf("Wrong AUTH_STATE_LIFETIME %s", err))
 	}
 
+	logLevel, err := logging.ParseLevel(os.Getenv("LOG_LEVEL"))
+	if err != nil {
+		return Config{}, err
+	}
+
 	config := Config{
 		publicUrl:     strings.TrimRight(os.Getenv("AUTHORIZER_PUBLIC_URL"), "/"),
 		listenAddress: os.Getenv("LISTEN"),
@@ -56,6 +66,8 @@ func loadConfig(envFilename string) (Config, error) {
 		authStateLifetime: authStateLifetime,
 
 		appSecret: os.Getenv("APP_SECRET"),
+
+		logLevel: logLevel,
 	}
 
 	if config.publicUrl == "" {

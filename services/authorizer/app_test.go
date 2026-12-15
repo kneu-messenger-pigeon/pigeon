@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/stretchr/testify/assert"
 	"io"
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"testing"
 	"time"
@@ -71,8 +73,39 @@ func TestRunApp(t *testing.T) {
 
 		_, err := net.Dial("tcp", listen)
 		assert.Error(t, err, "the listener is not closed")
-		assert.Empty(t, out.String())
+		// JSON lines of all the levels: no LOG_LEVEL is set
+		assert.Regexp(t,
+			`^\{"time":"[^"]+","level":"INFO","msg":"server started","address":"`+regexp.QuoteMeta(listen)+`"\}\n`+
+				`\{"time":"[^"]+","level":"INFO","msg":"server stopped","took":"[0-9.]+m?s"\}\n$`,
+			out.String(),
+		)
 		assert.Equal(t, "authorizer", victoriametricsinit.LastInstance)
+	})
+
+	t.Run("LOG_LEVEL above INFO", func(t *testing.T) {
+		listen := freeAddress(t)
+		setRunAppEnv(t, listen)
+		t.Setenv("LOG_LEVEL", "warn")
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		var out bytes.Buffer
+
+		err := runApp(ctx, &out)
+
+		assert.NoError(t, err)
+		assert.Empty(t, out.String(), "the start and the stop are INFO records")
+	})
+
+	t.Run("wrong LOG_LEVEL", func(t *testing.T) {
+		setRunAppEnv(t, freeAddress(t))
+		t.Setenv("LOG_LEVEL", "verbose")
+
+		var out bytes.Buffer
+		err := runApp(context.Background(), &out)
+
+		assert.EqualError(t, err, `LOG_LEVEL "verbose": expected debug, info, warn or error`)
+		assert.Empty(t, out.String())
 	})
 
 	t.Run("address in use", func(t *testing.T) {
@@ -128,7 +161,7 @@ func TestServe(t *testing.T) {
 		assert.NoError(t, err)
 		served := make(chan error, 1)
 		go func() {
-			served <- serve(ctx, out, listener, handler)
+			served <- serve(ctx, logging.NewWithoutTime(out), listener, handler)
 		}()
 		return listener.Addr().String(), served
 	}
@@ -180,7 +213,11 @@ func TestServe(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("serve has not returned after the request finished")
 		}
-		assert.Empty(t, out.String())
+		assert.Regexp(t,
+			`^\{"level":"INFO","msg":"server started","address":"`+regexp.QuoteMeta(address)+`"\}\n`+
+				`\{"level":"INFO","msg":"server stopped","took":"[0-9.]+m?s"\}\n$`,
+			out.String(),
+		)
 	})
 
 	t.Run("a request still in progress after the timeout is cut", func(t *testing.T) {
@@ -211,7 +248,12 @@ func TestServe(t *testing.T) {
 		case <-time.After(10 * time.Second):
 			t.Fatal("serve has not returned after the shutdown timeout")
 		}
-		assert.Equal(t, "Requests still in progress after 20ms are cut: context deadline exceeded\n", out.String())
+		assert.Regexp(t,
+			`^\{"level":"INFO","msg":"server started","address":"`+regexp.QuoteMeta(address)+`"\}\n`+
+				`\{"level":"ERROR","msg":"requests in progress cut","timeout":"20ms","error":"context deadline exceeded"\}\n`+
+				`\{"level":"INFO","msg":"server stopped","took":"[0-9.]+m?s"\}\n$`,
+			out.String(),
+		)
 	})
 
 	t.Run("listener fails", func(t *testing.T) {
@@ -219,9 +261,11 @@ func TestServe(t *testing.T) {
 		assert.NoError(t, err)
 		_ = listener.Close()
 
-		err = serve(context.Background(), &bytes.Buffer{}, listener, http.NotFoundHandler())
+		out := &bytes.Buffer{}
+		err = serve(context.Background(), logging.NewWithoutTime(out), listener, http.NotFoundHandler())
 
 		assert.ErrorIs(t, err, net.ErrClosed)
+		assert.Equal(t, `{"level":"INFO","msg":"server started","address":"`+listener.Addr().String()+`"}`+"\n", out.String())
 	})
 }
 
@@ -247,7 +291,7 @@ func TestHandleExitError(t *testing.T) {
 			if err == nil {
 				assert.Empty(t, out.String(), "Error is not empty")
 			} else {
-				assert.Contains(t, out.String(), err.Error(), "error output hasn't error description")
+				assert.Regexp(t, `^\{"time":"[^"]+","level":"ERROR","msg":"service failed","error":"dummy error"\}\n$`, out.String())
 			}
 		}
 	})

@@ -5,10 +5,9 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"html"
 	"html/template"
-	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -28,7 +27,7 @@ const adminUserid = 1
 var templates embed.FS
 
 type ApiController struct {
-	out              io.Writer
+	log              *slog.Logger
 	config           Config
 	writer           events.WriterInterface
 	oauthClient      kneu.OauthClientInterface
@@ -120,7 +119,7 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 		return
 	} else if err != nil {
 		controller.errorResponse(c, "Некорректне посилання для авторизації через сайт КНЕУ. Отримайте нове посилання надіславши боту команду /start")
-		fmt.Fprintf(controller.out, "Failed to parse state: %s\n", err.Error())
+		controller.log.Warn("state parse failed", "error", err)
 		authErrorWrongStateTotal.Inc()
 		return
 	}
@@ -138,7 +137,7 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 
 	tokenResponse, err = controller.oauthClient.GetOauthToken(controller.oauthRedirectUrl, code)
 	if err != nil {
-		fmt.Fprintf(controller.out, "Failed to get token: %s\n", err.Error())
+		controller.log.Error("kneu token request failed", "error", err)
 		controller.errorResponse(c, "Помилка отримання токена")
 		authErrorFailGetTokenTotal.Inc()
 		return
@@ -154,7 +153,7 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 
 	userMeResponse, err = controller.apiClientFactory(tokenResponse.AccessToken).GetUserMe()
 	if err != nil {
-		fmt.Fprintf(controller.out, "Failed to get user me: %s\n", err.Error())
+		controller.log.Error("kneu user request failed", "error", err)
 		controller.errorResponse(c, "Помилка отримання даних користувача")
 		authErrorFailGetUserTotal.Inc()
 		return
@@ -174,7 +173,7 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 	})
 
 	if err != nil {
-		fmt.Fprintf(controller.out, "Failed to auth user: %s\n", err.Error())
+		controller.log.Error("login event write failed", "error", err)
 		controller.errorResponse(c, "Помилка завершення авторизації")
 		authErrorFailFinishAuthTotal.Inc()
 		return

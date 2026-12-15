@@ -9,11 +9,38 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
+
+// captureStdout makes a file os.Stdout, where main() writes its records, until the test ends, and returns a
+// function that reads what was written to it.
+func captureStdout(t *testing.T) func() string {
+	file, err := os.CreateTemp(t.TempDir(), "stdout")
+	assert.NoError(t, err)
+	origStdout := os.Stdout
+	os.Stdout = file
+	t.Cleanup(func() {
+		os.Stdout = origStdout
+		_ = file.Close()
+	})
+	return func() string {
+		content, err := os.ReadFile(file.Name())
+		assert.NoError(t, err)
+		return string(content)
+	}
+}
+
+// startedRecord is the pattern of the first record of main(): the configuration, with the ping URL redacted.
+func startedRecord(composeProjectName string, pingHost string, ignoreServices string, interval string) string {
+	return `\{"time":"[^"]+","level":"INFO","msg":"started","compose_project_name":"` + regexp.QuoteMeta(composeProjectName) +
+		`","ping_url":"https://` + regexp.QuoteMeta(pingHost) + `/…","ignore_services":"` + regexp.QuoteMeta(ignoreServices) +
+		`","interval":"` + interval + `","error_threshold":0\}\n`
+}
 
 // runMain runs main() until it has sent the given number of pings. main() checks
 // the containers and pings in a loop until SIGINT. Sent on a timer, the signal could
@@ -77,8 +104,23 @@ func TestMainFunc(t *testing.T) {
 
 	t.Run("Wrong docker host", func(t *testing.T) {
 		t.Setenv("DOCKER_HOST", "wronghost")
+		t.Setenv("COMPOSE_PROJECT_NAME", "test-wrong-host")
+		t.Setenv("HEALTHCHECK_PING_URL", "https://mock-healthcheck.io/wrong-host/")
+		stdout := captureStdout(t)
 		defer func() {
 			assert.NotNil(t, recover())
+			assert.Regexp(t, `^`+startedRecord("test-wrong-host", "mock-healthcheck.io", "", "1m0s")+`$`, stdout())
+		}()
+		main()
+	})
+
+	t.Run("Wrong LOG_LEVEL", func(t *testing.T) {
+		t.Setenv("LOG_LEVEL", "verbose")
+		stdout := captureStdout(t)
+		defer func() {
+			err, _ := recover().(error)
+			assert.EqualError(t, err, `LOG_LEVEL "verbose": expected debug, info, warn or error`)
+			assert.Empty(t, stdout())
 		}()
 		main()
 	})
@@ -92,10 +134,12 @@ func TestMainFunc(t *testing.T) {
 			BodyString("alpine-unhealthy").
 			Reply(200)
 		defer gock.Off()
+		stdout := captureStdout(t)
 
 		runWithDockerCompose(t, "unhealthy")
 
 		assert.True(t, gock.IsDone())
+		assert.Regexp(t, `^`+startedRecord("test-unhealthy", "mock-healthcheck.io", "", "1m0s")+`$`, stdout())
 	})
 
 	t.Run("Healthy", func(t *testing.T) {
@@ -108,10 +152,12 @@ func TestMainFunc(t *testing.T) {
 		defer gock.Off()
 
 		t.Setenv("HEALTHCHECK_PING_URL", mockHealthCheckIo)
+		stdout := captureStdout(t)
 
 		runWithDockerCompose(t, "healthy")
 
 		assert.True(t, gock.IsDone())
+		assert.Regexp(t, `^`+startedRecord("test-healthy", "mock-healthcheck.io", "", "1m0s")+`$`, stdout())
 	})
 
 	t.Run("Exited", func(t *testing.T) {
@@ -125,10 +171,12 @@ func TestMainFunc(t *testing.T) {
 
 		t.Setenv("HEALTHCHECK_PING_URL", mockHealthCheckIo)
 		t.Setenv("IGNORE_SERVICES", "alpine-unhealthy")
+		stdout := captureStdout(t)
 
 		runWithDockerCompose(t, "exited")
 
 		assert.True(t, gock.IsDone())
+		assert.Regexp(t, `^`+startedRecord("test-exited", "mock-healthcheck.io", "alpine-unhealthy", "1m0s")+`$`, stdout())
 	})
 
 	t.Run("Loop-and-empty-services", func(t *testing.T) {
@@ -144,9 +192,13 @@ func TestMainFunc(t *testing.T) {
 		t.Setenv("COMPOSE_PROJECT_NAME", "test-loop")
 		t.Setenv("HEALTHCHECK_PING_URL", mockHealthCheckIo)
 		t.Setenv("INTERVAL", "2")
+		stdout := captureStdout(t)
 
 		runMain(2)
 		assert.True(t, gock.IsDone())
+		// the ping fails, and its error does not name the key of the check
+		pingFailed := `\{"time":"[^"]+","level":"ERROR","msg":"ping failed","error":"Post \\"https://mock-healthcheck.io/…\\": error"\}\n`
+		assert.Regexp(t, `^`+startedRecord("test-loop", "mock-healthcheck.io", "", "2s")+pingFailed+pingFailed+`$`, stdout())
 	})
 
 	t.Run("Docker error", func(t *testing.T) {
@@ -163,10 +215,47 @@ func TestMainFunc(t *testing.T) {
 		t.Setenv("COMPOSE_PROJECT_NAME", "test-docker-error")
 		t.Setenv("HEALTHCHECK_PING_URL", mockHealthCheckIo)
 		t.Setenv("INTERVAL", "10")
+		// the records of the levels below ERROR are left out: the one of the start
+		t.Setenv("LOG_LEVEL", "error")
+		stdout := captureStdout(t)
 
 		runMain(1)
 		assert.True(t, gock.IsDone())
+		assert.Regexp(t, `^`+containersListFailedRecord("ERROR", 1)+`$`, stdout())
 	})
+
+	t.Run("Docker error below ERROR_THRESHOLD", func(t *testing.T) {
+		t.Setenv("DOCKER_HOST", "tcp://docker-host:2376")
+
+		mockHealthCheckIo := "https://mock-healthcheck.io/docker-error-threshold"
+		gock.New(mockHealthCheckIo).
+			Post("/fail").
+			Times(1).
+			BodyString("^failed to connect to the docker API at tcp://docker-host:2376: .*").
+			Reply(200)
+		defer gock.Off()
+
+		t.Setenv("COMPOSE_PROJECT_NAME", "test-docker-error-threshold")
+		t.Setenv("HEALTHCHECK_PING_URL", mockHealthCheckIo)
+		t.Setenv("INTERVAL", "1")
+		// the first failed list holds back the fail ping, the second sends it
+		t.Setenv("ERROR_THRESHOLD", "2")
+		// the record of the start is left out, the WARN one is not
+		t.Setenv("LOG_LEVEL", "warn")
+		stdout := captureStdout(t)
+
+		runMain(1)
+		assert.True(t, gock.IsDone())
+		// one record for each failed list, and none for the ping: the error of the list is not written twice
+		assert.Regexp(t, `^`+containersListFailedRecord("WARN", 1)+containersListFailedRecord("ERROR", 2)+`$`, stdout())
+	})
+}
+
+// containersListFailedRecord is the pattern of the record of a list of the containers that failed because the
+// Docker API at tcp://docker-host:2376 does not answer.
+func containersListFailedRecord(level string, failures int) string {
+	return `\{"time":"[^"]+","level":"` + level + `","msg":"containers list failed","failures":` + strconv.Itoa(failures) +
+		`,"error":"failed to connect to the docker API at tcp://docker-host:2376: [^\n]+"\}\n`
 }
 
 func TestRedactPingUrl(t *testing.T) {

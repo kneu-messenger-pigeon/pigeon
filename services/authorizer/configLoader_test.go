@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/stretchr/testify/assert"
+	"log/slog"
 	"os"
 	"strconv"
 	"testing"
@@ -22,6 +23,8 @@ var expectedConfig = Config{
 	authStateLifetime: time.Minute * 20,
 
 	appSecret: "test_Secret_test123",
+
+	logLevel: slog.LevelDebug,
 }
 
 func TestLoadConfigFromEnvVars(t *testing.T) {
@@ -264,6 +267,22 @@ func TestLoadConfigFromEnvVars(t *testing.T) {
 			assert.Empty(t, config.jwtSecretKey)
 		})
 	}
+
+	t.Run("LOG_LEVEL", func(t *testing.T) {
+		setRunAppEnv(t, expectedConfig.listenAddress)
+		t.Setenv("LOG_LEVEL", "warn")
+
+		config, err := loadConfig("")
+
+		assert.NoError(t, err)
+		assert.Equal(t, slog.LevelWarn, config.logLevel)
+
+		t.Setenv("LOG_LEVEL", "verbose")
+		config, err = loadConfig("")
+
+		assert.EqualError(t, err, `LOG_LEVEL "verbose": expected debug, info, warn or error`)
+		assert.Equal(t, Config{}, config)
+	})
 
 	t.Run("NotExistConfigFile", func(t *testing.T) {
 		_ = os.Setenv("AUTHORIZER_PUBLIC_URL", "")

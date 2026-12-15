@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -22,8 +24,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 	defer stop()
 
+	// a wrong LOG_LEVEL stops it, as a wrong DOCKER_HOST does
+	logLevel, err := logging.ParseLevel(os.Getenv("LOG_LEVEL"))
+	if err != nil {
+		panic(err)
+	}
+	log := logging.New(os.Stdout, logLevel)
+
 	composeProjectName := os.Getenv("COMPOSE_PROJECT_NAME")
-	_, _ = fmt.Fprintln(os.Stdout, "COMPOSE_PROJECT_NAME: "+composeProjectName)
 
 	timeInterval, _ := strconv.Atoi(os.Getenv("INTERVAL"))
 	if timeInterval <= 0 {
@@ -34,12 +42,17 @@ func main() {
 	healthCheckSuccessPingUrl := os.Getenv("HEALTHCHECK_PING_URL")
 	healthCheckErrorPingUrl := strings.TrimRight(healthCheckSuccessPingUrl, "/") + "/fail"
 
-	_, _ = fmt.Fprintln(os.Stdout, "HEALTHCHECK_PING_URL: "+redactPingUrl(healthCheckSuccessPingUrl))
-
 	ignoreServices := parseIgnoreServices(os.Getenv("IGNORE_SERVICES"))
-	_, _ = fmt.Fprintln(os.Stdout, "IGNORE_SERVICES: "+strings.Join(ignoreServices, ", "))
 
 	errorThreshold, _ := strconv.Atoi(os.Getenv("ERROR_THRESHOLD"))
+
+	log.Info("started",
+		"compose_project_name", composeProjectName,
+		"ping_url", redactPingUrl(healthCheckSuccessPingUrl),
+		"ignore_services", strings.Join(ignoreServices, ", "),
+		"interval", (time.Duration(timeInterval) * time.Second).String(),
+		"error_threshold", errorThreshold,
+	)
 
 	httpClient := &http.Client{
 		Timeout: time.Second * 5,
@@ -84,15 +97,22 @@ func main() {
 			}
 		}
 
-		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
-		}
-
+		// the error of the ping only: the one of the list has a record of its own
+		var pingErr error
 		if err == nil && len(runningServices) > 0 && len(unhealthyServices) == 0 && len(exitedServices) == 0 {
 			errorCount = 0
-			err = ping(httpClient, healthCheckSuccessPingUrl, strings.Join(runningServices, "\n"))
+			pingErr = ping(httpClient, healthCheckSuccessPingUrl, strings.Join(runningServices, "\n"))
 		} else {
 			errorCount++
+
+			if err != nil {
+				// below ERROR_THRESHOLD the fail ping is held back, and the next tick lists the containers again
+				level := slog.LevelWarn
+				if errorCount >= errorThreshold {
+					level = slog.LevelError
+				}
+				log.Log(ctx, level, "containers list failed", "failures", errorCount, "error", err)
+			}
 
 			errorString = fmt.Sprintf("%v", err) + "\n" +
 				strings.Join(exitedServices, "\n") + "\n" +
@@ -104,12 +124,12 @@ func main() {
 			)
 
 			if errorCount >= errorThreshold {
-				err = ping(httpClient, healthCheckErrorPingUrl, errorString)
+				pingErr = ping(httpClient, healthCheckErrorPingUrl, errorString)
 			}
 		}
 
-		if err != nil {
-			_, _ = fmt.Fprintln(os.Stderr, err)
+		if pingErr != nil {
+			log.Error("ping failed", "error", pingErr)
 		}
 
 		select {
@@ -122,7 +142,7 @@ func main() {
 }
 
 // ping posts body to pingUrl. It closes the response: an unclosed body keeps its connection, and the goroutines
-// of the connection, open for good. Its error, which is printed, names the URL without its path.
+// of the connection, open for good. Its error, which is logged, names the URL without its path.
 func ping(client *http.Client, pingUrl string, body string) error {
 	response, err := client.Post(pingUrl, contentType, strings.NewReader(body))
 	if err == nil {

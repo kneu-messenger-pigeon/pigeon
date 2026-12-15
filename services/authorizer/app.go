@@ -2,13 +2,14 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"github.com/berejant/go-kneu"
 	"github.com/gin-gonic/gin"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/segmentio/kafka-go"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -22,7 +23,7 @@ const ExitCodeMainError = 1
 var shutdownTimeout = 20 * time.Second
 
 // runApp serves the authorizer until ctx is done, then lets the requests in progress finish
-// and closes the writer, which writes the events they gave it.
+// and closes the writer, which writes the events they gave it. It logs to out, from the level of LOG_LEVEL.
 func runApp(ctx context.Context, out io.Writer) error {
 	envFilename := ""
 	if _, err := os.Stat(".env"); err == nil {
@@ -33,6 +34,7 @@ func runApp(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
+	log := logging.New(out, config.logLevel)
 
 	// listen before anything starts: a wrong LISTEN fails at once
 	listener, err := net.Listen("tcp", config.listenAddress)
@@ -54,7 +56,7 @@ func runApp(ctx context.Context, out io.Writer) error {
 	defer writer.Close()
 
 	apiController := &ApiController{
-		out:    out,
+		log:    log,
 		config: config,
 		writer: writer,
 		oauthClient: &kneu.OauthClient{
@@ -74,15 +76,17 @@ func runApp(ctx context.Context, out io.Writer) error {
 
 	apiController.apiClientFactory("test")
 
-	return serve(ctx, out, listener, apiController.setupRouter())
+	return serve(ctx, log, listener, apiController.setupRouter())
 }
 
 // serve answers on listener until ctx is done, then lets the requests in progress finish within
 // shutdownTimeout. It returns the error of the server, which closes listener; after ctx is done,
-// requests still in progress after shutdownTimeout are not a failure: they are cut when the process exits.
-func serve(ctx context.Context, out io.Writer, listener net.Listener, handler http.Handler) error {
+// requests still in progress after shutdownTimeout do not fail it: they are cut when the process exits, an
+// ERROR record since a login among them is lost. Its start and its stop are INFO records.
+func serve(ctx context.Context, log *slog.Logger, listener net.Listener, handler http.Handler) error {
 	server := &http.Server{Handler: handler}
 
+	log.Info("server started", "address", listener.Addr().String())
 	served := make(chan error, 1)
 	go func() {
 		served <- server.Serve(listener)
@@ -94,21 +98,21 @@ func serve(ctx context.Context, out io.Writer, listener net.Listener, handler ht
 	case <-ctx.Done():
 	}
 
+	startTime := time.Now()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		_, _ = fmt.Fprintf(out, "Requests still in progress after %s are cut: %v\n", shutdownTimeout, err)
+		log.Error("requests in progress cut", "timeout", shutdownTimeout.String(), "error", err)
 	}
 	<-served // http.ErrServerClosed, once Shutdown is called
+	log.Info("server stopped", "took", time.Since(startTime).Round(time.Millisecond).String())
 	return nil
 }
 
+// handleExitError logs the error that runApp returned, as a record of its own, and returns the exit code.
 func handleExitError(errStream io.Writer, err error) int {
 	if err != nil {
-		_, _ = fmt.Fprintln(errStream, err)
-	}
-
-	if err != nil {
+		logging.New(errStream, slog.LevelDebug).Error("service failed", "error", err)
 		return ExitCodeMainError
 	}
 
