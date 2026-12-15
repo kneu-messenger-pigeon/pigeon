@@ -1,7 +1,7 @@
 name: Release
 
 # On push to main: tests the module, then builds and pushes the images of build/images whose
-# build inputs the push changed (see build/images.sh).
+# build inputs changed since the last Release of a push that succeeded (see build/images.sh).
 #
 # The images are tagged with the branch name, main on main. On main, pigeon-deploy is then
 # dispatched image-built to test and deploy them, after the browser tests when what they test
@@ -32,6 +32,10 @@ jobs:
   images:
     name: Find the images to build
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # gh run list: the last Release that succeeded
+      actions: read
     outputs:
       names: ${{ steps.images.outputs.names }}
       matrix: ${{ steps.images.outputs.matrix }}
@@ -39,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # build/images.sh compares the push with the commit before it
+          # build/images.sh compares the push with the commit of the last Release that succeeded
           fetch-depth: 0
 
       - name: Set up Go
@@ -50,14 +54,31 @@ jobs:
           # nothing here is worth caching: go list only reads the modules, downloaded in seconds
           cache: false
 
+      # The commit to compare the push with: that of the last Release of a push to main that
+      # succeeded, not the commit before the push. GitHub keeps one run of the group release waiting
+      # and cancels the run that waited before it, so the push before may never have been built;
+      # and a Release that failed left images unbuilt or undeployed. With no such Release, or when
+      # GitHub does not answer, build/images.sh builds every image.
+      - name: Find the last released commit
+        id: base
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yaml --branch main \
+            --event push --status success --limit 1 --json headSha --jq '.[0].headSha // ""') ||
+            base=
+          echo "Compare with: ${base:-nothing, all the images}"
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
       - name: Find the images
         id: images
         env:
           IMAGES: ${{ inputs.images }}
-          BEFORE: ${{ github.event.before }}
+          BASE: ${{ steps.base.outputs.sha }}
         run: |
           if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
-            names=$(build/images.sh changed "$BEFORE")
+            names=$(build/images.sh changed "$BASE")
           elif [ "$IMAGES" = all ]; then
             names=$(build/images.sh list)
           else
@@ -76,12 +97,12 @@ jobs:
       - name: Find whether to run the browser tests
         id: browser-tests
         env:
-          BEFORE: ${{ github.event.before }}
+          BASE: ${{ steps.base.outputs.sha }}
         run: |
           run=false
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null ||
-              git diff --name-only --no-renames "$BEFORE" HEAD -- \
+            if ! git cat-file -e "$BASE^{commit}" 2>/dev/null ||
+              git diff --name-only --no-renames "$BASE" HEAD -- \
                 pkg/dekanatevents testing/realtime-capture-browser-integration-tests |
               grep -qvE '(/README\.md|_test\.go)$'; then
               run=true
