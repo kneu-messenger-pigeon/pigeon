@@ -53,8 +53,9 @@ jobs:
       - name: Set timezone
         run: sudo timedatectl set-timezone "Europe/Kyiv"
 
+      # proxy.golang.org sometimes resets a download (stream error INTERNAL_ERROR): try 3 times
       - name: Go module download
-        run: go mod download
+        run: go mod download || { sleep 10; go mod download; } || { sleep 30; go mod download; }
 
       - name: Vet
         run: go vet -tags test ./...

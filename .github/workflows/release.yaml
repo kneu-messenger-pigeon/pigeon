@@ -196,9 +196,11 @@ jobs:
     # After the browser tests when they run, whatever their result: they and the integration test
     # of pigeon-deploy share the SQS queue of realtime events, so they cannot run at the same time.
     needs: [images, build, browser-tests]
-    # pigeon-deploy takes the digests of all the images, so one dispatch covers every image built
+    # pigeon-deploy takes the digests of all the images, so one dispatch covers every image built.
+    # Only when every image of the push was built: with one that failed, the dispatch would deploy
+    # the others with it left on its old image. Re-running the failed build dispatches them all.
     if: >-
-      ${{ !cancelled() && needs.build.result != 'skipped' && github.ref == 'refs/heads/main' }}
+      ${{ !cancelled() && needs.build.result == 'success' && github.ref == 'refs/heads/main' }}
     # TOKEN_TO_RUN_GITHUB_ACTION is a secret of the environment release, which only main may use
     # (Settings > Environments): the PAT may bypass the rulesets, so no other branch may read it
     environment: release
