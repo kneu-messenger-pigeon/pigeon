@@ -9,6 +9,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient"
 	scoreMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient/mocks"
@@ -17,7 +18,6 @@ import (
 	"github.com/stretchr/testify/mock"
 	"net/http"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
 )
@@ -121,7 +121,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		messageIdStorage.On("Set", event.StudentId, event.LessonId, chatIds[1], expectedMessageIds[1]).Return()
 
 		handler := ScoreChangedEventHandler{
-			out:                          &bytes.Buffer{},
+			log:                          logging.NewWithoutTime(&bytes.Buffer{}),
 			debugLogger:                  &DebugLogger{},
 			repository:                   userRepository,
 			scoreClient:                  scoreClient,
@@ -244,12 +244,12 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			Once().Return(nil, expectedMessageId)
 
 		handler := ScoreChangedEventHandler{
-			out:         &bytes.Buffer{},
+			log:         logging.NewWithoutTime(&bytes.Buffer{}),
 			debugLogger: &DebugLogger{},
 			repository:  userRepository,
 			scoreClient: scoreClient,
 			scoreChangedEventComposer: &ScoreChangeEventComposer{
-				out:           &bytes.Buffer{},
+				log:           logging.NewWithoutTime(&bytes.Buffer{}),
 				redis:         redisClient,
 				storageExpire: time.Minute * 5,
 			},
@@ -356,7 +356,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			})
 
 		handler := ScoreChangedEventHandler{
-			out:                          &bytes.Buffer{},
+			log:                          logging.NewWithoutTime(&bytes.Buffer{}),
 			debugLogger:                  &DebugLogger{},
 			repository:                   userRepository,
 			scoreClient:                  scoreClient,
@@ -470,7 +470,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		messageIdStorage.On("Set", event.StudentId, event.LessonId, chatIds[1], "").Return()
 
 		handler := ScoreChangedEventHandler{
-			out:                          &bytes.Buffer{},
+			log:                          logging.NewWithoutTime(&bytes.Buffer{}),
 			debugLogger:                  &DebugLogger{},
 			repository:                   userRepository,
 			scoreClient:                  scoreClient,
@@ -594,9 +594,10 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		clientController.On("ScoreChangedAction", chatIds[2], "", &disciplineScore, previousScore).
 			Return(expectedError, "")
 
+		log := logging.NewWithoutTime(out)
 		handler := ScoreChangedEventHandler{
-			out:                          out,
-			debugLogger:                  &DebugLogger{},
+			log:                          log,
+			debugLogger:                  &DebugLogger{log: log, enabled: true},
 			repository:                   userRepository,
 			scoreClient:                  scoreClient,
 			scoreChangedEventComposer:    scoreChangeEventComposer,
@@ -612,8 +613,25 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		// wait for async coroutine call
 		waitClosed(t, handlerDone)
 
-		assert.Contains(t, out.String(), expectedError.Error())
-		assert.Equal(t, 2, strings.Count(out.String(), expectedError.Error()))
+		// the DEBUG records of the debug logger, around the failed sends
+		ids := `"lesson_id":150,"student_id":123`
+		failed := func(chatId string) string {
+			return `{"level":"ERROR","msg":"score change send failed",` + ids + `,"chat_id":"` + chatId + `",` +
+				`"error":"test expected error"}` + "\n"
+		}
+		assert.Equal(
+			t,
+			`{"level":"DEBUG","msg":"score change received",`+ids+`,"chat_ids":["test-chat-id-1","test-chat-id-2","test-chat-id-3"]}`+"\n"+
+				`{"level":"DEBUG","msg":"score lock taken",`+ids+`}`+"\n"+
+				`{"level":"DEBUG","msg":"score change composed",`+ids+`,"first_score":2.5,"second_score":null,`+
+				`"previous_first_score":null,"previous_second_score":null}`+"\n"+
+				failed("test-chat-id-1")+
+				`{"level":"DEBUG","msg":"saving score message id",`+ids+`,"chat_id":"test-chat-id-1","message_id":"chat-message-id-1"}`+"\n"+
+				`{"level":"DEBUG","msg":"score change sent",`+ids+`,"chat_id":"test-chat-id-2","message_id":"chat-message-id-2"}`+"\n"+
+				`{"level":"DEBUG","msg":"saving score message id",`+ids+`,"chat_id":"test-chat-id-2","message_id":"chat-message-id-2"}`+"\n"+
+				failed("test-chat-id-3"),
+			out.String(),
+		)
 		messageIdStorage.AssertNotCalled(t, "Set", event.StudentId, event.LessonId, chatIds[2], expectedMessageIds[2])
 	})
 
@@ -662,7 +680,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 				scoreChangeEventComposer.On("SavePreviousScore", event).Return()
 
 				handler := ScoreChangedEventHandler{
-					out:                       &bytes.Buffer{},
+					log:                       logging.NewWithoutTime(&bytes.Buffer{}),
 					debugLogger:               &DebugLogger{},
 					repository:                userRepository,
 					scoreClient:               scoreClient,
@@ -700,7 +718,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		userRepository.On("GetClientUserIds", event.StudentId).Return([]string{})
 
 		handler := ScoreChangedEventHandler{
-			out:         &bytes.Buffer{},
+			log:         logging.NewWithoutTime(&bytes.Buffer{}),
 			debugLogger: &DebugLogger{},
 			repository:  userRepository,
 			serviceContainer: &ServiceContainer{
@@ -713,7 +731,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 
 	t.Run("success_no_service_container", func(t *testing.T) {
 		handler := ScoreChangedEventHandler{
-			out:              &bytes.Buffer{},
+			log:              logging.NewWithoutTime(&bytes.Buffer{}),
 			debugLogger:      &DebugLogger{},
 			serviceContainer: &ServiceContainer{},
 		}
@@ -796,7 +814,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		clientController := mocks.NewClientControllerInterface(t)
 
 		handler := ScoreChangedEventHandler{
-			out:                          &bytes.Buffer{},
+			log:                          logging.NewWithoutTime(&bytes.Buffer{}),
 			debugLogger:                  &DebugLogger{},
 			repository:                   userRepository,
 			scoreClient:                  scoreClient,
@@ -954,12 +972,12 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 			Return(nil, createdMessageIds[1])
 
 		handler := ScoreChangedEventHandler{
-			out:         &bytes.Buffer{},
+			log:         logging.NewWithoutTime(&bytes.Buffer{}),
 			debugLogger: &DebugLogger{},
 			repository:  userRepository,
 			scoreClient: scoreClient,
 			scoreChangedEventComposer: &ScoreChangeEventComposer{
-				out:           &bytes.Buffer{},
+				log:           logging.NewWithoutTime(&bytes.Buffer{}),
 				redis:         redisClient,
 				storageExpire: time.Minute * 5,
 			},
@@ -968,7 +986,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 				storageExpire: time.Minute,
 			},
 			scoreChangedMessageIdStorage: &ScoreChangedMessageIdStorage{
-				out:           &bytes.Buffer{},
+				log:           logging.NewWithoutTime(&bytes.Buffer{}),
 				redis:         redisClient,
 				storageExpire: time.Minute,
 			},

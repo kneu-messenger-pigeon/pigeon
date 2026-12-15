@@ -2,8 +2,7 @@ package clientframework
 
 import (
 	"context"
-	"fmt"
-	"io"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -13,12 +12,15 @@ import (
 var shutdownTimeout = 20 * time.Second
 
 type Executor struct {
-	out              io.Writer
+	log              *slog.Logger
 	serviceContainer *ServiceContainer
 }
 
 // Execute runs the components of the client until ctx is done, waits for them for shutdownTimeout at most,
 // then saves Redis and closes the clients of the container.
+//
+// It logs a failed ping of Redis at the start (WARN: each call to Redis fails until it is up), and the
+// components it gave up waiting for and a failed close of the clients (ERROR).
 //
 // The Kafka consumers and the delayed deleter call the messenger through the client controller, so the
 // controller is stopped after them: stopping it must not cut the messages they are sending or deleting.
@@ -26,7 +28,7 @@ func (executor *Executor) Execute(ctx context.Context) {
 	container := executor.serviceContainer
 	_, err := container.UserRepository.redis.Ping(context.Background()).Result()
 	if err != nil {
-		_, _ = fmt.Fprintf(executor.out, "Failed to connect to redisClient: %s\n", err.Error())
+		executor.log.Warn("redis ping failed", "error", err)
 	}
 
 	controllerCtx, stopController := context.WithCancel(context.WithoutCancel(ctx))
@@ -52,12 +54,12 @@ func (executor *Executor) Execute(ctx context.Context) {
 	stopped := waitUntil(deadline, wg)
 	stopController()
 	if !waitUntil(deadline, controller) || !stopped {
-		_, _ = fmt.Fprintf(executor.out, "Components still running after %s: exit anyway\n", shutdownTimeout)
+		executor.log.Error("components still running, exit anyway", "waited", shutdownTimeout.String())
 	}
 
 	container.UserRepository.redis.Save(context.Background())
 	if err = container.Close(); err != nil {
-		_, _ = fmt.Fprintf(executor.out, "Failed to close the clients: %v\n", err)
+		executor.log.Error("clients close failed", "error", err)
 	}
 }
 

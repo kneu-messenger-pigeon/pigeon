@@ -1,7 +1,6 @@
 package clientframework
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"github.com/alicebob/miniredis/v2"
@@ -31,7 +30,6 @@ func TestUserRepository_SaveUser(t *testing.T) {
 		studentSerialized, _ := proto.Marshal(&student)
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 
@@ -79,7 +77,6 @@ func TestUserRepository_SaveUser(t *testing.T) {
 		studentSerialized, _ := proto.Marshal(&student)
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 		previousStudentKey := userRepository.getStudentKey(previousStudent.Id)
@@ -128,7 +125,6 @@ func TestUserRepository_SaveUser(t *testing.T) {
 		previousStudentSerialized, _ := proto.Marshal(&previousStudent)
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 		previousStudentKey := userRepository.getStudentKey(previousStudent.Id)
@@ -166,7 +162,6 @@ func TestUserRepository_SaveUser(t *testing.T) {
 		studentSerialized, _ := proto.Marshal(&student)
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 		studentKey := userRepository.getStudentKey(student.Id)
@@ -210,7 +205,6 @@ func TestUserRepository_SaveUser(t *testing.T) {
 		emptyStudent := &models.Student{}
 
 		userRepository := UserRepository{
-			out: &bytes.Buffer{},
 			redis: redis.NewClient(&redis.Options{
 				Network: "tcp",
 				Addr:    miniredis.RunT(t).Addr(),
@@ -286,7 +280,6 @@ func TestUserRepository_GetStudent(t *testing.T) {
 		redisMock.MatchExpectationsInOrder(true)
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 		clientUserKey := userRepository.getClientUserKey(clientUserId)
@@ -304,7 +297,6 @@ func TestUserRepository_GetStudent(t *testing.T) {
 		redisMock.MatchExpectationsInOrder(true)
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 
@@ -332,7 +324,6 @@ func TestUserRepository_Commit(t *testing.T) {
 		redisMock.ExpectBgSave().SetVal("OK")
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 
@@ -347,7 +338,6 @@ func TestUserRepository_Commit(t *testing.T) {
 		redisMock.ExpectBgSave().SetErr(errors.New(RedisBackgroundSaveInProgress))
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 
@@ -364,7 +354,6 @@ func TestUserRepository_Commit(t *testing.T) {
 		redisMock.ExpectBgSave().SetErr(expectedError)
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 
@@ -393,7 +382,6 @@ func TestUserRepository_GetClientUserIds(t *testing.T) {
 		}
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 		redisMock.ExpectSMembers(
@@ -414,7 +402,6 @@ func TestUserRepository_GetClientUserIds(t *testing.T) {
 		redisMock.ExpectSMembers("100").RedisNil()
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 
@@ -452,7 +439,6 @@ func TestUserRepository_GetUserCount(t *testing.T) {
 		redisMock.ExpectScan(nextCursor, match, UserScanBatchSize).SetVal(returnKeysBatch2, 0)
 
 		userRepository := UserRepository{
-			out:   &bytes.Buffer{},
 			redis: redisClient,
 		}
 

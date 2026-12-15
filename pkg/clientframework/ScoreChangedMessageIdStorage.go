@@ -2,16 +2,15 @@ package clientframework
 
 import (
 	"context"
-	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/redis/go-redis/v9"
-	"io"
+	"log/slog"
 	"strconv"
 	"time"
 )
 
 type ScoreChangedMessageIdStorage struct {
-	out           io.Writer
+	log           *slog.Logger
 	redis         redis.UniversalClient
 	storageExpire time.Duration
 }
@@ -31,10 +30,9 @@ func (storage *ScoreChangedMessageIdStorage) Set(studentId uint, lessonId uint, 
 	}
 
 	if err != nil {
-		_, _ = fmt.Fprintf(
-			storage.out,
-			"Failed to save shanged score message id. Error: %s, student %d, lessonId %d, chatId %s, messageId %s",
-			err.Error(), studentId, lessonId, chatId, messageId,
+		storage.log.Error(
+			"score message id save failed", "student_id", studentId, "lesson_id", lessonId,
+			"chat_id", chatId, "message_id", messageId, "error", err,
 		)
 	}
 }

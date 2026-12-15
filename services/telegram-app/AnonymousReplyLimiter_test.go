@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"testing"
 	"time"
 
@@ -103,8 +102,7 @@ func exhaustAnonymousChatLimit(telegramController *TelegramController) {
 func TestTelegramController_AnonymousFlood(t *testing.T) {
 	t.Run("welcome", func(t *testing.T) {
 		telegramController := CreateTelegramController(t)
-		out := &bytes.Buffer{}
-		telegramController.out = out
+		out := logTo(telegramController)
 
 		userRepository := telegramController.userRepository.(*mocks.UserRepositoryInterface)
 		userRepository.On("GetStudent", testTelegramUserIdString).Return(nil).Once()
@@ -123,7 +121,7 @@ func TestTelegramController_AnonymousFlood(t *testing.T) {
 		assert.NoError(t, lastTelegramErr)
 		assert.True(t, gock.IsDone())
 		assert.Equal(t, skippedBefore+1, anonymousRepliesSkippedChatCount.Get())
-		assert.Contains(t, out.String(), "anonymous: skipped a reply to a chat that is not logged in, over the chat limit")
+		assert.Contains(t, out.String(), `{"level":"WARN","msg":"anonymous reply skipped","limit":"chat"}`+"\n")
 	})
 
 	t.Run("code that confirms nothing", func(t *testing.T) {

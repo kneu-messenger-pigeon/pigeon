@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +11,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	scoreMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/scoreclient/mocks"
 	"github.com/stretchr/testify/assert"
@@ -96,7 +96,7 @@ func CreateTelegramController(t *testing.T) (telegramController *TelegramControl
 	messageCompose.On("SetValueEscaper", mock.AnythingOfType("func(string) string")).Once().Return()
 
 	telegramController = &TelegramController{
-		out:                            &bytes.Buffer{},
+		log:                            logging.NewWithoutTime(&syncBuffer{}),
 		debugLogger:                    &clientframework.DebugLogger{},
 		bot:                            bot,
 		composer:                       messageCompose,
@@ -117,6 +117,21 @@ func CreateTelegramController(t *testing.T) (telegramController *TelegramControl
 	})
 
 	return
+}
+
+// logTo makes the controller log to the buffer that it returns, as records with no time. The debug logger stays
+// disabled, as without DEBUG=true.
+func logTo(telegramController *TelegramController) *syncBuffer {
+	out := &syncBuffer{}
+	telegramController.log = logging.NewWithoutTime(out)
+	return out
+}
+
+// logWithDebugTo makes the controller and its debug logger log to the buffer that it returns, as DEBUG=true does.
+func logWithDebugTo(telegramController *TelegramController) *syncBuffer {
+	out := logTo(telegramController)
+	telegramController.debugLogger = clientframework.NewDebugLogger(telegramController.log, true)
+	return out
 }
 
 func GetEndClearLastTelegramError() error {
@@ -328,8 +343,7 @@ func TestTelegramController_WelcomeAnonymousAction(t *testing.T) {
 		defer gock.Off()
 		NewGock().Times(0)
 
-		out := &bytes.Buffer{}
-		telegramController.out = out
+		out := logTo(telegramController)
 
 		message := getTestSampleMessage()
 		message.Text = startCommand
@@ -337,7 +351,7 @@ func TestTelegramController_WelcomeAnonymousAction(t *testing.T) {
 		telegramController.bot.ProcessUpdate(tele.Update{Message: &message})
 
 		assert.Equal(t, expectedError, GetEndClearLastTelegramError())
-		assert.Contains(t, out.String(), expectedError.Error())
+		assert.Contains(t, out.String(), `{"level":"WARN","msg":"auth url request failed","error":"expected error"}`+"\n")
 		assert.True(t, gock.IsDone())
 	})
 
@@ -467,7 +481,7 @@ func TestTelegramController_WelcomeAuthorizedAction(t *testing.T) {
 
 		telegramController.composer = messageCompose
 		telegramController.userRepository = userRepository
-		out := telegramController.out.(*bytes.Buffer)
+		out := logTo(telegramController)
 
 		errorText := "example-test-error"
 
@@ -482,9 +496,12 @@ func TestTelegramController_WelcomeAuthorizedAction(t *testing.T) {
 
 		err := telegramController.WelcomeAuthorizedAction(event)
 		assert.Error(t, err)
-		assert.Contains(t, out.String(), errorText)
 		// the layout of the text, not its words and numbers
-		assert.Contains(t, out.String(), "text: xxxx-xxxxxxx ! 0000\n")
+		assert.Equal(
+			t,
+			`{"level":"WARN","msg":"welcome message send failed","error":"telegram: `+errorText+` (400)","text":"xxxx-xxxxxxx ! 0000"}`+"\n",
+			out.String(),
+		)
 		assert.NotContains(t, out.String(), testMessageText)
 		assert.True(t, gock.IsDone())
 	})
@@ -657,7 +674,7 @@ func TestTelegramController_LogoutFinishedAction(t *testing.T) {
 		expectedError := errors.New("telegram: " + errorText + " (400)")
 
 		telegramController := CreateTelegramController(t)
-		out := telegramController.out.(*bytes.Buffer)
+		out := logTo(telegramController)
 
 		messageCompose := telegramController.composer.(*mocks.MessageComposerInterface)
 		messageCompose.On("ComposeLogoutFinishedMessage").Return(nil, testMessageText)
@@ -692,9 +709,12 @@ func TestTelegramController_LogoutFinishedAction(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.EqualError(t, err, expectedError.Error())
-		assert.Contains(t, out.String(), errorText)
 		// the layout of the text, not its words and numbers
-		assert.Contains(t, out.String(), "text: xxxx-xxxxxxx ! 0000\n")
+		assert.Equal(
+			t,
+			`{"level":"WARN","msg":"logout message send failed","error":"telegram: `+errorText+` (400)","text":"xxxx-xxxxxxx ! 0000"}`+"\n",
+			out.String(),
+		)
 		assert.NotContains(t, out.String(), testMessageText)
 
 		assert.True(t, gock.IsDone())
@@ -903,8 +923,7 @@ func TestTelegramController_DisciplineScoresAction(t *testing.T) {
 	t.Run("failedToParseEntityError", func(t *testing.T) {
 		telegramController := CreateTelegramController(t)
 
-		out := &bytes.Buffer{}
-		telegramController.out = out
+		out := logTo(telegramController)
 
 		userRepository := telegramController.userRepository.(*mocks.UserRepositoryInterface)
 		userRepository.On("GetStudent", testTelegramUserIdString).Return(sampleStudent).Once()
@@ -963,12 +982,14 @@ func TestTelegramController_DisciplineScoresAction(t *testing.T) {
 		assert.True(t, gock.IsDone())
 		assert.Error(t, GetEndClearLastTelegramError())
 
-		outString := out.String()
-		expectedOut := "DisciplineScoresAction failed to send message: telegram: " + errorText + " (400); text: xxxx-xxxxxxx ! 0000\n"
-		assert.True(t, strings.HasPrefix(outString, expectedOut), outString)
-		// the update diagnostic line
-		assert.Contains(t, outString, `update 0 (callback "discipline|199", chat 1238989): student 999, done in `)
-		assert.Contains(t, outString, "; error: telegram: "+errorText+" (400)\n")
+		assert.Regexp(
+			t,
+			`^\{"level":"WARN","msg":"discipline scores send failed","error":"telegram: `+errorText+` \(400\)","text":"xxxx-xxxxxxx ! 0000"\}\n`+
+				// the record of the update
+				`\{"level":"DEBUG","msg":"update handled","update_id":0,"update":"callback discipline\|199","chat_id":1238989,`+
+				`"took":"[^"]+","trace":"[^"]+","student_id":999,"error":"telegram: `+errorText+` \(400\)"\}\n$`,
+			out.String(),
+		)
 	})
 
 	t.Run("messageNotModifiedError", func(t *testing.T) {
@@ -981,8 +1002,7 @@ func TestTelegramController_DisciplineScoresAction(t *testing.T) {
 		scoreClient := telegramController.scoreClient.(*scoreMocks.ClientInterface)
 		scoreClient.On("GetStudentDiscipline", sampleStudent.Id, disciplineId).Return(scoreapi.DisciplineScoreResult{}, expectedError)
 
-		out := &bytes.Buffer{}
-		telegramController.out = out
+		out := logTo(telegramController)
 
 		expectedJson := map[string]interface{}{
 			"chat_id":      testTelegramUserIdString,
@@ -1018,7 +1038,7 @@ func TestTelegramController_DisciplineScoresAction(t *testing.T) {
 
 		assert.Equal(t, expectedError, GetEndClearLastTelegramError())
 		assert.True(t, gock.IsDone())
-		assert.Contains(t, out.String(), `Failed to remove reply markup: telegram: message is not modified (400)`)
+		assert.Contains(t, out.String(), `{"level":"WARN","msg":"reply markup not removed","error":"telegram: message is not modified (400)"}`+"\n")
 	})
 }
 
@@ -1075,6 +1095,7 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 	}
 
 	t.Run("send_new_message", func(t *testing.T) {
+		out := logWithDebugTo(telegramController)
 		messageCompose := telegramController.composer.(*mocks.MessageComposerInterface)
 		messageCompose.On("ComposeScoreChanged", messageData).Return(nil, testMessageText)
 
@@ -1092,6 +1113,7 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 		assert.NoError(t, actualErr)
 		assert.True(t, gock.IsDone())
 		assert.Equal(t, strconv.Itoa(testTelegramSendMessageId), actualMessageId)
+		assert.Equal(t, `{"level":"DEBUG","msg":"score message sent","chat_id":1238989,"message_id":"99123456"}`+"\n", out.String())
 	})
 
 	t.Run("edit_previous_message", func(t *testing.T) {
@@ -1130,7 +1152,9 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 			NewGock().Times(1).Post("/editMessageText").JSON(thisCaseExpectedMessageSend).
 				Reply(200).JSON(telegramSuccessResponse)
 
+			out := logWithDebugTo(telegramController)
 			runEditScoreFlow(t)
+			assert.Equal(t, `{"level":"DEBUG","msg":"score message edited","chat_id":1238989,"message_id":"6655443322"}`+"\n", out.String())
 		})
 
 		t.Run("same_content_error", func(t *testing.T) {
@@ -1144,7 +1168,10 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 			NewGock().Times(1).Post("/editMessageText").JSON(thisCaseExpectedMessageSend).
 				Reply(400).JSON(sameContentError)
 
+			// written without DEBUG=true too
+			out := logTo(telegramController)
 			runEditScoreFlow(t)
+			assert.Equal(t, `{"level":"DEBUG","msg":"score message not modified, ignored"}`+"\n", out.String())
 		})
 
 	})
@@ -1180,12 +1207,14 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 			NewGock().Times(1).Post("/deleteMessage").JSON(expectedJson).
 				Reply(200).JSON(deleteMessageSuccessResponse)
 
+			out := logWithDebugTo(telegramController)
 			actualErr, actualMessageId := telegramController.ScoreChangedAction(
 				testTelegramUserIdString, previousChatMessageId, disciplineScore, thisCasePreviousScore,
 			)
 			assert.NoError(t, actualErr)
 			assert.True(t, gock.IsDone())
 			assert.Empty(t, actualMessageId)
+			assert.Equal(t, `{"level":"DEBUG","msg":"score message deleted","chat_id":1238989,"message_id":"6655443322"}`+"\n", out.String())
 		})
 
 		t.Run("previous_message_no_exist", func(t *testing.T) {
@@ -1229,6 +1258,7 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 		defer gock.Off()
 		NewGock().Times(1).Post("/sendMessage").JSON(expectedSendMessage).Reply(400)
 
+		out := logWithDebugTo(telegramController)
 		actualErr, actualMessageId := telegramController.ScoreChangedAction(
 			testTelegramUserIdString, "", disciplineScore, previousScore,
 		)
@@ -1236,6 +1266,8 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 		assert.NoError(t, lastTelegramErr)
 		assert.True(t, gock.IsDone())
 		assert.Empty(t, actualMessageId)
+		// clientframework, which gets the error, logs it
+		assert.Empty(t, out.String())
 	})
 
 	t.Run("error-bot-blocked-by-user", func(t *testing.T) {
@@ -1253,12 +1285,14 @@ func TestTelegramController_ScoreChangedAction(t *testing.T) {
 			"description": "Forbidden: bot was blocked by the user",
 		})
 
+		out := logWithDebugTo(telegramController)
 		actualErr, actualMessageId := telegramController.ScoreChangedAction(
 			testTelegramUserIdString, "", disciplineScore, previousScore,
 		)
 		assert.NoError(t, actualErr)
 		assert.True(t, gock.IsDone())
 		assert.Empty(t, actualMessageId)
+		assert.Equal(t, `{"level":"DEBUG","msg":"chat blocked the bot, logout","chat_id":1238989}`+"\n", out.String())
 	})
 }
 

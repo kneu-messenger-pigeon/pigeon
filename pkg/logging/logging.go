@@ -53,8 +53,3 @@ func ParseLevel(value string) (slog.Level, error) {
 	}
 	return level, nil
 }
-
-// FromWriter returns the logger, of all the levels, of code that is still given an io.Writer to log to.
-func FromWriter(w io.Writer) *slog.Logger {
-	return New(w, slog.LevelDebug)
-}

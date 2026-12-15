@@ -8,6 +8,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	eventsMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -53,7 +54,7 @@ func TestKafkaConsumerProcessor_Execute(t *testing.T) {
 		reader.On("CommitMessages", matchContext, message, kafka.Message{}).Return(nil)
 
 		processor := KafkaConsumerProcessor{
-			out:     out,
+			log:     logging.NewWithoutTime(out).With("component", "test consumer"),
 			reader:  reader,
 			handler: handler,
 		}
@@ -61,6 +62,15 @@ func TestKafkaConsumerProcessor_Execute(t *testing.T) {
 		wg := sync.WaitGroup{}
 		wg.Add(1)
 		processor.Execute(ctx, &wg)
+
+		// kafkaconsumer logs to the logger of the processor
+		assert.Equal(
+			t,
+			`{"level":"INFO","msg":"consumer started","component":"test consumer","consumer":"*mocks.EventHandlerInterface"}`+"\n"+
+				`{"level":"DEBUG","msg":"committed","component":"test consumer","module":"kafkaconsumer","consumer":"*mocks.EventHandlerInterface","messages":2}`+"\n"+
+				`{"level":"INFO","msg":"consumer stopped","component":"test consumer","consumer":"*mocks.EventHandlerInterface"}`+"\n",
+			out.String(),
+		)
 	})
 
 	t.Run("Emulate write error", func(t *testing.T) {
@@ -96,7 +106,7 @@ func TestKafkaConsumerProcessor_Execute(t *testing.T) {
 		}, nil)
 
 		connector := KafkaConsumerProcessor{
-			out:             out,
+			log:             logging.NewWithoutTime(out),
 			commitThreshold: 1,
 			reader:          reader,
 			handler:         handler,
@@ -106,7 +116,11 @@ func TestKafkaConsumerProcessor_Execute(t *testing.T) {
 		wg.Add(1)
 		connector.Execute(ctx, &wg)
 
-		assert.Contains(t, out.String(), expectedError.Error())
+		assert.Contains(
+			t, out.String(),
+			`{"level":"ERROR","msg":"commit failed","module":"kafkaconsumer","consumer":"*mocks.EventHandlerInterface",`+
+				`"messages":1,"key":"`+events.UserAuthorizedEventName+`","error":"expected error"}`+"\n",
+		)
 	})
 
 	t.Run("Emulate writer init error", func(t *testing.T) {
@@ -119,7 +133,7 @@ func TestKafkaConsumerProcessor_Execute(t *testing.T) {
 		reader := eventsMocks.NewReaderInterface(t)
 
 		connector := KafkaConsumerProcessor{
-			out:     out,
+			log:     logging.NewWithoutTime(out),
 			reader:  reader,
 			handler: handler,
 		}
@@ -149,7 +163,7 @@ func TestKafkaConsumerProcessor_Disable(t *testing.T) {
 	reader := eventsMocks.NewReaderInterface(t)
 
 	connector := KafkaConsumerProcessor{
-		out:     out,
+		log:     logging.NewWithoutTime(out),
 		reader:  reader,
 		handler: handler,
 	}

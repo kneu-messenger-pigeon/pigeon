@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,7 +28,8 @@ const listCommand = "/list"
 
 const resetCommand = "/reset"
 
-const TelegramControllerStartedMessage = "Telegram controller started\n"
+// TelegramControllerStartedMessage is the msg of the record of the start of the bot.
+const TelegramControllerStartedMessage = "controller started"
 
 const sendRetryCount = 5
 
@@ -38,8 +39,13 @@ const sendRateLimit = 30
 
 const SupportInfo = "Підтримка та ідеї: @KneuJournalSupportBot"
 
+// TelegramController is the Telegram bot. It logs to log, the logger of the component "controller": the start
+// and the stop of the bot (INFO), each handled update (DEBUG), and a slow update, an ignored callback, a reply
+// that anonymousReplyLimiter skips, a long wait to send and the details of a failed action (WARN): the failure
+// itself is the ERROR of the update (newTelegramOnError) or of clientframework. debugLogger writes each received
+// update and each step of a score message, when DEBUG=true.
 type TelegramController struct {
-	out                            io.Writer
+	log                            *slog.Logger
 	debugLogger                    *clientframework.DebugLogger
 	bot                            *tele.Bot
 	composer                       clientframework.MessageComposerInterface
@@ -54,7 +60,6 @@ type TelegramController struct {
 	anonymousReplies *anonymousReplyLimiter
 	authRedirectUrl  string
 
-	logMutex    sync.Mutex
 	logThrottle *logThrottle
 
 	markups struct {
@@ -66,10 +71,10 @@ type TelegramController struct {
 	}
 }
 
-func NewTelegramController(serviceContainer *clientframework.ServiceContainer, bot *tele.Bot, out io.Writer) *TelegramController {
+func NewTelegramController(serviceContainer *clientframework.ServiceContainer, bot *tele.Bot, log *slog.Logger) *TelegramController {
 	return &TelegramController{
-		out:                            out,
-		debugLogger:                    serviceContainer.DebugLogger,
+		log:                            log,
+		debugLogger:                    serviceContainer.DebugLogger.WithLogger(log),
 		bot:                            bot,
 		composer:                       clientframework.NewMessageComposer(clientframework.MessageComposerConfig{}),
 		userRepository:                 serviceContainer.UserRepository,
@@ -132,9 +137,10 @@ func (controller *TelegramController) Execute(ctx context.Context, wg *sync.Wait
 	controller.bot.Poller = tele.NewMiddlewarePoller(controller.bot.Poller, controller.inspectIncomingUpdate)
 
 	go controller.bot.Start()
-	_, _ = fmt.Fprint(controller.out, TelegramControllerStartedMessage)
+	controller.log.Info(TelegramControllerStartedMessage)
 	<-ctx.Done()
 	controller.bot.Stop()
+	controller.log.Info("controller stopped")
 	wg.Done()
 }
 
@@ -173,7 +179,7 @@ func (controller *TelegramController) WelcomeAnonymousAction(c tele.Context) err
 	endStage()
 
 	if err != nil {
-		_, _ = fmt.Fprintf(controller.out, "failed to get Auth url: %v\n", err)
+		controller.log.Warn("auth url request failed", "error", err)
 		return err
 	}
 
@@ -258,9 +264,7 @@ func (controller *TelegramController) allowAnonymousReply(c tele.Context) bool {
 
 	anonymousRepliesSkippedCount(limit).Inc()
 	getTrace(c).note("anonymous_reply_skipped=%s", limit)
-	controller.logThrottledf(
-		"anonymous_flood", "anonymous: skipped a reply to a chat that is not logged in, over the %s limit", limit,
-	)
+	controller.warnThrottled("anonymous_flood", "anonymous reply skipped", "limit", string(limit))
 	return false
 }
 
@@ -288,7 +292,7 @@ func (controller *TelegramController) WelcomeAuthorizedAction(event *events.User
 		)
 
 		if err != nil {
-			_, _ = fmt.Fprintf(controller.out, "WelcomeAuthorizedAction failed to send message: %v; text: %s\n", err, maskMessageText(message))
+			controller.log.Warn("welcome message send failed", "error", err, "text", maskMessageText(message))
 		}
 	}
 
@@ -301,7 +305,7 @@ func (controller *TelegramController) LogoutFinishedAction(event *events.UserAut
 		_, err = controller.send(nil, makeChatId(event.ClientUserId), message, controller.markups.logoutUserReplyMarkup)
 
 		if err != nil && !isBlockedByUserErr(err) {
-			_, _ = fmt.Fprintf(controller.out, "LogoutFinishedAction failed to send message: %v; text: %s\n", err, maskMessageText(message))
+			controller.log.Warn("logout message send failed", "error", err, "text", maskMessageText(message))
 		}
 
 	}
@@ -396,7 +400,7 @@ func (controller *TelegramController) DisciplineScoresAction(c tele.Context) err
 	}
 
 	if err != nil && strings.Contains(err.Error(), "Bad Request: can't parse entities") {
-		_, _ = fmt.Fprintf(controller.out, "DisciplineScoresAction failed to send message: %v; text: %s\n", err, maskMessageText(message))
+		controller.log.Warn("discipline scores send failed", "error", err, "text", maskMessageText(message))
 	}
 
 	return err
@@ -434,18 +438,12 @@ func (controller *TelegramController) ScoreChangedAction(
 					MessageID: previousMessageId,
 					ChatID:    chatIdInt64,
 				})
-				controller.debugLogger.Log(
-					"ScoreChangedAction: delete message with id %s, chatId %s; err: %v",
-					previousMessageId, chatId, err,
-				)
+				controller.debugScoreMessage("score message deleted", chatIdInt64, previousMessageId, err)
 			}
 
 		} else if previousMessageId == "" {
 			message, err = controller.send(nil, tele.ChatID(chatIdInt64), messageText, replyMarkup)
-			controller.debugLogger.Log(
-				"ScoreChangedAction: send new message to %s; err: %v; message id: %s",
-				chatId, err, describeMessageId(message),
-			)
+			controller.debugScoreMessage("score message sent", chatIdInt64, describeMessageId(message), err)
 
 		} else {
 			message, err = controller.bot.Edit(tele.StoredMessage{
@@ -453,15 +451,11 @@ func (controller *TelegramController) ScoreChangedAction(
 				ChatID:    chatIdInt64,
 			}, messageText, replyMarkup)
 
-			controller.debugLogger.Log(
-				"ScoreChangedAction: edit message with id %s, chatId %s; err: %v; message id: %s",
-				previousMessageId, chatId, err, describeMessageId(message),
-			)
-
 			if errors.Is(err, tele.ErrSameMessageContent) || errors.Is(err, tele.ErrMessageNotModified) {
-				_, _ = fmt.Fprintln(controller.out, `Ignore error "message not modified"`)
+				controller.log.Debug("score message not modified, ignored")
 				return nil, previousMessageId
 			}
+			controller.debugScoreMessage("score message edited", chatIdInt64, previousMessageId, err)
 		}
 
 		err = controller.handleTelegramError(err, chatIdInt64)
@@ -472,6 +466,14 @@ func (controller *TelegramController) ScoreChangedAction(
 	}
 
 	return err, ""
+}
+
+// debugScoreMessage writes the DEBUG record of a step of ScoreChangedAction that succeeded, to the debug logger:
+// a failure is logged by clientframework, which gets the error.
+func (controller *TelegramController) debugScoreMessage(msg string, chatId int64, messageId string, err error) {
+	if err == nil {
+		controller.debugLogger.Debug(msg, "chat_id", chatId, "message_id", messageId)
+	}
 }
 
 // send sends the message with the rate limit and retries on "Too Many Requests" errors.
@@ -492,9 +494,10 @@ func (controller *TelegramController) send(trace *updateTrace, to tele.Recipient
 
 		if errors.As(err, floodError) {
 			TooManyRequestsCount.Inc()
-			controller.logThrottledf(
-				"flood", "send: Telegram returned Too Many Requests, retry after %ds (attempt %d of %d)",
-				floodError.RetryAfter, i+1, sendRetryCount,
+			controller.warnThrottled(
+				"flood", "too many requests, retry",
+				"retry_in", (time.Second * time.Duration(floodError.RetryAfter)).String(),
+				"attempt", i+1, "attempts", sendRetryCount,
 			)
 			endStage = trace.begin("flood_wait")
 			time.Sleep(time.Second * time.Duration(floodError.RetryAfter))
@@ -524,9 +527,8 @@ func (controller *TelegramController) waitRateLimiter(trace *updateTrace) error 
 	waited := endStage()
 
 	if waited >= slowRateLimiterWait {
-		controller.logThrottledf(
-			"rate_limiter", "send: waited %s for the rate limiter, %d more messages are waiting",
-			formatDuration(waited), stillWaiting,
+		controller.warnThrottled(
+			"rate_limiter", "send waited for the rate limiter", "took", formatDuration(waited), "waiting", stillWaiting,
 		)
 	}
 
@@ -535,6 +537,7 @@ func (controller *TelegramController) waitRateLimiter(trace *updateTrace) error 
 
 func (controller *TelegramController) handleTelegramError(err error, chatId int64) error {
 	if isBlockedByUserErr(err) {
+		controller.debugLogger.Debug("chat blocked the bot, logout", "chat_id", chatId)
 		// rewrite error to result of userLogoutHandler.Handle
 		return controller.userLogoutHandler.Handle(strconv.FormatInt(chatId, 10))
 	}
@@ -546,7 +549,7 @@ func (controller *TelegramController) removeReplyMarkup(message tele.Editable) {
 	if message != nil {
 		_, err := controller.bot.EditReplyMarkup(message, nil)
 		if err != nil {
-			_, _ = fmt.Fprintf(controller.out, "Failed to remove reply markup: %v\n", err)
+			controller.log.Warn("reply markup not removed", "error", err)
 		}
 	}
 }

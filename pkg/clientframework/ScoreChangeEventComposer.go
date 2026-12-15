@@ -6,7 +6,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/redis/go-redis/v9"
-	"io"
+	"log/slog"
 	"strconv"
 	"time"
 )
@@ -18,7 +18,7 @@ const ScoreFirstFieldName = "f"
 const ScoreSecondFieldName = "s"
 
 type ScoreChangeEventComposer struct {
-	out           io.Writer
+	log           *slog.Logger
 	redis         redis.UniversalClient
 	storageExpire time.Duration
 }
@@ -28,8 +28,9 @@ func (composer *ScoreChangeEventComposer) SavePreviousScore(event *events.ScoreC
 	storageScoreKey := composer.getStorageKey(event)
 
 	if len(event.Parts) == 0 {
-		_, _ = fmt.Fprintf(
-			composer.out, "Score changed event has no lesson parts, storedKey %s, event: %v", storageScoreKey, event,
+		composer.log.Warn(
+			"score change without lesson parts, skipped",
+			"lesson_id", event.LessonId, "student_id", event.StudentId, "discipline_id", event.DisciplineId,
 		)
 		return
 	}
@@ -46,8 +47,9 @@ func (composer *ScoreChangeEventComposer) SavePreviousScore(event *events.ScoreC
 			changedScoreFieldName = ScoreSecondFieldName
 		} else {
 			// a wrong half must not cost the previous value of the other half
-			_, _ = fmt.Fprintf(
-				composer.out, "Wrong lesson part %d, storedKey %s, event:  %v", part.LessonPart, storageScoreKey, event,
+			composer.log.Warn(
+				"wrong lesson part, skipped", "lesson_part", part.LessonPart,
+				"lesson_id", event.LessonId, "student_id", event.StudentId, "discipline_id", event.DisciplineId,
 			)
 			continue
 		}
@@ -108,10 +110,9 @@ func (composer *ScoreChangeEventComposer) getStorageKey(event *events.ScoreChang
 
 func (composer *ScoreChangeEventComposer) logRedisError(redisErr error, storageScoreKey string) {
 	if redisErr != nil && redisErr != redis.Nil {
-		_, _ = fmt.Fprintf(
-			composer.out, "Redis error while composing changed scores: error %s, storageKey: %s",
-			redisErr.Error(), storageScoreKey,
-		)
+		// a lost HSETNX shows the current score as the previous one in the message of the change; a lost EXPIRE
+		// is set by the next event of the score (EXPIRE NX)
+		composer.log.Error("previous score write failed", "key", storageScoreKey, "error", redisErr)
 	}
 }
 

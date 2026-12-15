@@ -5,13 +5,11 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
-	"io"
 	"strconv"
 	"time"
 )
 
 type UserRepository struct {
-	out   io.Writer
 	redis redis.UniversalClient
 }
 

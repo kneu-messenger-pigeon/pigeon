@@ -2,11 +2,10 @@ package delayeddeleter
 
 import (
 	"context"
-	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/proto"
-	"io"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -16,15 +15,18 @@ const defaultWaitingTimeout = time.Minute
 type Deleter struct {
 	handler        contracts.DeleteHandlerInterface
 	redis          redis.UniversalClient
-	out            io.Writer
+	log            *slog.Logger
 	queueName      string
 	waitingTimeout time.Duration
 }
 
-func NewWelcomeAnonymousMessageDelayedDeleter(redis redis.UniversalClient, out io.Writer, name string) *Deleter {
+// NewWelcomeAnonymousMessageDelayedDeleter makes the deleter of the queue name. It logs to log a task that it
+// fails to queue, to dequeue or to handle (ERROR: the message is not deleted, or deleted again), and a task
+// that does not decode (WARN: it is dropped).
+func NewWelcomeAnonymousMessageDelayedDeleter(redis redis.UniversalClient, log *slog.Logger, name string) *Deleter {
 	return &Deleter{
 		redis:          redis,
-		out:            out,
+		log:            log,
 		queueName:      "deleter_queue_" + name,
 		waitingTimeout: defaultWaitingTimeout,
 	}
@@ -33,7 +35,7 @@ func NewWelcomeAnonymousMessageDelayedDeleter(redis redis.UniversalClient, out i
 func (deleter *Deleter) AddToQueue(messageDeleteTask *contracts.DeleteTask) {
 	taskSerialized, _ := proto.Marshal(messageDeleteTask)
 	err := deleter.redis.LPush(context.Background(), deleter.queueName, taskSerialized).Err()
-	deleter.logError("failed write task to redis queue: ", err)
+	deleter.logError("delete task not queued", err)
 }
 
 func (deleter *Deleter) SetHandler(handler contracts.DeleteHandlerInterface) {
@@ -52,7 +54,7 @@ func (deleter *Deleter) Execute(ctx context.Context, wg *sync.WaitGroup) {
 
 	dequeue := func() {
 		dequeueErr = deleter.redis.RPop(context.Background(), deleter.queueName).Err()
-		deleter.logError("failed dequeue task: ", dequeueErr)
+		deleter.logError("delete task not dequeued", dequeueErr)
 	}
 
 	var readNextTask func()
@@ -63,7 +65,7 @@ func (deleter *Deleter) Execute(ctx context.Context, wg *sync.WaitGroup) {
 			taskSerialized = []byte(nextTasksSerialized[0])
 			unmarshalErr = proto.Unmarshal(taskSerialized, &nextTask)
 			if unmarshalErr != nil {
-				_, _ = fmt.Fprintln(deleter.out, "failed unmarshal task: ", unmarshalErr)
+				deleter.log.Warn("delete task not decoded, dropped", "error", unmarshalErr)
 				dequeue()
 				readNextTask()
 			}
@@ -75,7 +77,7 @@ func (deleter *Deleter) Execute(ctx context.Context, wg *sync.WaitGroup) {
 		readNextTask()
 		for nextTask.GetScheduledAt() != 0 && nextTask.GetScheduledAt() <= now {
 			handlerErr = deleter.handler.HandleDeleteTask(&nextTask)
-			deleter.logError("handle delete message err: ", handlerErr)
+			deleter.logError("message delete failed", handlerErr)
 			dequeue()
 			readNextTask()
 		}
@@ -96,8 +98,8 @@ func (deleter *Deleter) Execute(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
-func (deleter *Deleter) logError(prefix string, err error) {
+func (deleter *Deleter) logError(msg string, err error) {
 	if err != nil {
-		_, _ = fmt.Fprintln(deleter.out, prefix, err)
+		deleter.log.Error(msg, "error", err)
 	}
 }

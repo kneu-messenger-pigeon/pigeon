@@ -1,10 +1,9 @@
 package clientframework
 
 import (
-	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	"io"
+	"log/slog"
 	"time"
 )
 
@@ -14,7 +13,7 @@ type UserAuthorizedEventHandler struct {
 	clientName       string
 	repository       UserRepositoryInterface
 	pendingStorage   PendingAuthorizationStorageInterface
-	out              io.Writer
+	log              *slog.Logger
 	serviceContainer *ServiceContainer
 }
 
@@ -52,7 +51,8 @@ func (handler *UserAuthorizedEventHandler) Handle(s any) error {
 	}
 
 	if event.ConfirmationCodeHash == "" {
-		_, _ = fmt.Fprintln(handler.out, "Drop a login without a confirmation code, sent by an older authorizer")
+		// sent by an older authorizer
+		handler.log.Warn("login without a confirmation code dropped")
 		return nil
 	}
 
@@ -130,6 +130,7 @@ func (handler *UserAuthorizedEventHandler) callControllerAction(event *events.Us
 	}
 
 	if err != nil {
-		_, _ = fmt.Fprintf(handler.out, "UserAuthorizedAction return error: %v\n", err)
+		// the chat does not get the message of its login or logout
+		handler.log.Error("user authorized action failed", "error", err)
 	}
 }

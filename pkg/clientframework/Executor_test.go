@@ -7,6 +7,7 @@ import (
 	"github.com/go-redis/redismock/v9"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
 	eventsMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"sync"
@@ -84,10 +85,9 @@ func newExecutorTest(t *testing.T) *executorTest {
 	}
 
 	test.executor = &Executor{
-		out: test.out,
+		log: logging.NewWithoutTime(test.out),
 		serviceContainer: &ServiceContainer{
 			UserRepository: &UserRepository{
-				out:   &bytes.Buffer{},
 				redis: test.redis,
 			},
 			UserLogoutHandler: &UserLogoutHandler{writer: test.writer},
@@ -187,7 +187,7 @@ func TestExecutorExecute(t *testing.T) {
 
 		// the components that Execute has stopped waiting for may not even have started: do not count them
 		test.assertSavedAndClosed(t)
-		assert.Equal(t, "Components still running after 20ms: exit anyway\n", test.out.String())
+		assert.Equal(t, `{"level":"ERROR","msg":"components still running, exit anyway","waited":"20ms"}`+"\n", test.out.String())
 	})
 
 	t.Run("a client fails to close", func(t *testing.T) {
@@ -200,7 +200,7 @@ func TestExecutorExecute(t *testing.T) {
 		test.executor.Execute(ctx)
 
 		test.assertExecutedOnce(t)
-		assert.Equal(t, "Failed to close the clients: closed already\n", test.out.String())
+		assert.Equal(t, `{"level":"ERROR","msg":"clients close failed","error":"closed already"}`+"\n", test.out.String())
 	})
 
 	t.Run("Redis is unreachable", func(t *testing.T) {
@@ -216,6 +216,6 @@ func TestExecutorExecute(t *testing.T) {
 		test.executor.Execute(ctx)
 
 		test.assertExecutedOnce(t)
-		assert.Equal(t, "Failed to connect to redisClient: connection refused\n", test.out.String())
+		assert.Equal(t, `{"level":"WARN","msg":"redis ping failed","error":"connection refused"}`+"\n", test.out.String())
 	})
 }

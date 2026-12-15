@@ -4,19 +4,31 @@ import (
 	"bytes"
 	"context"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/delayeddeleter/contracts"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"io"
+	"log/slog"
 	"testing"
 	"time"
 )
 
+// assertComponentLog asserts that log writes to out, as component.
+func assertComponentLog(t *testing.T, out *bytes.Buffer, log *slog.Logger, component string) {
+	t.Helper()
+	out.Reset()
+	log.Info("test")
+	assert.Equal(t, `{"level":"INFO","msg":"test","component":"`+component+`"}`+"\n", out.String())
+}
+
 func TestNewServiceContainer(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
 		out := &bytes.Buffer{}
+		log := logging.NewWithoutTime(out)
 		config := BaseConfig{
 			clientName:                  "test-client",
 			appSecret:                   "test-secret",
@@ -32,31 +44,30 @@ func TestNewServiceContainer(t *testing.T) {
 				Addr:       "localhost:6379",
 				ClientName: "test",
 			},
+			debug: true,
 		}
 
-		serviceContainer := NewServiceContainer(config, out)
+		serviceContainer := NewServiceContainer(config, log)
 
 		assert.NotNil(t, serviceContainer.DebugLogger)
 		assert.IsType(t, &DebugLogger{}, serviceContainer.DebugLogger)
-		assert.Equal(t, out, serviceContainer.DebugLogger.out)
+		assert.Same(t, log, serviceContainer.DebugLogger.log)
 		assert.Equal(t, config.debug, serviceContainer.DebugLogger.enabled)
 
 		assert.NotEmpty(t, serviceContainer.UserRepository)
 		assert.NotEmpty(t, serviceContainer.UserRepository.redis)
-		assert.Equal(t, out, serviceContainer.UserRepository.out)
 
 		assert.NotEmpty(t, serviceContainer.UserCountMetricsSyncer)
 		assert.IsType(t, &UserCountMetricsSyncer{}, serviceContainer.UserCountMetricsSyncer)
 
 		userCountMetricsSyncer := serviceContainer.UserCountMetricsSyncer.(*UserCountMetricsSyncer)
 		assert.Equal(t, serviceContainer.UserRepository, userCountMetricsSyncer.userRepository)
-		assert.Equal(t, out, userCountMetricsSyncer.out)
+		assertComponentLog(t, out, userCountMetricsSyncer.log, "user count syncer")
 
 		assert.NotEmpty(t, serviceContainer.UserLogoutHandler)
 		assert.NotEmpty(t, serviceContainer.UserLogoutHandler.writer)
 		assert.Equal(t, events.WriterCompression, serviceContainer.UserLogoutHandler.writer.(*kafka.Writer).Compression)
 		assert.Equal(t, config.clientName, serviceContainer.UserLogoutHandler.Client)
-		assert.Equal(t, out, serviceContainer.UserLogoutHandler.out)
 
 		assert.NotNil(t, serviceContainer.AuthorizerClient)
 		assert.Equal(t, config.authorizerHost, serviceContainer.AuthorizerClient.Host)
@@ -70,7 +81,7 @@ func TestNewServiceContainer(t *testing.T) {
 		assert.IsType(t, &KafkaConsumerProcessor{}, serviceContainer.UserAuthorizedEventProcessor)
 		userAuthorizedEventProcessor := serviceContainer.UserAuthorizedEventProcessor.(*KafkaConsumerProcessor)
 		assert.NotNil(t, userAuthorizedEventProcessor.reader)
-		assert.Equal(t, out, userAuthorizedEventProcessor.out)
+		assertComponentLog(t, out, userAuthorizedEventProcessor.log, "user authorized consumer")
 		assert.Equal(t, config.commitThreshold, userAuthorizedEventProcessor.commitThreshold)
 		assert.False(t, userAuthorizedEventProcessor.disabled)
 		assert.NotNil(t, userAuthorizedEventProcessor.handler)
@@ -79,7 +90,7 @@ func TestNewServiceContainer(t *testing.T) {
 		userAuthorizedEventHandler := userAuthorizedEventProcessor.handler.(*UserAuthorizedEventHandler)
 		assert.Equal(t, serviceContainer.UserRepository, userAuthorizedEventHandler.repository)
 		assert.Equal(t, serviceContainer, userAuthorizedEventHandler.serviceContainer)
-		assert.Equal(t, out, userAuthorizedEventHandler.out)
+		assertComponentLog(t, out, userAuthorizedEventHandler.log, "user authorized consumer")
 		assert.Equal(t, config.clientName, userAuthorizedEventHandler.clientName)
 		assert.IsType(t, &PendingAuthorizationStorage{}, userAuthorizedEventHandler.pendingStorage)
 		assert.NotNil(t, userAuthorizedEventHandler.pendingStorage.(*PendingAuthorizationStorage).redis)
@@ -90,23 +101,26 @@ func TestNewServiceContainer(t *testing.T) {
 			assert.IsType(t, &KafkaConsumerProcessor{}, serviceContainer.ScoreChangedEventProcessorPool[i])
 			scoreChangedEventProcessor := serviceContainer.ScoreChangedEventProcessorPool[i].(*KafkaConsumerProcessor)
 			assert.NotNil(t, scoreChangedEventProcessor.reader)
-			assert.Equal(t, out, scoreChangedEventProcessor.out)
+			assertComponentLog(t, out, scoreChangedEventProcessor.log, "score changed consumer")
 			assert.Equal(t, config.commitThreshold, scoreChangedEventProcessor.commitThreshold)
 			assert.False(t, scoreChangedEventProcessor.disabled)
 			assert.NotNil(t, scoreChangedEventProcessor.handler)
 
 			assert.IsType(t, &ScoreChangedEventHandler{}, scoreChangedEventProcessor.handler)
 			scoreChangedEventHandler := scoreChangedEventProcessor.handler.(*ScoreChangedEventHandler)
-			assert.Equal(t, serviceContainer.DebugLogger, scoreChangedEventHandler.debugLogger)
+			assert.True(t, scoreChangedEventHandler.debugLogger.enabled)
+			out.Reset()
+			scoreChangedEventHandler.debugLogger.Debug("test")
+			assert.Equal(t, `{"level":"DEBUG","msg":"test","component":"score changed consumer"}`+"\n", out.String())
 			assert.Equal(t, serviceContainer.UserRepository, scoreChangedEventHandler.repository)
-			assert.Equal(t, out, scoreChangedEventHandler.out)
+			assertComponentLog(t, out, scoreChangedEventHandler.log, "score changed consumer")
 			assert.Equal(t, serviceContainer, scoreChangedEventHandler.serviceContainer)
 
 			assert.IsType(t, &ScoreChangeEventComposer{}, scoreChangedEventHandler.scoreChangedEventComposer)
 			scoreChangedEventComposer := scoreChangedEventHandler.scoreChangedEventComposer.(*ScoreChangeEventComposer)
 			assert.Equal(t, config.repeatScoreChangesTimeframe, scoreChangedEventComposer.storageExpire)
 			assert.NotEmpty(t, scoreChangedEventComposer.redis)
-			assert.Equal(t, out, scoreChangedEventComposer.out)
+			assertComponentLog(t, out, scoreChangedEventComposer.log, "score changed consumer")
 
 			assert.IsType(t, &ScoreChangedStateStorage{}, scoreChangedEventHandler.scoreChangedStateStorage)
 			scoreChangedStateStorage := scoreChangedEventHandler.scoreChangedMessageIdStorage.(*ScoreChangedMessageIdStorage)
@@ -117,16 +131,24 @@ func TestNewServiceContainer(t *testing.T) {
 			scoreChangedMessageIdStorage := scoreChangedEventHandler.scoreChangedMessageIdStorage.(*ScoreChangedMessageIdStorage)
 			assert.Equal(t, config.repeatScoreChangesTimeframe, scoreChangedMessageIdStorage.storageExpire)
 			assert.NotEmpty(t, scoreChangedMessageIdStorage.redis)
-			assert.Equal(t, out, scoreChangedMessageIdStorage.out)
+			assertComponentLog(t, out, scoreChangedMessageIdStorage.log, "score changed consumer")
 		}
 
 		assert.NotNil(t, serviceContainer.WelcomeAnonymousDelayedDeleter)
 		assert.IsType(t, &delayeddeleter.Deleter{}, serviceContainer.WelcomeAnonymousDelayedDeleter)
+		// the deleter shares the Redis client: once it is closed, a task is not queued, which the deleter logs
+		assert.NoError(t, serviceContainer.UserRepository.redis.Close())
+		out.Reset()
+		serviceContainer.WelcomeAnonymousDelayedDeleter.AddToQueue(&contracts.DeleteTask{})
+		assert.Equal(
+			t, `{"level":"ERROR","msg":"delete task not queued","component":"delayed deleter","error":"redis: client is closed"}`+"\n",
+			out.String(),
+		)
 
 		assert.NotNil(t, serviceContainer.Executor)
 		assert.IsType(t, &Executor{}, serviceContainer.Executor)
 		assert.Equal(t, serviceContainer, serviceContainer.Executor.serviceContainer)
-		assert.Equal(t, out, serviceContainer.Executor.out)
+		assertComponentLog(t, out, serviceContainer.Executor.log, "executor")
 
 		assert.Nil(t, serviceContainer.ClientController)
 	})
@@ -153,7 +175,7 @@ func TestServiceContainer_Close(t *testing.T) {
 		kafkaHost:    "127.0.0.1:1",
 		redisOptions: &redis.Options{Addr: "127.0.0.1:1"},
 	}
-	serviceContainer := NewServiceContainer(config, &bytes.Buffer{})
+	serviceContainer := NewServiceContainer(config, logging.NewWithoutTime(&bytes.Buffer{}))
 
 	assert.NoError(t, serviceContainer.Close())
 

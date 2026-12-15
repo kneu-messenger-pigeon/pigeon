@@ -6,6 +6,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/go-redis/redismock/v9"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"testing"
@@ -18,7 +19,7 @@ func TestScoreChangedMessageIdStorage_Set(t *testing.T) {
 		redisMock.MatchExpectationsInOrder(true)
 
 		storage := ScoreChangedMessageIdStorage{
-			out:           &bytes.Buffer{},
+			log:           logging.NewWithoutTime(&bytes.Buffer{}),
 			redis:         redisClient,
 			storageExpire: time.Minute,
 		}
@@ -40,7 +41,7 @@ func TestScoreChangedMessageIdStorage_Set(t *testing.T) {
 		redisMock.MatchExpectationsInOrder(true)
 
 		storage := ScoreChangedMessageIdStorage{
-			out:           &bytes.Buffer{},
+			log:           logging.NewWithoutTime(&bytes.Buffer{}),
 			redis:         redisClient,
 			storageExpire: time.Minute,
 		}
@@ -65,7 +66,7 @@ func TestScoreChangedMessageIdStorage_Set(t *testing.T) {
 
 		out := &bytes.Buffer{}
 		storage := ScoreChangedMessageIdStorage{
-			out:           out,
+			log:           logging.NewWithoutTime(out),
 			redis:         redisClient,
 			storageExpire: time.Minute,
 		}
@@ -79,7 +80,12 @@ func TestScoreChangedMessageIdStorage_Set(t *testing.T) {
 		storage.Set(123, 99, chatId, messageId)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		assert.Contains(t, out.String(), expectedError.Error())
+		assert.Equal(
+			t,
+			`{"level":"ERROR","msg":"score message id save failed","student_id":123,"lesson_id":99,`+
+				`"chat_id":"test-chat-id-1","message_id":"test-message-id","error":"expected error"}`+"\n",
+			out.String(),
+		)
 	})
 }
 
@@ -90,7 +96,7 @@ func TestScoreChangedMessageIdStorage_GetAll(t *testing.T) {
 
 		out := &bytes.Buffer{}
 		storage := ScoreChangedMessageIdStorage{
-			out:           out,
+			log:           logging.NewWithoutTime(out),
 			redis:         redisClient,
 			storageExpire: time.Minute,
 		}
@@ -123,7 +129,7 @@ func TestScoreChangedMessageIdStorage_GetAll(t *testing.T) {
 
 		out := &bytes.Buffer{}
 		storage := ScoreChangedMessageIdStorage{
-			out:           out,
+			log:           logging.NewWithoutTime(out),
 			redis:         redisClient,
 			storageExpire: time.Minute,
 		}
@@ -143,7 +149,7 @@ func TestScoreChangedMessageIdStorage_GetAll(t *testing.T) {
 
 		out := &bytes.Buffer{}
 		storage := ScoreChangedMessageIdStorage{
-			out:           out,
+			log:           logging.NewWithoutTime(out),
 			redis:         redisClient,
 			storageExpire: time.Minute,
 		}
@@ -161,7 +167,7 @@ func TestScoreChangedMessageIdStorage_SetGet(t *testing.T) {
 		m := miniredis.RunT(t)
 
 		storage := ScoreChangedMessageIdStorage{
-			out: &bytes.Buffer{},
+			log: logging.NewWithoutTime(&bytes.Buffer{}),
 			redis: redis.NewClient(&redis.Options{
 				Network: "tcp",
 				Addr:    m.Addr(),
@@ -195,7 +201,7 @@ func TestScoreChangedMessageIdStorage_SetGet(t *testing.T) {
 		m := miniredis.RunT(t)
 
 		storage := ScoreChangedMessageIdStorage{
-			out: &bytes.Buffer{},
+			log: logging.NewWithoutTime(&bytes.Buffer{}),
 			redis: redis.NewClient(&redis.Options{
 				Network: "tcp",
 				Addr:    m.Addr(),
@@ -232,7 +238,7 @@ func TestScoreChangedMessageIdStorage_SetGet(t *testing.T) {
 		m := miniredis.RunT(t)
 
 		storage := ScoreChangedMessageIdStorage{
-			out: &bytes.Buffer{},
+			log: logging.NewWithoutTime(&bytes.Buffer{}),
 			redis: redis.NewClient(&redis.Options{
 				Network: "tcp",
 				Addr:    m.Addr(),

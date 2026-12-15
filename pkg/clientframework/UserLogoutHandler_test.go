@@ -1,7 +1,6 @@
 package clientframework
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -43,7 +42,6 @@ func TestUserLogoutHandler_Handle(t *testing.T) {
 		writer.On("WriteMessages", matchContext, messageMatcher(expectedMessage)).Return(nil)
 
 		handler := UserLogoutHandler{
-			out:    &bytes.Buffer{},
 			Client: "test-client",
 			writer: writer,
 		}
@@ -63,7 +61,6 @@ func TestUserLogoutHandler_Handle(t *testing.T) {
 		writer.On("WriteMessages", matchContext, messageMatcher(expectedMessage)).Return(expectedError)
 
 		handler := UserLogoutHandler{
-			out:    &bytes.Buffer{},
 			Client: "test-client",
 			writer: writer,
 		}
