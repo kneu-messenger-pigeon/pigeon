@@ -373,8 +373,10 @@ func TestImporterExecute(t *testing.T) {
 		expectedBatches := [][]events.ScoreEvent{{finishedEvent}, {foldingEvent}}
 		written := expectBatches(t, writer, nil, expectedBatches...)
 
+		// a buffer of its own: "intervals queued" may come after the failure, as the worker runs
+		var scanOut syncBuffer
 		importer := ScoresImporter{
-			log:            logging.NewWithoutTime(&out),
+			log:            logging.NewWithoutTime(&scanOut),
 			db:             db,
 			writer:         writer,
 			writeThreshold: 1,
@@ -386,7 +388,8 @@ func TestImporterExecute(t *testing.T) {
 		err = importer.execute(startDatetime, endDatetime, year)
 
 		assert.ErrorContains(t, err, "converting NULL to uint is unsupported")
-		assert.Regexp(t, `\{"level":"WARN","msg":"interval failed","from":"[^"]+","to":"[^"]+","scores":\d+,"events":\d+,"took":"[^"]+","error":"[^\n]*converting NULL to uint is unsupported"\}\n$`, out.String(), "and no import finished after it")
+		assert.Regexp(t, `\{"level":"WARN","msg":"interval failed","from":"[^"]+","to":"[^"]+","scores":\d+,"events":\d+,"took":"[^"]+","error":"[^\n]*converting NULL to uint is unsupported"\}\n`, scanOut.String())
+		assert.NotContains(t, scanOut.String(), `"msg":"import finished"`)
 
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
