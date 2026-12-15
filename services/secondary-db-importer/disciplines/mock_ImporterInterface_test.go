@@ -3,6 +3,7 @@
 package disciplines
 
 import (
+	context "context"
 	time "time"
 
 	mock "github.com/stretchr/testify/mock"
@@ -13,13 +14,13 @@ type MockImporterInterface struct {
 	mock.Mock
 }
 
-// execute provides a mock function with given fields: startDatetime, endDatetime, year
-func (_m *MockImporterInterface) execute(startDatetime time.Time, endDatetime time.Time, year int) error {
-	ret := _m.Called(startDatetime, endDatetime, year)
+// execute provides a mock function with given fields: ctx, startDatetime, endDatetime, year
+func (_m *MockImporterInterface) execute(ctx context.Context, startDatetime time.Time, endDatetime time.Time, year int) error {
+	ret := _m.Called(ctx, startDatetime, endDatetime, year)
 
 	var r0 error
-	if rf, ok := ret.Get(0).(func(time.Time, time.Time, int) error); ok {
-		r0 = rf(startDatetime, endDatetime, year)
+	if rf, ok := ret.Get(0).(func(context.Context, time.Time, time.Time, int) error); ok {
+		r0 = rf(ctx, startDatetime, endDatetime, year)
 	} else {
 		r0 = ret.Error(0)
 	}

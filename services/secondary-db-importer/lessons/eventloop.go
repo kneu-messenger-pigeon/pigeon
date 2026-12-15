@@ -18,18 +18,23 @@ type EventLoop struct {
 
 func (eventLoop EventLoop) execute(ctx context.Context) error {
 	consumer := kafkaconsumer.Consumer{
-		Name:     fmt.Sprintf("%T", eventLoop),
-		Log:      eventLoop.log,
-		Reader:   eventLoop.reader,
-		Handlers: map[string]kafkaconsumer.Handler{events.SecondaryDbLoadedEventName: eventLoop.handle},
+		Name:   fmt.Sprintf("%T", eventLoop),
+		Log:    eventLoop.log,
+		Reader: eventLoop.reader,
+		Handlers: map[string]kafkaconsumer.Handler{events.SecondaryDbLoadedEventName: func(m kafka.Message) error {
+			return eventLoop.handle(ctx, m)
+		}},
 	}
 	return consumer.Run(ctx)
 }
 
 // handle imports the lesson types and the lessons of the date range of the event, then sends
 // SecondaryDbLessonProcessedEvent. A value that does not decode is a permanent error; an error of the import
-// or of a send is transient: the consumer imports the event again, as a restart did before.
-func (eventLoop EventLoop) handle(m kafka.Message) (err error) {
+// or of a send is transient: the consumer imports the event again, as a restart did before. The end of ctx stops
+// the imports, which then return ctx.Err(): the consumer leaves the event uncommitted, to import again after the
+// restart. The sends do not take ctx: once an import is done, what it has to send is sent even on a shutdown, and an
+// event whose lessons are imported is committed, not imported again.
+func (eventLoop EventLoop) handle(ctx context.Context, m kafka.Message) (err error) {
 	var event events.SecondaryDbLoadedEvent
 	var lessonTypesList []events.LessonType
 
@@ -41,14 +46,14 @@ func (eventLoop EventLoop) handle(m kafka.Message) (err error) {
 		"from", event.PreviousSecondaryDatabaseDatetime, "to", event.CurrentSecondaryDatabaseDatetime, "year", event.Year,
 	)
 
-	lessonTypesList, err = eventLoop.importer.importLessonTypes()
+	lessonTypesList, err = eventLoop.importer.importLessonTypes(ctx)
 	if err == nil && len(lessonTypesList) > 0 {
 		err = eventLoop.metaEventbus.sendLessonTypesList(lessonTypesList, event.Year)
 	}
 
 	if err == nil {
 		err = eventLoop.importer.execute(
-			event.PreviousSecondaryDatabaseDatetime, event.CurrentSecondaryDatabaseDatetime,
+			ctx, event.PreviousSecondaryDatabaseDatetime, event.CurrentSecondaryDatabaseDatetime,
 			event.Year,
 		)
 	}
