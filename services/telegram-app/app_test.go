@@ -8,6 +8,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework/models"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	tele "gopkg.in/telebot.v4"
 	"io"
@@ -194,6 +195,29 @@ func TestRunApp(t *testing.T) {
 			t,
 			`^\{"time":"[^"]+","level":"WARN","msg":"telegram api error response","component":"telegram api",`+
 				`"method":"getMe","status":404,"response":"404 page not found\\n","took":"[^"]+"\}\n$`,
+			out.String(),
+		)
+	})
+
+	t.Run("go-redis writes its lines as records", func(t *testing.T) {
+		setTestEnvVars()
+		t.Setenv("TELEGRAM_OFFLINE", "0")
+		telegramApi := newFakeTelegramApi(t, telegramToken)
+		t.Setenv("TELEGRAM_URL", telegramApi.server.URL)
+
+		// runApp sets the logger of go-redis before it fails to make the bot
+		var out syncBuffer
+		assert.Error(t, runApp(context.Background(), &out))
+
+		// the logger of go-redis is one for the process: a client made after runApp writes to out too
+		client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", DialerRetries: 1})
+		defer client.Close()
+		assert.Error(t, client.Ping(context.Background()).Err())
+
+		assert.Regexp(
+			t,
+			`(?m)^\{"time":"[^"]+","level":"WARN","msg":"go-redis","module":"go-redis",`+
+				`"text":"redis: connection pool: failed to dial after 1 attempts: dial tcp 127.0.0.1:1: [^"]+"\}$`,
 			out.String(),
 		)
 	})

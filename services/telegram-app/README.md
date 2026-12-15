@@ -18,19 +18,23 @@ not set; an unknown value stops the service at start. The records of each level:
   a score change, a login or a logout message not sent (`score change send failed`, with the lesson,
   the student and the chat; `user authorized action failed`); a failed call to Redis (`previous
   score write failed`, `score message id save failed`, `user count sync failed`, `delete task not
-  queued`, `delete task not dequeued`); a welcome message not deleted (`message delete failed`);
-  at the stop, parts still running after 20 seconds (`components still running, exit anyway`) and
-  a failed close of the clients (`clients close failed`). The Kafka readers write `fetch failed`,
-  `message skipped` and `commit failed`.
+  queued`, `delete task not read`, `delete task not dequeued`: the delayed deleter tries again a
+  minute later); a welcome message not deleted (`message delete failed`); at the stop, parts still
+  running after 20 seconds (`components still running, exit anyway`), a failed save of Redis
+  (`redis save failed`) and a failed close of the clients (`clients close failed`). The Kafka
+  readers write `fetch failed`, `message skipped` and `commit failed`. A chat that blocked the bot
+  (or is gone) is no error: a score change for it logs it out, and its login or logout message and
+  the delete of its welcome message are dropped.
 - WARN, unexpected but handled: a reply not sent or not cleaned up (`auth url request failed`,
   `welcome message send failed`, `logout message send failed`, `discipline scores send failed`,
   `reply markup not removed`); an update still in progress after 5 seconds; a callback without a
   handler; an input dropped (`login without a confirmation code dropped`, `score change without
   lesson parts, skipped`, `wrong lesson part, skipped`, `delete task not decoded, dropped`); a
-  failed ping of Redis at the start (`redis ping failed`); an event the Kafka readers retry. At most
-  once in 30 seconds for each kind, with the count of those left out as `suppressed`: a failed or
-  slow Telegram API call (component `telegram api`), a send held by the rate limiter or by
-  Telegram's flood limit, and a skipped reply to a chat that is not logged in.
+  failed ping of Redis at the start (`redis ping failed`); an event the Kafka readers retry; a line
+  that go-redis writes itself, as a failed dial (msg and `module` `go-redis`, the line as `text`).
+  At most once in 30 seconds for each kind, with the count of those left out as `suppressed`: a
+  failed or slow Telegram API call (component `telegram api`), a send held by the rate limiter or
+  by Telegram's flood limit, and a skipped reply to a chat that is not logged in.
 - INFO: the start and the stop of the controller and the consumers, the user count, and an event
   the Kafka readers handled after retries.
 - DEBUG: a record for each update handled (`update handled`, with the time of its stages as

@@ -7,6 +7,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/kneu-messenger-pigeon/pigeon/services/score-storage/writer"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"net"
 	"net/http"
@@ -97,6 +98,32 @@ func TestRunApp(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.Regexp(t, `^\{"time":"[^"]+","level":"WARN","msg":"redis ping failed","error":"`, out.String())
+	})
+
+	t.Run("go-redis writes its lines as records", func(t *testing.T) {
+		unsetEnv(t, envNames...)
+		setEnv(t, map[string]string{
+			"REDIS_DSN":  "redis://127.0.0.1:1",
+			"LISTEN":     freeAddress(t),
+			"KAFKA_HOST": unreachableKafkaHost,
+		})
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+
+		var out syncBuffer
+		assert.NoError(t, runApp(ctx, &out))
+
+		// the logger of go-redis is one for the process: a client made after runApp writes to out too
+		client := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1", DialerRetries: 1})
+		defer client.Close()
+		assert.Error(t, client.Ping(context.Background()).Err())
+
+		assert.Regexp(
+			t,
+			`(?m)^\{"time":"[^"]+","level":"WARN","msg":"go-redis","module":"go-redis",`+
+				`"text":"redis: connection pool: failed to dial after 1 attempts: dial tcp 127.0.0.1:1: [^"]+"\}$`,
+			out.String(),
+		)
 	})
 
 	t.Run("address in use", func(t *testing.T) {

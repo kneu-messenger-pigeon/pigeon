@@ -48,6 +48,8 @@ func runApp(ctx context.Context, out io.Writer) error {
 	defer redisClient.Close()
 
 	log := logging.New(out, config.logLevel)
+	// the lines that go-redis writes itself, as a failed dial; SetLogger is process-wide: one logger for all clients
+	redis.SetLogger(logging.NewPrintfLogger(log, "go-redis"))
 	// the writer fails at its start without Redis; the API answers each request with the error
 	if err = redisClient.Ping(ctx).Err(); err != nil {
 		log.Warn("redis ping failed", "error", err)

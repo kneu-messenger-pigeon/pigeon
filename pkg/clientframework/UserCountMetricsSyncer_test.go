@@ -57,6 +57,41 @@ func TestUserCountMetricsSyncer_ExecuteError(t *testing.T) {
 	userRepository := mocks.NewUserRepositoryInterface(t)
 	userRepository.On("GetUserCount", mock.Anything).Return(uint64(0), expectedError).Once()
 
+	out := newChanWriter()
+	userCountMetricsSyncer := UserCountMetricsSyncer{
+		log:            logging.NewWithoutTime(out),
+		userRepository: userRepository,
+	}
+
+	userSyncInterval = time.Minute
+
+	// the sync fails while the service runs
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	wg := &sync.WaitGroup{}
+	wg.Add(1)
+	go userCountMetricsSyncer.Execute(ctx, wg)
+
+	assert.Equal(t, `{"level":"ERROR","msg":"user count sync failed","error":"expected error"}`+"\n", out.next(t))
+	cancel()
+	wg.Wait()
+
+	assert.Equal(t, previousCount, userCount.Get())
+	assert.Empty(t, out)
+}
+
+// The service stops during a sync, which fails with the error of ctx: that is no failure to log.
+func TestUserCountMetricsSyncer_ExecuteCancelled(t *testing.T) {
+	previousCount := userCount.Get()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	userRepository := mocks.NewUserRepositoryInterface(t)
+	userRepository.On("GetUserCount", mock.Anything).Once().
+		Run(func(mock.Arguments) { cancel() }).
+		Return(uint64(0), context.Canceled)
+
 	out := &bytes.Buffer{}
 	userCountMetricsSyncer := UserCountMetricsSyncer{
 		log:            logging.NewWithoutTime(out),
@@ -65,14 +100,11 @@ func TestUserCountMetricsSyncer_ExecuteError(t *testing.T) {
 
 	userSyncInterval = time.Minute
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-
 	wg := &sync.WaitGroup{}
 	wg.Add(1)
 	userCountMetricsSyncer.Execute(ctx, wg)
 	wg.Wait()
 
 	assert.Equal(t, previousCount, userCount.Get())
-	assert.Equal(t, `{"level":"ERROR","msg":"user count sync failed","error":"expected error"}`+"\n", out.String())
+	assert.Empty(t, out.String())
 }

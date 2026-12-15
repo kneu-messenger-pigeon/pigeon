@@ -216,6 +216,11 @@ func TestExecutorExecute(t *testing.T) {
 		test.executor.Execute(ctx)
 
 		test.assertExecutedOnce(t)
-		assert.Equal(t, `{"level":"WARN","msg":"redis ping failed","error":"connection refused"}`+"\n", test.out.String())
+		assert.Equal(
+			t,
+			`{"level":"WARN","msg":"redis ping failed","error":"connection refused"}`+"\n"+
+				`{"level":"ERROR","msg":"redis save failed","error":"connection refused"}`+"\n",
+			test.out.String(),
+		)
 	})
 }

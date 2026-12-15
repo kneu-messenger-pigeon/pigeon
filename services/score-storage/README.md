@@ -22,7 +22,9 @@ stopped, even when it was killed, and those still waiting for their lesson. A cr
 to Kafka and the delete repeats a notification; it no longer loses one.
 
 Each record is a line of JSON on stdout (`pkg/logging`); those of the writer have
-`"component":"writer"`, those of the supervisor `"module":"supervisor"`. A failed write of the feed is
+`"component":"writer"`, those of the supervisor `"module":"supervisor"`; go-redis writes its own
+lines (a failed dial) as WARN records of `"module":"go-redis"`, with the line as `text`. A failed
+write of the feed is
 an ERROR record (the changes stay queued and the next tick writes them), each write of it a DEBUG one.
 The API writes no records.
 
