@@ -12,6 +12,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	eventsMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	fileStorageMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
@@ -19,7 +20,6 @@ import (
 	"math/rand"
 	"regexp"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
@@ -118,7 +118,7 @@ func TestExecuteImportCreatedLesson(t *testing.T) {
 		editScoresMaxLessonId.On("Get").Return(uint(0)).Run(notify(maxLessonIdChecked))
 
 		createdLessonsImporter := &CreatedLessonsImporter{
-			out:                   &out,
+			log:                   logging.NewWithoutTime(&out),
 			db:                    db,
 			cache:                 NewTimeCache(1),
 			storage:               fileStorageMock,
@@ -134,14 +134,14 @@ func TestExecuteImportCreatedLesson(t *testing.T) {
 			// the max lesson id of edited scores and the forced poll after defaultForcePollInterval happened
 			waitForSignal(t, maxLessonIdChecked, "Expect check of the max lesson id of edited scores")
 			assert.True(
-				t, out.waitFor("Check new lessons created after the lesson", 2, nil),
+				t, out.waitFor(`"msg":"checking created lessons"`, 2, nil),
 				"Expect forced poll after defaultForcePollInterval",
 			)
 		})
 
 		assert.Equalf(t, []dekanatevents.LessonCreateEvent{lessonCreatedEvent}, confirmed, "Expect that event will be confirmed")
-		assert.Contains(t, out.String(), "Loaded default max lesson id: "+strconv.Itoa(lastLessonId)+" \n")
-		assert.NotContains(t, strings.ToLower(out.String()), "error")
+		assert.Contains(t, out.String(), `{"level":"INFO","msg":"max lesson id taken from the DB","lesson_id":`+strconv.Itoa(lastLessonId)+`}`+"\n")
+		assert.Contains(t, out.String(), `{"level":"INFO","msg":"import finished","from_lesson_id":10,"to_lesson_id":11,"lessons":1}`+"\n")
 
 		err := dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
@@ -194,7 +194,7 @@ func TestExecuteImportCreatedLesson(t *testing.T) {
 		editScoresMaxLessonId.On("Get").Return(expectedEvent.Id).Run(notify(maxLessonIdChecked))
 
 		createdLessonsImporter := &CreatedLessonsImporter{
-			out:                   &out,
+			log:                   logging.NewWithoutTime(&out),
 			db:                    db,
 			cache:                 NewTimeCache(1),
 			storage:               fileStorageMock,
@@ -282,7 +282,7 @@ func TestExecuteImportCreatedLesson(t *testing.T) {
 		editScoresMaxLessonId.On("Get").Return(uint(0)).Run(notify(maxLessonIdChecked))
 
 		createdLessonsImporter := &CreatedLessonsImporter{
-			out:                   &out,
+			log:                   logging.NewWithoutTime(&out),
 			db:                    db,
 			cache:                 NewTimeCache(1),
 			storage:               fileStorageMock,
@@ -365,7 +365,7 @@ func TestExecuteImportCreatedLesson(t *testing.T) {
 		).Return(expectedError)
 
 		createdLessonsImporter := &CreatedLessonsImporter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			db:          db,
 			cache:       NewTimeCache(1),
 			storage:     fileStorageMock,
@@ -386,7 +386,7 @@ func TestExecuteImportCreatedLesson(t *testing.T) {
 		fileStorageMock.AssertNotCalled(t, "Set", mock.Anything)
 		assert.Equal(t, lastLessonId, createdLessonsImporter.getLessonMaxId())
 
-		assert.Contains(t, out.String(), "Error with fetching new lesson: sql")
+		assert.Contains(t, out.String(), `{"level":"ERROR","msg":"lesson scan failed","error":"sql: Scan error`)
 		assert.Contains(t, out.String(), expectedError.Error())
 	})
 }
@@ -409,7 +409,7 @@ func TestImportCreatedLesson(t *testing.T) {
 		writerMock := eventsMocks.NewWriterInterface(t)
 
 		createdLessonsImporter := &CreatedLessonsImporter{
-			out:                   &out,
+			log:                   logging.NewWithoutTime(&out),
 			db:                    db,
 			cache:                 NewTimeCache(1),
 			storage:               fileStorageMock,
@@ -443,7 +443,7 @@ func TestGetMaxLessonId(t *testing.T) {
 		fileStorageMock.On("Get").Once().Return(nil, expectedError)
 
 		createdLessonsImporter := &CreatedLessonsImporter{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: fileStorageMock,
 		}
 
@@ -465,7 +465,7 @@ func TestSetMaxLessonId(t *testing.T) {
 		fileStorageMock.On("Set", uintToBytes(expectedLessonMaxId)).Once().Return(expectedError)
 
 		createdLessonsImporter := &CreatedLessonsImporter{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: fileStorageMock,
 		}
 
@@ -483,7 +483,7 @@ func TestSetMaxLessonId(t *testing.T) {
 		fileStorageMock.On("Set", uintToBytes(expectedLessonMaxId)).Once().Return(nil)
 
 		createdLessonsImporter := &CreatedLessonsImporter{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: fileStorageMock,
 		}
 

@@ -10,6 +10,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/stretchr/testify/assert"
 	"regexp"
 	"strconv"
@@ -90,7 +91,7 @@ func TestExecuteImportDeletedScores(t *testing.T) {
 		).Return(nil)
 
 		deletedLessonsImporter := &DeletedScoresImporter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			db:          db,
 			cache:       fastcache.New(1),
 			writer:      writerMock,
@@ -163,7 +164,7 @@ func TestExecuteImportDeletedScores(t *testing.T) {
 		).Return(nil)
 
 		deletedLessonsImporter := &DeletedScoresImporter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			db:          db,
 			cache:       fastcache.New(1),
 			writer:      writerMock,
@@ -236,7 +237,7 @@ func TestExecuteImportDeletedScores(t *testing.T) {
 		).Return(expectedError)
 
 		deletedLessonsImporter := &DeletedScoresImporter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			db:          db,
 			cache:       fastcache.New(1),
 			writer:      writerMock,
@@ -253,7 +254,7 @@ func TestExecuteImportDeletedScores(t *testing.T) {
 
 		writerMock.AssertExpectations(t)
 
-		assert.Contains(t, out.String(), "Error with fetching score: sql")
+		assert.Contains(t, out.String(), `{"level":"ERROR","msg":"score scan failed","error":"sql: Scan error`)
 		assert.Contains(t, out.String(), expectedError.Error())
 	})
 }
@@ -303,7 +304,7 @@ func TestDoPullDeletedScoresFoldsHalves(t *testing.T) {
 	).Once().Return(nil)
 
 	deletedScoresImporter := &DeletedScoresImporter{
-		out:         &out,
+		log:         logging.NewWithoutTime(&out),
 		db:          db,
 		cache:       fastcache.New(1),
 		writer:      writerMock,
@@ -316,7 +317,7 @@ func TestDoPullDeletedScoresFoldsHalves(t *testing.T) {
 	// a lesson is confirmed deleted by any deleted row of it, whatever event the row is folded into
 	assert.True(t, deletedScoresImporter.cache.Has(idToBytes(130, false)))
 	assert.False(t, deletedScoresImporter.cache.Has(idToBytes(131, false)))
-	assert.Contains(t, out.String(), fmt.Sprintf("get %d records in %d score events", 5, len(expected)))
+	assert.Contains(t, out.String(), fmt.Sprintf(`"msg":"import finished","lessons":2,"records":%d,"events":%d}`, 5, len(expected)))
 }
 
 func TestImportDeletedScoresLesson(t *testing.T) {
@@ -343,7 +344,7 @@ func TestImportDeletedScoresLesson(t *testing.T) {
 		writerMock := mocks.NewWriterInterface(t)
 
 		deletedLessonsImporter := &DeletedScoresImporter{
-			out:    &out,
+			log:    logging.NewWithoutTime(&out),
 			db:     db,
 			cache:  fastcache.New(1),
 			writer: writerMock,

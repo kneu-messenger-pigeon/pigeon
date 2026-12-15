@@ -3,13 +3,11 @@ package main
 import (
 	"context"
 	"encoding/binary"
-	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
-	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 	"time"
 )
 
@@ -25,7 +23,7 @@ type CurrentYearWatcherInterface interface {
 }
 
 type CurrentYearWatcher struct {
-	out     io.Writer
+	log     *slog.Logger
 	storage filestorage.Interface
 	reader  events.ReaderInterface
 	year    uint16
@@ -42,7 +40,7 @@ func (watcher *CurrentYearWatcher) Execute(ctx context.Context) {
 
 	consumer := kafkaconsumer.Consumer{
 		Name:        "Year watcher",
-		Log:         logging.FromWriter(watcher.out),
+		Log:         watcher.log,
 		Reader:      watcher.reader,
 		Handlers:    map[string]kafkaconsumer.Handler{events.SecondaryDbLoadedEventName: watcher.handle},
 		CommitEvery: 1,
@@ -63,7 +61,7 @@ func (watcher *CurrentYearWatcher) handle(m kafka.Message) error {
 		err = watcher.storage.Set(yearBytes)
 	}
 	if err == nil {
-		fmt.Fprintf(watcher.out, "[%s] New year received: %d\n", t(), event.Year)
+		watcher.log.Info("year received", "year", event.Year)
 	}
 	return err
 }

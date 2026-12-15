@@ -9,6 +9,15 @@ and confirm the events whose changes Kafka has: a confirmed event is deleted fro
 lesson id of the created lessons and the REGDATE watermark of the updated scores are kept in files
 in `STORAGE_DIR`; they move past the rows of a poll only once Kafka has its events.
 
+## Logs
+
+Each record is a line of JSON on stdout (`pkg/logging`), with the part of the importer that writes it
+as its `component`, the name the supervisor runs it as: `fetcher`, `deleter`, `created lessons importer`,
+`edited lessons importer`, `updated scores importer`, `deleted scores importer`, `current year watcher`.
+`LOG_LEVEL` (`debug`, `info`, `warn` or `error`) is the lowest level written, all of them when it is not
+set: DEBUG is a record for each event and each check of the DB, INFO the summary of each poll
+(`import finished`).
+
 ## Shutdown
 
 After a signal the process takes no more events from SQS, and each importer finishes the poll in
@@ -22,11 +31,11 @@ the process exits 1, for Docker to restart it.
 
 ## Messages that fail to decode
 
-A message whose form is not one of the journal forms is deleted from SQS and logged on one line,
+A message whose form is not one of the journal forms is deleted from SQS and logged as a WARN record,
 by its SQS id and size, never with its content (the teacher's session id, IP address and form):
 
-```
-Failed to decode Event message <id> (747 bytes): invalid form; form shape: n=7, action=-, referer=dekanat.example.com/cgi-bin/teachers.cgi, hasChanges=true, changed=st#_#, fields(4)=n sesID st#_#×2
+```json
+{"time":"…","level":"WARN","msg":"message not decoded, deleted","component":"fetcher","message_id":"<id>","bytes":747,"error":"invalid form","form_shape":"n=7, action=-, referer=dekanat.example.com/cgi-bin/teachers.cgi, hasChanges=true, changed=st#_#, fields(4)=n sesID st#_#×2"}
 ```
 
 The shape (`formShape.go`) tells which form it was: the values of `n` and `action` (`-` when the

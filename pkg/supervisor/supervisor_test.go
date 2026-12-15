@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ func TestRun(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		err := Run(ctx, &out, []Component{
+		err := Run(ctx, logging.NewWithoutTime(&out), []Component{
 			{"a", waitCtx},
 			{"b", func(ctx context.Context) error { <-ctx.Done(); return nil }},
 		})
@@ -34,7 +35,7 @@ func TestRun(t *testing.T) {
 		var out bytes.Buffer
 		stopped := make(chan struct{})
 
-		err := Run(context.Background(), &out, []Component{
+		err := Run(context.Background(), logging.NewWithoutTime(&out), []Component{
 			{"watcher", func(context.Context) error { return expectedError }},
 			{"b", func(ctx context.Context) error { <-ctx.Done(); close(stopped); return ctx.Err() }},
 		})
@@ -48,7 +49,7 @@ func TestRun(t *testing.T) {
 	t.Run("returned nil before the end", func(t *testing.T) {
 		var out bytes.Buffer
 
-		err := Run(context.Background(), &out, []Component{
+		err := Run(context.Background(), logging.NewWithoutTime(&out), []Component{
 			{"x", func(context.Context) error { return nil }},
 			{"b", waitCtx},
 		})
@@ -65,24 +66,30 @@ func TestRun(t *testing.T) {
 		defer close(block)
 		var out bytes.Buffer
 
-		err := Run(context.Background(), &out, []Component{
+		err := Run(context.Background(), logging.NewWithoutTime(&out), []Component{
 			{"x", func(context.Context) error { return expectedError }},
 			{"stuck", func(context.Context) error { <-block; return nil }},
 		})
 
 		assert.ErrorIs(t, err, expectedError)
-		assert.Equal(t, "1 component(s) still running after 20ms: exit anyway\n", out.String())
+		assert.Equal(t,
+			`{"level":"ERROR","msg":"components still running, exit anyway","module":"supervisor","remaining":1,"waited":"20ms"}`+"\n",
+			out.String(),
+		)
 	})
 
 	t.Run("error during shutdown is logged", func(t *testing.T) {
 		var out bytes.Buffer
 
-		err := Run(context.Background(), &out, []Component{
+		err := Run(context.Background(), logging.NewWithoutTime(&out), []Component{
 			{"x", func(context.Context) error { return expectedError }},
 			{"y", func(ctx context.Context) error { <-ctx.Done(); return errors.New("commit failed") }},
 		})
 
 		assert.ErrorIs(t, err, expectedError)
-		assert.Equal(t, "y stopped: commit failed\n", out.String())
+		assert.Equal(t,
+			`{"level":"ERROR","msg":"component stopped with an error","module":"supervisor","component":"y","error":"commit failed"}`+"\n",
+			out.String(),
+		)
 	})
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"github.com/stretchr/testify/assert"
+	"log/slog"
 	"os"
 	"strconv"
 	"testing"
@@ -20,6 +21,7 @@ var expectedConfig = Config{
 	storageDir:                   "/tmp/",
 	primaryDekanatPingDelay:      time.Millisecond * 100,
 	primaryDekanatReconnectDelay: time.Second,
+	logLevel:                     slog.LevelDebug,
 }
 
 func TestLoadConfigFromEnvVars(t *testing.T) {
@@ -119,6 +121,22 @@ func TestLoadConfigFromEnvVars(t *testing.T) {
 			"Expected for default firebirdsql driver, actual: %s", config.dekanatDbDriverName,
 		)
 
+	})
+
+	t.Run("LOG_LEVEL", func(t *testing.T) {
+		t.Setenv("PRIMARY_DEKANAT_DB_DSN", "dummy")
+		t.Setenv("KAFKA_HOST", "dummy")
+		t.Setenv("LOG_LEVEL", "warn")
+
+		config, err := loadConfig("")
+
+		assert.NoError(t, err)
+		assert.Equal(t, slog.LevelWarn, config.logLevel)
+
+		t.Setenv("LOG_LEVEL", "verbose")
+		_, err = loadConfig("")
+
+		assert.EqualError(t, err, `LOG_LEVEL "verbose": expected debug, info, warn or error`)
 	})
 
 	t.Run("NotExistConfigFile", func(t *testing.T) {

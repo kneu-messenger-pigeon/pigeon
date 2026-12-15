@@ -78,7 +78,7 @@ func runApp(ctx context.Context, out io.Writer) error {
 	scoresReader := newMetaEventsReader(config, scores.ConsumerGroup)
 	defer scoresReader.Close()
 
-	return supervisor.Run(ctx, logs.Prefixed("supervisor"), []supervisor.Component{
+	return supervisor.Run(ctx, logs.Logger(), []supervisor.Component{
 		{Name: "watcher", Run: watcherComponent.Run},
 		{Name: "disciplines", Run: func(ctx context.Context) error {
 			return disciplines.Run(ctx, logs.Prefixed("disciplines"), db, disciplinesReader, disciplinesWriter)

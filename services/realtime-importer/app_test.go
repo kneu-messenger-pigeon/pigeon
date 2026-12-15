@@ -7,9 +7,11 @@ import (
 	"errors"
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/stretchr/testify/assert"
+	"log/slog"
 	"os"
 	"strconv"
 	"testing"
@@ -47,8 +49,8 @@ func TestRunApp(t *testing.T) {
 		appDone := make(chan struct{})
 		go func() {
 			// stop after the first polls of the importers (this also guarantees the output asserted below)
-			out.waitFor("Check new scores changes after", 1, appDone)
-			out.waitFor("Check new lessons created after the lesson", 1, appDone)
+			out.waitFor(`"msg":"checking score changes"`, 1, appDone)
+			out.waitFor(`"msg":"checking created lessons"`, 1, appDone)
 			cancel()
 		}()
 
@@ -58,11 +60,12 @@ func TestRunApp(t *testing.T) {
 
 		outputString := out.String()
 
-		assert.Contains(t, outputString, "Open connections to primary dekanat DB")
-		assert.Contains(t, outputString, "Check new scores changes after")
-		assert.NotContains(t, outputString, "Loaded default max lesson id")
-		assert.Contains(t, outputString, "Failed to get LessonMax: near")
-		assert.Contains(t, outputString, "Check new lessons created after the lesson")
+		// JSON lines of all the levels: no LOG_LEVEL is set
+		assert.Regexp(t, `(?m)^\{"time":"[^"]+","level":"INFO","msg":"connected to the primary Dekanat DB","took":"[^"]+"\}$`, outputString)
+		assert.Contains(t, outputString, `"level":"DEBUG","msg":"checking score changes","component":"updated scores importer",`)
+		assert.NotContains(t, outputString, `"msg":"max lesson id taken from the DB"`)
+		assert.Contains(t, outputString, `"level":"ERROR","msg":"max lesson id read failed","component":"created lessons importer","error":"near`)
+		assert.Contains(t, outputString, `"level":"DEBUG","msg":"checking created lessons","component":"created lessons importer",`)
 
 		assert.Equal(t, "realtime-importer", victoriametricsinit.LastInstance)
 	})
@@ -112,7 +115,34 @@ func TestRunApp(t *testing.T) {
 
 		assert.Error(t, err, "Expected for error")
 		assert.Equalf(t, expectedError, err.Error(), "Expected for another error, got %s", err)
+		assert.Regexp(t,
+			`^\{"time":"[^"]+","level":"ERROR","msg":"connection to the primary Dekanat DB failed","took":"[^"]+",`+
+				`"error":"sql: unknown driver \\"dummy-not-exist\\" \(forgotten import\?\)"\}\n$`,
+			out.String(),
+		)
 	})
+
+	t.Run("Run with an AWS profile that does not exist", func(t *testing.T) {
+		t.Setenv("PRIMARY_DEKANAT_DB_DSN", "dummy")
+		t.Setenv("KAFKA_HOST", "dummy")
+		awsConfigDir := t.TempDir()
+		t.Setenv("AWS_CONFIG_FILE", awsConfigDir+"/config")
+		t.Setenv("AWS_SHARED_CREDENTIALS_FILE", awsConfigDir+"/credentials")
+		t.Setenv("AWS_PROFILE", "not-exist")
+
+		var out bytes.Buffer
+		err := runApp(context.Background(), &out)
+
+		assert.ErrorContains(t, err, "not-exist")
+		assert.Empty(t, out.String(), "no connection is opened")
+	})
+}
+
+// assertComponentLog asserts that log writes to out, as component.
+func assertComponentLog(t *testing.T, out *bytes.Buffer, log *slog.Logger, component string) {
+	out.Reset()
+	log.Info("test")
+	assert.Equal(t, `{"level":"INFO","msg":"test","component":"`+component+`"}`+"\n", out.String())
 }
 
 func TestMakeEventLoop(t *testing.T) {
@@ -136,7 +166,8 @@ func TestMakeEventLoop(t *testing.T) {
 
 	awsCfg := aws.Config{}
 
-	eventloop := MakeEventLoop(&bytes.Buffer{}, &pool, config, awsCfg)
+	out := &bytes.Buffer{}
+	eventloop := MakeEventLoop(logging.NewWithoutTime(out), &pool, config, awsCfg)
 
 	assert.IsType(t, &EventLoop{}, eventloop, "Expected for EventLoop type")
 
@@ -161,22 +192,29 @@ func TestMakeEventLoop(t *testing.T) {
 	defer eventloop.close()
 
 	createdLessonsImporter := eventloop.createdLessonsImporter.(*CreatedLessonsImporter)
-	assert.Equal(t, eventloop.out, createdLessonsImporter.out, "Expected for same out")
+	assertComponentLog(t, out, createdLessonsImporter.log, "created lessons importer")
 	assert.Equal(t, pool[0], createdLessonsImporter.db, "Expected for same db")
 	assert.IsType(t, &MaxLessonId{}, createdLessonsImporter.editScoresMaxLessonId, "Expected for MaxLessonId type")
 
 	editedLessonsImporter := eventloop.editedLessonsImporter.(*EditedLessonsImporter)
-	assert.Equal(t, eventloop.out, editedLessonsImporter.out, "Expected for same out")
+	assertComponentLog(t, out, editedLessonsImporter.log, "edited lessons importer")
 	assert.Equal(t, pool[1], editedLessonsImporter.db, "Expected for same db")
 
 	updatedScoresImporter := eventloop.updatedScoresImporter.(*UpdatedScoresImporter)
-	assert.Equal(t, eventloop.out, updatedScoresImporter.out, "Expected for same out")
+	assertComponentLog(t, out, updatedScoresImporter.log, "updated scores importer")
 	assert.Equal(t, pool[2], updatedScoresImporter.db, "Expected for same db")
 	assert.IsType(t, &MaxLessonId{}, updatedScoresImporter.maxLessonId, "Expected for MaxLessonId type")
 	assert.Equal(t, createdLessonsImporter.editScoresMaxLessonId, updatedScoresImporter.maxLessonId)
 
 	deletedScoresImporter := eventloop.deletedScoresImporter.(*DeletedScoresImporter)
-	assert.Equal(t, eventloop.out, deletedScoresImporter.out, "Expected for same out")
+	assertComponentLog(t, out, deletedScoresImporter.log, "deleted scores importer")
+	assertComponentLog(t, out, eventloop.fetcher.(*eventFetcher).log, "fetcher")
+	assertComponentLog(t, out, eventloop.deleter.(*EventDeleter).log, "deleter")
+	assertComponentLog(t, out, eventloop.currentYearWatcher.(*CurrentYearWatcher).log, "current year watcher")
+
+	out.Reset()
+	eventloop.log.Info("test")
+	assert.Equal(t, `{"level":"INFO","msg":"test"}`+"\n", out.String(), "the event loop logs to the logger it was given")
 	assert.Equal(t, pool[3], deletedScoresImporter.db, "Expected for same db")
 }
 
@@ -202,7 +240,7 @@ func TestHandleExitError(t *testing.T) {
 			if err == nil {
 				assert.Empty(t, out.String(), "Error is not empty")
 			} else {
-				assert.Contains(t, out.String(), err.Error(), "error output hasn't error description")
+				assert.Regexp(t, `^\{"time":"[^"]+","level":"ERROR","msg":"service failed","error":"dummy error"\}\n$`, out.String())
 			}
 		}
 	})

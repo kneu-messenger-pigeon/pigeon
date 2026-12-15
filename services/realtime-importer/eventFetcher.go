@@ -2,11 +2,10 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
-	"io"
+	"log/slog"
 )
 
 type EventFetcherInterface interface {
@@ -14,7 +13,7 @@ type EventFetcherInterface interface {
 }
 
 type eventFetcher struct {
-	out         io.Writer
+	log         *slog.Logger
 	client      SqsApiClientInterface
 	sqsQueueUrl *string
 	deleter     EventDeleterInterface
@@ -36,7 +35,7 @@ func (fetcher eventFetcher) Fetch(context context.Context) (event interface{}) {
 	for context.Err() == nil {
 		msgResult, err = fetcher.client.ReceiveMessage(context, gMInput)
 		if err != nil && context.Err() == nil {
-			fmt.Fprintf(fetcher.out, "Failed to get message: %v \n", err)
+			fetcher.log.Error("receive failed", "error", err)
 			break
 		}
 
@@ -64,14 +63,11 @@ func (fetcher eventFetcher) Fetch(context context.Context) (event interface{}) {
 
 		// Not the message itself: it holds the teacher's session id, IP address and form.
 		// Its shape, the names of the fields without their values, tells which form it was.
-		shape := ""
+		attrs := []any{"message_id", deref(sqsMessage.MessageId), "bytes", len(deref(sqsMessage.Body)), "error", err}
 		if isJson {
-			shape = "; form shape: " + formShape(message)
+			attrs = append(attrs, "form_shape", formShape(message))
 		}
-		fmt.Fprintf(
-			fetcher.out, "Failed to decode Event message %s (%d bytes): %v%s \n",
-			deref(sqsMessage.MessageId), len(deref(sqsMessage.Body)), err, shape,
-		)
+		fetcher.log.Warn("message not decoded, deleted", attrs...)
 		fetcher.deleter.Delete(message.ReceiptHandle)
 	}
 

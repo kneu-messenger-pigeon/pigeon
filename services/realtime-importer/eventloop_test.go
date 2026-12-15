@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	eventsMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/supervisor"
 	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"github.com/stretchr/testify/assert"
@@ -72,7 +73,7 @@ func newEventLoopMocks(t *testing.T) *eventLoopMocks {
 
 func (loops *eventLoopMocks) eventLoop(out io.Writer) *EventLoop {
 	return &EventLoop{
-		out:                    out,
+		log:                    logging.NewWithoutTime(out),
 		fetcher:                loops.fetcher,
 		deleter:                loops.deleter,
 		editedLessonsImporter:  loops.editedLessonsImporter,
@@ -248,7 +249,7 @@ func TestEventDispatchIncomingEvent(t *testing.T) {
 		})
 
 		eventLoop := EventLoop{
-			out:                    out,
+			log:                    logging.NewWithoutTime(out),
 			fetcher:                fetcher,
 			deleter:                deleter,
 			editedLessonsImporter:  editedLessonsImporter,
@@ -310,7 +311,7 @@ func TestEventLoopDispatchConfirmedEvent(t *testing.T) {
 		deleter.On("Delete", lessonDeletedEvent).Once().Return()
 
 		eventLoop := EventLoop{
-			out:                    out,
+			log:                    logging.NewWithoutTime(out),
 			fetcher:                fetcher,
 			deleter:                deleter,
 			editedLessonsImporter:  editedLessonsImporter,

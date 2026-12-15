@@ -52,7 +52,7 @@ func runApp(ctx context.Context, out io.Writer) error {
 		_, _ = fmt.Fprintf(apiOut, "Failed to connect to Redis: %s\n", err)
 	}
 
-	return supervisor.Run(ctx, logs.Prefixed("supervisor"), []supervisor.Component{
+	return supervisor.Run(ctx, logs.Logger(), []supervisor.Component{
 		{Name: "writer", Run: func(ctx context.Context) error {
 			return writer.Run(ctx, logs.Prefixed("writer"), config.writer, redisClient)
 		}},

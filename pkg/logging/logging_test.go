@@ -14,7 +14,7 @@ import (
 
 func TestNew(t *testing.T) {
 	out := &bytes.Buffer{}
-	logger := New(out).With("module", "test")
+	logger := New(out, slog.LevelDebug).With("module", "test")
 
 	logger.Debug("debug record", "count", 2)
 	logger.Error("failed", "error", errors.New("connection refused"))
@@ -43,6 +43,34 @@ func TestNew(t *testing.T) {
 	assert.Equal(t, "connection refused", record.Error)
 }
 
+func TestNewLevel(t *testing.T) {
+	out := &bytes.Buffer{}
+	logger := New(out, slog.LevelWarn)
+
+	logger.Info("left out")
+	logger.Warn("written")
+
+	assert.NotContains(t, out.String(), "left out")
+	assert.Contains(t, out.String(), `"msg":"written"`)
+}
+
+func TestParseLevel(t *testing.T) {
+	for value, expected := range map[string]slog.Level{
+		"":      slog.LevelDebug,
+		"debug": slog.LevelDebug,
+		"INFO":  slog.LevelInfo,
+		"Warn":  slog.LevelWarn,
+		"error": slog.LevelError,
+	} {
+		level, err := ParseLevel(value)
+		assert.NoError(t, err, value)
+		assert.Equal(t, expected, level, value)
+	}
+
+	_, err := ParseLevel("verbose")
+	assert.EqualError(t, err, `LOG_LEVEL "verbose": expected debug, info, warn or error`)
+}
+
 func TestNewWithoutTime(t *testing.T) {
 	out := &bytes.Buffer{}
 	logger := NewWithoutTime(out)
@@ -69,11 +97,11 @@ func TestFromWriter(t *testing.T) {
 		assert.Same(t, own, FromWriter(writerWithLogger{Writer: &bytes.Buffer{}, logger: own}))
 	})
 
-	t.Run("a new logger of any other writer", func(t *testing.T) {
+	t.Run("a new logger of any other writer, of all the levels", func(t *testing.T) {
 		out := &bytes.Buffer{}
 
-		FromWriter(out).Warn("retry")
+		FromWriter(out).Debug("retry")
 
-		assert.Contains(t, out.String(), `"level":"WARN","msg":"retry"}`+"\n")
+		assert.Contains(t, out.String(), `"level":"DEBUG","msg":"retry"}`+"\n")
 	})
 }

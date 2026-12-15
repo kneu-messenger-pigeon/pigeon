@@ -7,7 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"log/slog"
 	"time"
 )
 
@@ -27,9 +27,13 @@ var shutdownTimeout = 30 * time.Second
 // Run runs the components together. The first to return while ctx is not done
 // stops the others, and its error is returned: the process exits and Docker restarts it,
 // as it restarted each former service. When ctx is done, nil is returned.
-func Run(ctx context.Context, out io.Writer, components []Component) error {
+//
+// It logs to log, as the module "supervisor", the error of a component that stops after ctx is done, and
+// the components that are still running when it gives up waiting for them.
+func Run(ctx context.Context, log *slog.Logger, components []Component) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	log = log.With("module", "supervisor")
 
 	type result struct {
 		name string
@@ -51,12 +55,12 @@ func Run(ctx context.Context, out io.Writer, components []Component) error {
 				failure = fmt.Errorf("%s: %w", r.name, cmp.Or(r.err, ErrStopped))
 				cancel()
 			} else if r.err != nil && !errors.Is(r.err, context.Canceled) {
-				_, _ = fmt.Fprintf(out, "%s stopped: %v\n", r.name, r.err)
+				log.Error("component stopped with an error", "component", r.name, "error", r.err)
 			}
 		case <-done:
 			done, deadline = nil, time.After(shutdownTimeout)
 		case <-deadline:
-			_, _ = fmt.Fprintf(out, "%d component(s) still running after %s: exit anyway\n", remaining, shutdownTimeout)
+			log.Error("components still running, exit anyway", "remaining", remaining, "waited", shutdownTimeout.String())
 			return failure
 		}
 	}

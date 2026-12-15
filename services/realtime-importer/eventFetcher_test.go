@@ -9,6 +9,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -81,8 +82,9 @@ func TestEventFetcher_Fetch(t *testing.T) {
 		assert.Equal(
 			t,
 			fmt.Sprintf(
-				"Failed to decode Event message MessageId (%d bytes): Unknown form: n=4, action=; form shape: "+
-					"n=4, action=-, referer=-, hasChanges=false, changed=unknown, fields(11)=__#_#-#×5 d# hlf n prt prti sesID \n",
+				`{"level":"WARN","msg":"message not decoded, deleted","message_id":"MessageId","bytes":%d,`+
+					`"error":"Unknown form: n=4, action=","form_shape":`+
+					`"n=4, action=-, referer=-, hasChanges=false, changed=unknown, fields(11)=__#_#-#×5 d# hlf n prt prti sesID"}`+"\n",
 				len(*testEventJson),
 			),
 			out,
@@ -110,9 +112,9 @@ func TestEventFetcher_Fetch(t *testing.T) {
 		assert.Equal(
 			t,
 			fmt.Sprintf(
-				"Failed to decode Event message MessageId (%d bytes): invalid form; form shape: "+
-					"n=7, action=-, referer=dekanat.example.com/cgi-bin/teachers.cgi, hasChanges=true, changed=st#_#, "+
-					"fields(4)=n sesID st#_#×2 \n",
+				`{"level":"WARN","msg":"message not decoded, deleted","message_id":"MessageId","bytes":%d,"error":"invalid form",`+
+					`"form_shape":"n=7, action=-, referer=dekanat.example.com/cgi-bin/teachers.cgi, hasChanges=true, changed=st#_#, `+
+					`fields(4)=n sesID st#_#×2"}`+"\n",
 				len(messageJson),
 			),
 			out,
@@ -127,7 +129,7 @@ func TestEventFetcher_Fetch(t *testing.T) {
 		actualEvent, out := fetchMessage(t, &wrongJson, true)
 
 		assert.Nil(t, actualEvent)
-		assert.Contains(t, out, "Failed to decode Event message MessageId (4 bytes): invalid character")
+		assert.Contains(t, out, `{"level":"WARN","msg":"message not decoded, deleted","message_id":"MessageId","bytes":4,"error":"invalid character`)
 	})
 
 	t.Run("failed to fetch message from SQS", func(t *testing.T) {
@@ -143,7 +145,7 @@ func TestEventFetcher_Fetch(t *testing.T) {
 		).Return(nil, expectedError).Once()
 
 		fetcher := eventFetcher{
-			out:         out,
+			log:         logging.NewWithoutTime(out),
 			sqsQueueUrl: &sqsQueueUrl,
 			client:      sqsClientMock,
 			countCache:  NewCountCache(1),
@@ -198,7 +200,7 @@ func fetchMessage(t *testing.T, messageJSON *string, expectDelete bool) (interfa
 	}
 
 	fetcher := eventFetcher{
-		out:         &out,
+		log:         logging.NewWithoutTime(&out),
 		sqsQueueUrl: &sqsQueueUrl,
 		client:      sqsClientMock,
 		deleter:     deleterMock,

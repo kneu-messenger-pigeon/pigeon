@@ -22,6 +22,12 @@ func NewOutput(out io.Writer) *Output {
 	return &Output{out: out}
 }
 
+// Logger returns a logger that writes JSON lines with no prefix, and ends an unfinished line of a component
+// as the writers of Prefixed do: the logger of the service, for Run.
+func (o *Output) Logger() *slog.Logger {
+	return logging.New(&prefixWriter{shared: o}, slog.LevelDebug)
+}
+
 // Prefixed returns the writer of a component: it starts each line with "[name] ".
 // Its Logger method gives the logger of the component, for logging.FromWriter.
 func (o *Output) Prefixed(name string) io.Writer {
@@ -35,10 +41,10 @@ type prefixWriter struct {
 	prefix []byte
 }
 
-// Logger returns a logger of the component: it writes JSON lines with no prefix, the name of the component
-// being their "component", and ends an unfinished line of another component as Write does.
+// Logger returns the logger of the component: Output.Logger, with the name of the component as the
+// "component" of its records.
 func (w *prefixWriter) Logger() *slog.Logger {
-	return logging.New(&prefixWriter{shared: w.shared}).With("component", w.name)
+	return w.shared.Logger().With("component", w.name)
 }
 
 func (w *prefixWriter) Write(p []byte) (int, error) {

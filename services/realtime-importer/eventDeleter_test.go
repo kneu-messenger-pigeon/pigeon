@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/services/realtime-importer/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -53,7 +54,7 @@ func TestEventDeleter(t *testing.T) {
 		t.Run(fmt.Sprintf("Delete %T", event), func(t *testing.T) {
 			sqsClientMock := mocks.NewSqsApiClientInterface(t)
 			deleter := EventDeleter{
-				out:         &out,
+				log:         logging.NewWithoutTime(&out),
 				sqsQueueUrl: &sqsQueueUrl,
 				client:      sqsClientMock,
 			}
@@ -69,7 +70,7 @@ func TestEventDeleter(t *testing.T) {
 	t.Run("Wrong input for deleter", func(t *testing.T) {
 		sqsClientMock := mocks.NewSqsApiClientInterface(t)
 		deleter := EventDeleter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			sqsQueueUrl: &sqsQueueUrl,
 			client:      sqsClientMock,
 		}
@@ -86,7 +87,7 @@ func TestEventDeleter(t *testing.T) {
 
 		sqsClientMock := mocks.NewSqsApiClientInterface(t)
 		deleter := EventDeleter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			sqsQueueUrl: &sqsQueueUrl,
 			client:      sqsClientMock,
 		}
