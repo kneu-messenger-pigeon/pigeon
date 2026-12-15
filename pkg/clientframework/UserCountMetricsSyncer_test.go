@@ -14,6 +14,15 @@ import (
 	"time"
 )
 
+// setUserSyncInterval sets userSyncInterval for the test t and restores it when t ends, so that no test runs
+// with the interval that another test set.
+func setUserSyncInterval(t *testing.T, interval time.Duration) {
+	t.Helper()
+	previous := userSyncInterval
+	userSyncInterval = interval
+	t.Cleanup(func() { userSyncInterval = previous })
+}
+
 func TestUserCountMetricsSyncer_Execute(t *testing.T) {
 	expectCount := uint64(221)
 
@@ -26,7 +35,7 @@ func TestUserCountMetricsSyncer_Execute(t *testing.T) {
 		userRepository: userRepository,
 	}
 
-	userSyncInterval = time.Second
+	setUserSyncInterval(t, time.Second)
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second*3)
 
@@ -63,7 +72,7 @@ func TestUserCountMetricsSyncer_ExecuteError(t *testing.T) {
 		userRepository: userRepository,
 	}
 
-	userSyncInterval = time.Minute
+	setUserSyncInterval(t, time.Minute)
 
 	// the sync fails while the service runs
 	ctx, cancel := context.WithCancel(context.Background())
@@ -98,7 +107,7 @@ func TestUserCountMetricsSyncer_ExecuteCancelled(t *testing.T) {
 		userRepository: userRepository,
 	}
 
-	userSyncInterval = time.Minute
+	setUserSyncInterval(t, time.Minute)
 
 	wg := &sync.WaitGroup{}
 	wg.Add(1)
@@ -107,4 +116,10 @@ func TestUserCountMetricsSyncer_ExecuteCancelled(t *testing.T) {
 
 	assert.Equal(t, previousCount, userCount.Get())
 	assert.Empty(t, out.String())
+}
+
+// The tests above set userSyncInterval and restore it when they end: a test after them gets the interval of the
+// service.
+func TestUserCountMetricsSyncer_IntervalRestored(t *testing.T) {
+	assert.Equal(t, time.Hour*8, userSyncInterval)
 }

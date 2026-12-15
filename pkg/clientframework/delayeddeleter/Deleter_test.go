@@ -13,13 +13,15 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"google.golang.org/protobuf/proto"
+	"io"
+	"math"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// failingCommandHook fails the calls of the command name (lowercase, as "rpop") to Redis while fail returns true,
+// failingCommandHook fails the calls of the command name (lowercase, as "evalsha") to Redis while fail returns true,
 // and passes the other calls to Redis.
 type failingCommandHook struct {
 	name string
@@ -64,6 +66,22 @@ func (w lineWriter) next(t *testing.T) string {
 		t.Fatal("timed out waiting for a record")
 		return ""
 	}
+}
+
+// newRoundDeleter makes the deleter of a queue in a new miniredis for a test that calls handleDueTasks itself, with
+// handler and its records written to out, and returns the client and the server of that Redis too.
+func newRoundDeleter(t *testing.T, handler contracts.DeleteHandlerInterface, out io.Writer) (*Deleter, *redis.Client, *miniredis.Miniredis) {
+	t.Helper()
+	redisServer := miniredis.RunT(t)
+	redisClient := redis.NewClient(&redis.Options{
+		Network: "tcp",
+		Addr:    redisServer.Addr(),
+	})
+	t.Cleanup(func() { _ = redisClient.Close() })
+
+	deleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test-round")
+	deleter.SetHandler(handler)
+	return deleter, redisClient, redisServer
 }
 
 func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
@@ -243,7 +261,8 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		redisMock.ExpectLRange(delayedDeleter.queueName, -1, -1).SetVal([]string{
 			string(task1Serialized),
 		})
-		redisMock.ExpectRPop(delayedDeleter.queueName).SetErr(expectedErr)
+		redisMock.ExpectEvalSha(dequeueScript.Hash(), []string{delayedDeleter.queueName}, string(task1Serialized)).
+			SetErr(expectedErr)
 
 		ctx, cancel := context.WithCancel(context.Background())
 		wg := &sync.WaitGroup{}
@@ -352,7 +371,7 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 			Network: "tcp",
 			Addr:    miniredis.RunT(t).Addr(),
 		})
-		redisClient.AddHook(failingCommandHook{name: "rpop", fail: always})
+		redisClient.AddHook(failingCommandHook{name: "evalsha", fail: always})
 
 		out := make(lineWriter, 16)
 		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test-errorDequeueRound")
@@ -367,7 +386,7 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		go delayedDeleter.Execute(ctx, wg)
 
 		waitHandled(t, handled, 1)
-		assert.Equal(t, `{"level":"ERROR","msg":"delete task not dequeued","error":"rpop failed"}`+"\n", out.next(t))
+		assert.Equal(t, `{"level":"ERROR","msg":"delete task not dequeued","error":"evalsha failed"}`+"\n", out.next(t))
 		// the task is handled again only after waitingTimeout, not at once
 		cancel()
 		waitStopped(t, wg)
@@ -380,7 +399,7 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 			Network: "tcp",
 			Addr:    miniredis.RunT(t).Addr(),
 		})
-		redisClient.AddHook(failingCommandHook{name: "rpop", fail: always})
+		redisClient.AddHook(failingCommandHook{name: "evalsha", fail: always})
 
 		out := make(lineWriter, 16)
 		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test-errorDequeueUndecoded")
@@ -398,10 +417,111 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		go delayedDeleter.Execute(ctx, wg)
 
 		assert.Regexp(t, `^\{"level":"WARN","msg":"delete task not decoded, dropped","error":"[^"]+"\}\n$`, out.next(t))
-		assert.Equal(t, `{"level":"ERROR","msg":"delete task not dequeued","error":"rpop failed"}`+"\n", out.next(t))
+		assert.Equal(t, `{"level":"ERROR","msg":"delete task not dequeued","error":"evalsha failed"}`+"\n", out.next(t))
 		cancel()
 		waitStopped(t, wg)
 
 		assert.Empty(t, out, "the task is read again only after waitingTimeout")
 	})
+}
+
+// Two deleters may work the same queue at once, as two instances of telegram-app that overlap: both read the oldest
+// task and handle it. Each dequeues the task that it handled only if that task is still the oldest one, so the one
+// that comes second does not dequeue the next task, which nobody has handled.
+func TestDeleterDequeuesOnlyTheHandledTask(t *testing.T) {
+	now := time.Now().Unix()
+	taskA := &contracts.DeleteTask{ScheduledAt: now - 2, MessageId: 1, ChatId: 2}
+	taskB := &contracts.DeleteTask{ScheduledAt: now - 1, MessageId: 3, ChatId: 4}
+	isTask := func(expected *contracts.DeleteTask) any {
+		return mock.MatchedBy(func(task *contracts.DeleteTask) bool { return proto.Equal(expected, task) })
+	}
+
+	t.Run("the handled task is still the oldest", func(t *testing.T) {
+		notDue := &contracts.DeleteTask{ScheduledAt: now + 30, MessageId: 5, ChatId: 6}
+		notDueSerialized, _ := proto.Marshal(notDue)
+
+		handler := mocks.NewDeleteHandlerInterface(t)
+		handler.On("HandleDeleteTask", isTask(taskA)).Once().Return(nil)
+		handler.On("HandleDeleteTask", isTask(taskB)).Once().Return(nil)
+
+		out := &bytes.Buffer{}
+		deleter, _, redisServer := newRoundDeleter(t, handler, out)
+		deleter.AddToQueue(taskA)
+		deleter.AddToQueue(taskB)
+		deleter.AddToQueue(notDue)
+
+		assert.Equal(t, time.Second*30, deleter.handleDueTasks(now))
+
+		queue, err := redisServer.List(deleter.queueName)
+		assert.NoError(t, err)
+		assert.Equal(t, []string{string(notDueSerialized)}, queue, "the handled tasks are dequeued, the task not due is not")
+		assert.Empty(t, out.String())
+	})
+
+	t.Run("another deleter dequeued it first", func(t *testing.T) {
+		handler := mocks.NewDeleteHandlerInterface(t)
+		out := &bytes.Buffer{}
+		deleter, redisClient, redisServer := newRoundDeleter(t, handler, out)
+		// the other deleter dequeues taskA while this one handles it
+		handler.On("HandleDeleteTask", isTask(taskA)).Once().Run(func(mock.Arguments) {
+			assert.NoError(t, redisClient.RPop(context.Background(), deleter.queueName).Err())
+		}).Return(nil)
+		handler.On("HandleDeleteTask", isTask(taskB)).Once().Return(nil)
+		deleter.AddToQueue(taskA)
+		deleter.AddToQueue(taskB)
+
+		assert.Equal(t, deleter.waitingTimeout, deleter.handleDueTasks(now))
+
+		assert.False(t, redisServer.Exists(deleter.queueName), "taskB is handled and dequeued too")
+		assert.Equal(t, `{"level":"DEBUG","msg":"delete task dequeued by another deleter"}`+"\n", out.String())
+	})
+
+	t.Run("another deleter dequeued the last task first", func(t *testing.T) {
+		handler := mocks.NewDeleteHandlerInterface(t)
+		out := &bytes.Buffer{}
+		deleter, redisClient, redisServer := newRoundDeleter(t, handler, out)
+		handler.On("HandleDeleteTask", isTask(taskA)).Once().Run(func(mock.Arguments) {
+			assert.NoError(t, redisClient.RPop(context.Background(), deleter.queueName).Err())
+		}).Return(nil)
+		deleter.AddToQueue(taskA)
+
+		assert.Equal(t, deleter.waitingTimeout, deleter.handleDueTasks(now))
+
+		assert.False(t, redisServer.Exists(deleter.queueName))
+		assert.Equal(t, `{"level":"DEBUG","msg":"delete task dequeued by another deleter"}`+"\n", out.String(),
+			"an empty queue is no failure to dequeue")
+	})
+}
+
+// The deleter waits for a task that is not due yet, but no longer than waitingTimeout, and reads the queue again
+// then. A task of a time far ahead, which nothing writes, overflowed the wait into one that is negative: a round at
+// once, again and again, with no record.
+func TestDeleterWaitsNoLongerThanWaitingTimeout(t *testing.T) {
+	now := time.Now().Unix()
+	for _, test := range []struct {
+		name           string
+		scheduledAt    int64
+		waitingTimeout time.Duration
+		expected       time.Duration
+	}{
+		{"due in a second", now + 1, time.Minute, time.Second},
+		{"due in waitingTimeout", now + 60, time.Minute, time.Minute},
+		{"due a second after waitingTimeout", now + 61, time.Minute, time.Minute},
+		{"due in an hour", now + 3600, time.Minute, time.Minute},
+		{"time far ahead", math.MaxInt64, time.Minute, time.Minute},
+		{"waitingTimeout under a second", now + 1, time.Millisecond * 100, time.Millisecond * 100},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			out := &bytes.Buffer{}
+			// no task is handled
+			deleter, _, redisServer := newRoundDeleter(t, mocks.NewDeleteHandlerInterface(t), out)
+			deleter.waitingTimeout = test.waitingTimeout
+			deleter.AddToQueue(&contracts.DeleteTask{ScheduledAt: test.scheduledAt, MessageId: 7, ChatId: 8})
+
+			assert.Equal(t, test.expected, deleter.handleDueTasks(now))
+
+			assert.True(t, redisServer.Exists(deleter.queueName), "the task stays in the queue")
+			assert.Empty(t, out.String())
+		})
+	}
 }
