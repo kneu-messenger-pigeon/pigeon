@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/stretchr/testify/assert"
 	"rsc.io/qr"
 )
@@ -60,7 +61,7 @@ func TestQrCodePathTooLong(t *testing.T) {
 
 func TestConfirmLoginPageWithoutQrCode(t *testing.T) {
 	out := &bytes.Buffer{}
-	controller := &ApiController{out: out}
+	controller := &ApiController{log: logging.NewWithoutTime(out)}
 	router := controller.setupRouter()
 
 	// a deep link too long for a QR code: isConfirmRedirectUri lets other parameters through
@@ -76,7 +77,7 @@ func TestConfirmLoginPageWithoutQrCode(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `<a class="button" href="https://t.me/test_bot?padding=`)
 	assert.NotContains(t, w.Body.String(), "<svg")
-	assert.Contains(t, out.String(), "Failed to draw the QR code of the confirmation link: ")
+	assert.Equal(t, `{"level":"WARN","msg":"qr code not drawn","error":"text too long to encode as QR"}`+"\n", out.String())
 }
 
 func TestNewNonce(t *testing.T) {

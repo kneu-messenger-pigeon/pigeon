@@ -29,7 +29,7 @@ func TestHandleExitError(t *testing.T) {
 			if err == nil {
 				assert.Empty(t, out.String(), "Error is not empty")
 			} else {
-				assert.Contains(t, out.String(), err.Error(), "error output hasn't error description")
+				assert.Regexp(t, `^\{"time":"[^"]+","level":"ERROR","msg":"service failed","error":"dummy error"\}\n$`, out.String())
 			}
 		}
 	})

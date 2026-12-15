@@ -25,9 +25,27 @@
 So a login link that someone passes to another student binds nothing: that student's Telegram
 sends the code from their own chat. The code itself never goes to Kafka, only its hash.
 
+## Logs
+
+Each record is a line of JSON on stdout (`pkg/logging`); the authorizer is one part, so its records
+have no `component`. `LOG_LEVEL` (`debug`, `info`, `warn` or `error`) is the lowest level written, all
+of them when it is not set; an unknown value stops the service at start.
+
+- INFO: `server started`, with its `address`, and `server stopped`, with how long the requests in
+  progress `took` to finish.
+- WARN: `state parse failed`, a login link that is not valid (an expired one is only counted, in
+  `auth_error{error="expired_state"}`), and `qr code not drawn`, a confirmation page shown with its
+  button only.
+- ERROR: a login that failed, `kneu token request failed`, `kneu user request failed` or
+  `login event write failed`, and `requests in progress cut` at shutdown.
+
+A request that succeeds writes no record. The error that stops the service is the last record,
+`service failed`, on stderr.
+
 ## Shutdown
 
 After a signal the server takes no new connections and gives the requests in progress 20 seconds
-to finish: a login in progress writes its event to `authorized-users`. Then the Kafka writer is
-closed, once it has written the events it was given, and the process exits 0. It exits 1 when it
-cannot start, and at once on a wrong `LISTEN`, which is checked before anything starts.
+to finish: a login in progress writes its event to `authorized-users`; those still in progress
+after that are cut when the process exits (an ERROR record). Then the Kafka writer is closed, once
+it has written the events it was given, and the process exits 0. It exits 1 when it cannot start,
+and at once on a wrong `LISTEN`, which is checked before anything starts.

@@ -24,3 +24,15 @@ services:
       - HEALTHCHECK_PING_URL=https://hc-ping.com/<your-check-uuid>
       - INTERVAL=90
 ```
+
+### Logs
+Each record is a line of JSON on stdout (`pkg/logging`). `LOG_LEVEL` (`debug`, `info`, `warn` or
+`error`) is the lowest level written, all of them when it is not set; an unknown value stops the
+pinger at start, as a wrong `DOCKER_HOST` does.
+
+- INFO `started`: the configuration, with the ping URL as its scheme and host only: its path is the
+  key of the check.
+- `containers list failed`, when the Docker API does not answer, with `failures`, the failed checks
+  in a row: WARN while `ERROR_THRESHOLD` holds back the fail ping and the next tick tries again, ERROR
+  once the fail ping is sent.
+- ERROR `ping failed`, when the ping does not reach the check.

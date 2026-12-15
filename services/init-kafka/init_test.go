@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/stretchr/testify/assert"
 	"log"
 	"os"
@@ -49,10 +51,21 @@ func TestInitKafka(t *testing.T) {
 		os.Setenv("KAFKA_HOST", "localhost:"+port)
 		defer os.Unsetenv("KAFKA_HOST")
 
-		err = initKafka()
+		out := &bytes.Buffer{}
+		err = initKafka(logging.NewWithoutTime(out))
 
 		assert.NoError(t, err)
 		fmt.Println("success")
+
+		// WARN records of the attempts to connect may come between the first record and the topics
+		expectedTail := ""
+		for _, topicName := range events.GetTopics() {
+			expectedTail += `{"level":"DEBUG","msg":"topic to create","topic":"` + topicName + `"}` + "\n"
+		}
+		expectedTail += fmt.Sprintf(`{"level":"INFO","msg":"topics created","count":%d}`+"\n", len(events.GetTopics()))
+		expectedTail += `{"level":"INFO","msg":"finished","finish_timeout":"0s"}` + "\n"
+		assert.True(t, strings.HasPrefix(out.String(), `{"level":"INFO","msg":"started","start_timeout":"0s","kafka_host":"localhost:`+port+`"}`+"\n"), out.String())
+		assert.True(t, strings.HasSuffix(out.String(), expectedTail), out.String())
 
 		cmd = exec.Command("docker", "exec", containerName, "rpk", "topic", "list")
 		outputBytes, err := cmd.Output()
@@ -73,8 +86,17 @@ func TestInitKafka(t *testing.T) {
 		}
 
 		// run again to check that it doesn't fail
-		err = initKafka()
+		out.Reset()
+		err = initKafka(logging.NewWithoutTime(out))
 		assert.NoError(t, err)
+
+		expectedTail = ""
+		for _, topicName := range events.GetTopics() {
+			expectedTail += `{"level":"DEBUG","msg":"topic exists","topic":"` + topicName + `"}` + "\n"
+		}
+		expectedTail += `{"level":"INFO","msg":"finished","finish_timeout":"0s"}` + "\n"
+		assert.True(t, strings.HasSuffix(out.String(), expectedTail), out.String())
+		assert.NotContains(t, out.String(), `"msg":"topics created"`)
 	})
 
 	t.Run("kafka is not running", func(t *testing.T) {
@@ -93,13 +115,35 @@ func TestInitKafka(t *testing.T) {
 
 		os.Setenv("KAFKA_HOST", "localhost:33388")
 		defer os.Unsetenv("KAFKA_HOST")
+		t.Setenv("START_TIMEOUT", "1ms")
+		t.Setenv("FINISH_TIMEOUT", "2ms")
 
-		err := initKafka()
-		assert.Error(t, err)
+		out := &bytes.Buffer{}
+		err := initKafka(logging.NewWithoutTime(out))
+		assert.EqualError(t, err, "kafka is not available")
+
+		lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+		if assert.Len(t, lines, 12, out.String()) {
+			assert.Equal(t, `{"level":"INFO","msg":"started","start_timeout":"1ms","kafka_host":"localhost:33388"}`, lines[0])
+			for attempt := 1; attempt <= 10; attempt++ {
+				assert.Regexp(t,
+					fmt.Sprintf(`^\{"level":"WARN","msg":"kafka dial failed","attempt":%d,"error":"[^"]*connection refused[^"]*"\}$`, attempt),
+					lines[attempt],
+				)
+			}
+			assert.Equal(t, `{"level":"INFO","msg":"finished","finish_timeout":"2ms"}`, lines[11])
+		}
 	})
 }
 
-func TestCreateTopicsResult(t *testing.T) {
-	assert.Equal(t, "Created 6 topics", createTopicsResult(6, nil))
-	assert.Equal(t, "Create topics error: broker down", createTopicsResult(6, errors.New("broker down")))
+func TestLogCreateTopicsResult(t *testing.T) {
+	out := &bytes.Buffer{}
+	log := logging.NewWithoutTime(out)
+
+	logCreateTopicsResult(log, 6, nil)
+	assert.Equal(t, `{"level":"INFO","msg":"topics created","count":6}`+"\n", out.String())
+
+	out.Reset()
+	logCreateTopicsResult(log, 6, errors.New("broker down"))
+	assert.Equal(t, `{"level":"ERROR","msg":"topics not created","count":6,"error":"broker down"}`+"\n", out.String())
 }

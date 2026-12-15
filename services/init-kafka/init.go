@@ -2,24 +2,23 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
+	"log/slog"
 	"os"
 	"time"
 )
 
 var connectRetryInterval = time.Second * 2
 
-func initKafka() error {
+// initKafka creates the topics of events.GetTopics that Kafka does not have yet, and logs to log what it does.
+func initKafka(log *slog.Logger) error {
 	startTimeout, _ := time.ParseDuration(os.Getenv("START_TIMEOUT"))
-	fmt.Println("Start timeout: " + startTimeout.String())
+	kafkaHost := os.Getenv("KAFKA_HOST")
+	log.Info("started", "start_timeout", startTimeout.String(), "kafka_host", kafkaHost)
 	time.Sleep(startTimeout)
 
-	kafkaHost := os.Getenv("KAFKA_HOST")
-	fmt.Println("Kafka host: " + kafkaHost)
-
-	conn, err := waitStartKafka(kafkaHost)
+	conn, err := waitStartKafka(log, kafkaHost)
 
 	var partitions []kafka.Partition
 	existsTopics := map[string]bool{}
@@ -37,7 +36,7 @@ func initKafka() error {
 		createTopicsConfigs := make([]kafka.TopicConfig, 0, events.TopicsCount)
 		for _, topicName := range events.GetTopics() {
 			if existsTopics[topicName] {
-				fmt.Println("Topic exist: " + topicName)
+				log.Debug("topic exists", "topic", topicName)
 
 			} else {
 				createTopicsConfigs = append(createTopicsConfigs, kafka.TopicConfig{
@@ -46,33 +45,34 @@ func initKafka() error {
 					ReplicationFactor: 1,
 				})
 
-				_, _ = fmt.Println("Create topic: " + topicName)
+				log.Debug("topic to create", "topic", topicName)
 			}
 		}
 
 		if len(createTopicsConfigs) > 0 {
 			err = conn.CreateTopics(createTopicsConfigs...)
-			fmt.Println(createTopicsResult(len(createTopicsConfigs), err))
+			logCreateTopicsResult(log, len(createTopicsConfigs), err)
 		}
 	}
 
 	finishTimeout, _ := time.ParseDuration(os.Getenv("FINISH_TIMEOUT"))
-	fmt.Println("Finish timeout: " + finishTimeout.String())
+	log.Info("finished", "finish_timeout", finishTimeout.String())
 	time.Sleep(finishTimeout)
 
 	return err
 }
 
-func waitStartKafka(kafkaHost string) (conn *kafka.Conn, err error) {
+// waitStartKafka connects to Kafka, in 10 attempts: each failed one is a WARN record.
+func waitStartKafka(log *slog.Logger, kafkaHost string) (conn *kafka.Conn, err error) {
 	for i := 1; i <= 10; i++ {
 		conn, err = kafka.Dial("tcp", kafkaHost)
 		if err != nil {
-			fmt.Printf("kafka.Dial error: %v\n", err)
+			log.Warn("kafka dial failed", "attempt", i, "error", err)
 		}
 
 		if err == nil {
 			if _, err = conn.ApiVersions(); err != nil {
-				fmt.Printf("apiVerions get error: %v\n", err)
+				log.Warn("kafka api versions failed", "attempt", i, "error", err)
 			}
 		}
 
@@ -91,11 +91,11 @@ func waitStartKafka(kafkaHost string) (conn *kafka.Conn, err error) {
 	return nil, errors.New("kafka is not available")
 }
 
-// createTopicsResult is the line that reports the creation of count topics. Loki takes the level of
-// a line from its text: only a failure may say "error".
-func createTopicsResult(count int, err error) string {
+// logCreateTopicsResult logs the creation of count topics: an INFO record, or an ERROR one when it failed.
+func logCreateTopicsResult(log *slog.Logger, count int, err error) {
 	if err != nil {
-		return fmt.Sprintf("Create topics error: %v", err)
+		log.Error("topics not created", "count", count, "error", err)
+		return
 	}
-	return fmt.Sprintf("Created %d topics", count)
+	log.Info("topics created", "count", count)
 }

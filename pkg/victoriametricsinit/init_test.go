@@ -56,6 +56,10 @@ func TestInitMetrics(t *testing.T) {
 		InitMetrics("testInstance")
 
 		content, _ := os.ReadFile(stdErrFile.Name())
-		assert.Contains(t, string(content), "Failed to init metrics: ")
+		assert.Regexp(t,
+			`^\{"time":"[^"]+","level":"ERROR","msg":"metrics push not started","module":"victoriametricsinit",`+
+				`"error":"cannot parse pushURL=\\"http://\\\\n/api/v1/import/prometheus\\": .+: invalid control character in URL"\}\n$`,
+			string(content),
+		)
 	})
 }
