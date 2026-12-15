@@ -55,7 +55,16 @@ func runApp(ctx context.Context, out io.Writer) error {
 	// deferred before serve returns: the requests in progress have written to it by then
 	defer writer.Close()
 
-	apiController := &ApiController{
+	return serve(ctx, log, listener, newApiController(log, config, writer).setupRouter())
+}
+
+// newApiController returns the controller of the logins. Its KNEU clients share one HTTP client, whose timeout,
+// kneu.DefaultTimeout, fails a request to KNEU that does not end in time: the login fails with the ERROR record
+// of that request instead of waiting for KNEU.
+func newApiController(log *slog.Logger, config Config, writer events.WriterInterface) *ApiController {
+	kneuHttpClient := &http.Client{Timeout: kneu.DefaultTimeout}
+
+	return &ApiController{
 		log:    log,
 		config: config,
 		writer: writer,
@@ -63,28 +72,27 @@ func runApp(ctx context.Context, out io.Writer) error {
 			BaseUri:      config.kneuBaseUri,
 			ClientId:     config.kneuClientId,
 			ClientSecret: config.kneuClientSecret,
+			HttpClient:   kneuHttpClient,
 		},
 		apiClientFactory: func(token string) kneu.ApiClientInterface {
 			return &kneu.ApiClient{
 				BaseUri:     config.kneuBaseUri,
 				AccessToken: token,
+				HttpClient:  kneuHttpClient,
 			}
 		},
 
 		countCache: NewCountCache(1),
 	}
-
-	apiController.apiClientFactory("test")
-
-	return serve(ctx, log, listener, apiController.setupRouter())
 }
 
 // serve answers on listener until ctx is done, then lets the requests in progress finish within
 // shutdownTimeout. It returns the error of the server, which closes listener; after ctx is done,
 // requests still in progress after shutdownTimeout do not fail it: they are cut when the process exits, an
-// ERROR record since a login among them is lost. Its start and its stop are INFO records.
+// ERROR record since a login among them is lost. Its start and its stop are INFO records; what the server
+// reports on its error log, as a panic of handler, an ERROR record "http server error".
 func serve(ctx context.Context, log *slog.Logger, listener net.Listener, handler http.Handler) error {
-	server := &http.Server{Handler: handler}
+	server := &http.Server{Handler: handler, ErrorLog: logging.NewErrorLog(log, "http server error")}
 
 	log.Info("server started", "address", listener.Addr().String())
 	served := make(chan error, 1)

@@ -175,7 +175,11 @@ func TestCompleteAuth(t *testing.T) {
 				UserId:      userId,
 			}
 
-			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil).Once()
+			// both requests to KNEU get the context of the request of the browser
+			requestCtx, cancelRequest := context.WithCancel(context.Background())
+			defer cancelRequest()
+
+			oauthClient.On("GetOauthToken", requestCtx, config.publicUrl+"/complete", code).Return(tokenResponse, nil).Once()
 
 			userMeResponse := kneu.UserMeResponse{
 				Id:           userId,
@@ -191,7 +195,7 @@ func TestCompleteAuth(t *testing.T) {
 				TeacherId:    0,
 				DepartmentId: 0,
 			}
-			apiClient.On("GetUserMe").Return(userMeResponse, nil).Once()
+			apiClient.On("GetUserMe", requestCtx).Return(userMeResponse, nil).Once()
 
 			payload, _ := json.Marshal(events.UserAuthorizedEvent{
 				Client:       client,
@@ -239,7 +243,7 @@ func TestCompleteAuth(t *testing.T) {
 			state, _ := controller.buildState(authOptionsClaims)
 
 			w := httptest.NewRecorder()
-			req, _ := http.NewRequest(http.MethodGet, "/complete?code="+code+"&state="+state, nil)
+			req, _ := http.NewRequestWithContext(requestCtx, http.MethodGet, "/complete?code="+code+"&state="+state, nil)
 
 			router.ServeHTTP(w, req)
 
@@ -301,7 +305,7 @@ func TestCompleteAuth(t *testing.T) {
 				UserId:      adminUserid,
 			}
 
-			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
+			oauthClient.On("GetOauthToken", mock.Anything, config.publicUrl+"/complete", code).Return(tokenResponse, nil)
 
 			controller := &ApiController{
 				log:         logging.NewWithoutTime(&bytes.Buffer{}),
@@ -358,7 +362,7 @@ func TestCompleteAuth(t *testing.T) {
 				UserId:      userId,
 			}
 
-			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
+			oauthClient.On("GetOauthToken", mock.Anything, config.publicUrl+"/complete", code).Return(tokenResponse, nil)
 
 			userMeResponse := kneu.UserMeResponse{
 				Id:           userId,
@@ -374,9 +378,9 @@ func TestCompleteAuth(t *testing.T) {
 				TeacherId:    655,
 				DepartmentId: 0,
 			}
-			apiClient.On("GetUserMe").Return(userMeResponse, nil)
+			apiClient.On("GetUserMe", mock.Anything).Return(userMeResponse, nil)
 
-			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
+			oauthClient.On("GetOauthToken", mock.Anything, config.publicUrl+"/complete", code).Return(tokenResponse, nil)
 
 			controller := &ApiController{
 				log:         logging.NewWithoutTime(&bytes.Buffer{}),
@@ -543,7 +547,7 @@ func TestCompleteAuth(t *testing.T) {
 
 			expectedError := errors.New("dummy expectedError")
 
-			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, expectedError)
+			oauthClient.On("GetOauthToken", mock.Anything, config.publicUrl+"/complete", code).Return(tokenResponse, expectedError)
 
 			out := &bytes.Buffer{}
 			controller := &ApiController{
@@ -600,11 +604,11 @@ func TestCompleteAuth(t *testing.T) {
 				UserId:      userId,
 			}
 
-			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
+			oauthClient.On("GetOauthToken", mock.Anything, config.publicUrl+"/complete", code).Return(tokenResponse, nil)
 
 			expectedError := errors.New("dummy expectedError")
 			userMeResponse := kneu.UserMeResponse{}
-			apiClient.On("GetUserMe").Return(userMeResponse, expectedError)
+			apiClient.On("GetUserMe", mock.Anything).Return(userMeResponse, expectedError)
 
 			out := &bytes.Buffer{}
 			controller := &ApiController{
@@ -663,7 +667,7 @@ func TestCompleteAuth(t *testing.T) {
 				UserId:      userId,
 			}
 
-			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
+			oauthClient.On("GetOauthToken", mock.Anything, config.publicUrl+"/complete", code).Return(tokenResponse, nil)
 
 			userMeResponse := kneu.UserMeResponse{
 				Id:           userId,
@@ -679,7 +683,7 @@ func TestCompleteAuth(t *testing.T) {
 				TeacherId:    0,
 				DepartmentId: 0,
 			}
-			apiClient.On("GetUserMe").Return(userMeResponse, nil)
+			apiClient.On("GetUserMe", mock.Anything).Return(userMeResponse, nil)
 
 			payload, _ := json.Marshal(events.UserAuthorizedEvent{
 				Client:       client,
@@ -754,7 +758,7 @@ func TestCompleteAuth(t *testing.T) {
 				UserId:      adminUserid,
 			}
 
-			oauthClient.On("GetOauthToken", config.publicUrl+"/complete", code).Return(tokenResponse, nil)
+			oauthClient.On("GetOauthToken", mock.Anything, config.publicUrl+"/complete", code).Return(tokenResponse, nil)
 
 			controller := &ApiController{
 				log:         logging.NewWithoutTime(&bytes.Buffer{}),
@@ -790,6 +794,54 @@ func TestCompleteAuth(t *testing.T) {
 			assert.Contains(t, body, "state")
 			assert.Contains(t, body, `action="`+config.publicUrl+`/admin"`)
 			assert.Contains(t, body, `name="student_id"`)
+		})
+
+		t.Run("error_admin_state_build", func(t *testing.T) {
+			code := "qwerty1234"
+
+			oauthClient := kneuMocks.NewOauthClientInterface(t)
+			oauthClient.On("GetOauthToken", mock.Anything, config.publicUrl+"/complete", code).Return(kneu.OauthTokenResponse{
+				AccessToken: "test-access-tokem",
+				UserId:      adminUserid,
+			}, nil)
+
+			out := &bytes.Buffer{}
+			controller := &ApiController{
+				log:         logging.NewWithoutTime(out),
+				config:      config,
+				oauthClient: oauthClient,
+				countCache:  NewCountCache(1),
+			}
+
+			router := (controller).setupRouter()
+
+			state, _ := controller.buildState(authorizerapi.AuthOptionsClaims{
+				RegisteredClaims: jwt.RegisteredClaims{
+					Issuer:    "pigeonAuthorizer",
+					ExpiresAt: jwt.NewNumericDate(time.Now().Add(config.authStateLifetime)),
+				},
+				Client:       "telegram",
+				ClientUserId: "999",
+				RedirectUri:  testBotDeepLink,
+			})
+
+			// the state of the admin form is signed with a method that the HMAC key of the config does not fit
+			stateSigningMethod = jwt.SigningMethodRS512
+			t.Cleanup(func() { stateSigningMethod = jwt.SigningMethodHS512 })
+
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequest(http.MethodGet, "/complete?code="+code+"&state="+state, nil)
+
+			router.ServeHTTP(w, req)
+
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), "Не вдалося завершити авторизацію")
+			assert.Contains(t, w.Body.String(), "Помилка завершення авторизації")
+			assert.NotContains(t, w.Body.String(), `name="student_id"`)
+			assert.Equal(t,
+				`{"level":"ERROR","msg":"admin state build failed","error":"key is of invalid type: RSA sign expects *rsa.PrivateKey"}`+"\n",
+				out.String(),
+			)
 		})
 	})
 

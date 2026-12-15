@@ -25,6 +25,12 @@
 So a login link that someone passes to another student binds nothing: that student's Telegram
 sends the code from their own chat. The code itself never goes to Kafka, only its hash.
 
+Each request to KNEU (the token, then the user) has 10 seconds (`kneu.DefaultTimeout`), connecting and
+reading the answer included: a KNEU that does not answer in time fails the login with its ERROR record
+(below) and the error page, instead of holding the request. The request to KNEU also ends with the
+request of the browser: a browser that goes away (a closed tab, a lost connection) stops it at once,
+and the login fails with the same ERROR record, whose `error` ends in `context canceled`.
+
 ## Logs
 
 Each record is a line of JSON on stdout (`pkg/logging`); the authorizer is one part, so its records
@@ -36,8 +42,11 @@ of them when it is not set; an unknown value stops the service at start.
 - WARN: `state parse failed`, a login link that is not valid (an expired one is only counted, in
   `auth_error{error="expired_state"}`), and `qr code not drawn`, a confirmation page shown with its
   button only.
-- ERROR: a login that failed, `kneu token request failed`, `kneu user request failed` or
-  `login event write failed`, and `requests in progress cut` at shutdown.
+- ERROR: a login that failed, `kneu token request failed`, `kneu user request failed`,
+  `login event write failed` or `admin state build failed`, and `requests in progress cut` at
+  shutdown. A request whose handler panics is answered 500 and is `request panicked` (`method`,
+  `path`, `error`, `stack`); what the HTTP server reports on its error log is `http server error`,
+  with the line as `error`.
 
 A request that succeeds writes no record. The error that stops the service is the last record,
 `service failed`, on stderr.

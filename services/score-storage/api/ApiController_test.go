@@ -6,11 +6,15 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
 	"github.com/stretchr/testify/assert"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 )
+
+// discardLog is the logger of the routers of the tests that write no records.
+var discardLog = slog.New(slog.DiscardHandler)
 
 func TestGetStudentDisciplines(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
@@ -50,7 +54,7 @@ func TestGetStudentDisciplines(t *testing.T) {
 		expectedBody, err := json.Marshal(expectedResults)
 		assert.NoError(t, err)
 
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines", nil)
@@ -67,7 +71,7 @@ func TestGetStudentDisciplines(t *testing.T) {
 		storage.On("getDisciplineScoreResultsByStudentId", 23).
 			Return(scoreapi.DisciplineScoreResults{}, expectedError)
 
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines", nil)
@@ -84,7 +88,7 @@ func TestGetStudentDisciplines(t *testing.T) {
 	t.Run("wrong student id ", func(t *testing.T) {
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/-99/disciplines", nil)
@@ -137,7 +141,7 @@ func TestGetStudentDiscipline(t *testing.T) {
 		expectedBody, err := json.Marshal(expectedResult)
 		assert.NoError(t, err)
 
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199", nil)
@@ -158,7 +162,7 @@ func TestGetStudentDiscipline(t *testing.T) {
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScoreResultByStudentId", 23, 199).Return(expectedResult, nil)
 
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199", nil)
@@ -178,7 +182,7 @@ func TestGetStudentDiscipline(t *testing.T) {
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScoreResultByStudentId", 23, 199).Return(scoreapi.DisciplineScoreResult{}, expectedError)
 
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199", nil)
@@ -195,7 +199,7 @@ func TestGetStudentDiscipline(t *testing.T) {
 	t.Run("wrong student id ", func(t *testing.T) {
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/-99/disciplines/199", nil)
@@ -212,7 +216,7 @@ func TestGetStudentDiscipline(t *testing.T) {
 	t.Run("wrong discipline id ", func(t *testing.T) {
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/650/disciplines/0", nil)
@@ -256,7 +260,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 		expectedBody, err := json.Marshal(expectedResult)
 		assert.NoError(t, err)
 
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199/scores/245", nil)
@@ -277,7 +281,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScore", 23, 199, 245).Return(expectedResult, nil)
 
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199/scores/245", nil)
@@ -308,7 +312,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScore", 23, 199, 245).Return(expectedResult, nil)
 
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199/scores/245", nil)
@@ -328,7 +332,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScore", 23, 199, 245).Return(scoreapi.DisciplineScore{}, expectedError)
 
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199/scores/245", nil)
@@ -345,7 +349,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 	t.Run("wrong student id ", func(t *testing.T) {
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/-99/disciplines/199/scores/245", nil)
@@ -362,7 +366,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 	t.Run("wrong discipline id ", func(t *testing.T) {
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/650/disciplines/0/scores/123", nil)
@@ -379,7 +383,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 	t.Run("wrong lesson id ", func(t *testing.T) {
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(storage)
+		router := setupRouter(discardLog, storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/650/disciplines/445/scores/-3", nil)
@@ -397,7 +401,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 func TestPingRoute(t *testing.T) {
 	storage := NewMockStorageInterface(t)
 
-	router := setupRouter(storage)
+	router := setupRouter(discardLog, storage)
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodGet, "/healthcheck", nil)
