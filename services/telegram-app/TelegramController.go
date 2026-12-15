@@ -269,10 +269,15 @@ func (controller *TelegramController) allowAnonymousReply(c tele.Context) bool {
 }
 
 func (controller *TelegramController) HandleDeleteTask(task *contracts.DeleteTask) error {
-	return controller.bot.Delete(tele.StoredMessage{
+	err := controller.bot.Delete(tele.StoredMessage{
 		MessageID: strconv.Itoa(int(task.GetMessageId())),
 		ChatID:    task.GetChatId(),
 	})
+	if isBlockedByUserErr(err) {
+		// a chat that blocked the bot or is gone: nothing can be deleted there, which is no failure
+		return nil
+	}
+	return err
 }
 
 func (controller *TelegramController) WelcomeAuthorizedAction(event *events.UserAuthorizedEvent) error {
@@ -291,6 +296,10 @@ func (controller *TelegramController) WelcomeAuthorizedAction(event *events.User
 			controller.markups.authorizedUserReplyMarkup,
 		)
 
+		if isBlockedByUserErr(err) {
+			// the chat blocked the bot right after its login: nothing can be told to it, which is no failure
+			return nil
+		}
 		if err != nil {
 			controller.log.Warn("welcome message send failed", "error", err, "text", maskMessageText(message))
 		}
@@ -304,7 +313,12 @@ func (controller *TelegramController) LogoutFinishedAction(event *events.UserAut
 	if err == nil {
 		_, err = controller.send(nil, makeChatId(event.ClientUserId), message, controller.markups.logoutUserReplyMarkup)
 
-		if err != nil && !isBlockedByUserErr(err) {
+		if isBlockedByUserErr(err) {
+			// handleTelegramError logs out the chat that blocked the bot: nothing can be told to it, which is
+			// no failure
+			return nil
+		}
+		if err != nil {
 			controller.log.Warn("logout message send failed", "error", err, "text", maskMessageText(message))
 		}
 

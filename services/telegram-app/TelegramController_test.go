@@ -398,6 +398,16 @@ func TestTelegramController_HandleDeleteTask(t *testing.T) {
 		assert.Error(t, err)
 
 	})
+
+	t.Run("chat blocked the bot", func(t *testing.T) {
+		err := executeHandleDeleteMessage(map[string]interface{}{
+			"ok":          false,
+			"error_code":  403,
+			"description": "Forbidden: bot was blocked by the user",
+		})
+		// the delayed deleter logs no failure
+		assert.NoError(t, err)
+	})
 }
 
 func TestTelegramController_WelcomeAuthorizedAction(t *testing.T) {
@@ -503,6 +513,34 @@ func TestTelegramController_WelcomeAuthorizedAction(t *testing.T) {
 			out.String(),
 		)
 		assert.NotContains(t, out.String(), testMessageText)
+		assert.True(t, gock.IsDone())
+	})
+
+	t.Run("chat blocked the bot", func(t *testing.T) {
+		userRepository := mocks.NewUserRepositoryInterface(t)
+		userRepository.On("GetStudent", testTelegramUserIdString).Return(&models.Student{}).Once()
+
+		messageCompose := mocks.NewMessageComposerInterface(t)
+		messageCompose.On("ComposeWelcomeAuthorizedMessage", messageData).Return(nil, testMessageText)
+
+		telegramController.composer = messageCompose
+		telegramController.userRepository = userRepository
+		out := logTo(telegramController)
+
+		defer gock.Off()
+		NewGock().Times(1).
+			Post("/sendMessage").JSON(expectedJson).
+			Reply(403).JSON(map[string]interface{}{
+			"ok":          false,
+			"error_code":  403,
+			"description": "Forbidden: bot was blocked by the user",
+		})
+
+		err := telegramController.WelcomeAuthorizedAction(event)
+
+		// nothing can be told to the chat: clientframework logs no failure
+		assert.NoError(t, err)
+		assert.Empty(t, out.String())
 		assert.True(t, gock.IsDone())
 	})
 
@@ -717,6 +755,35 @@ func TestTelegramController_LogoutFinishedAction(t *testing.T) {
 		)
 		assert.NotContains(t, out.String(), testMessageText)
 
+		assert.True(t, gock.IsDone())
+	})
+
+	// the logout that handleTelegramError starts for a chat that blocked the bot
+	t.Run("chat blocked the bot", func(t *testing.T) {
+		telegramController := CreateTelegramController(t)
+		out := logTo(telegramController)
+
+		messageCompose := telegramController.composer.(*mocks.MessageComposerInterface)
+		messageCompose.On("ComposeLogoutFinishedMessage").Return(nil, testMessageText)
+
+		defer gock.Off()
+		NewGock().Times(1).Post("/sendMessage").
+			Reply(403).
+			JSON(map[string]interface{}{
+				"ok":          false,
+				"error_code":  403,
+				"description": "Forbidden: bot was blocked by the user",
+			})
+
+		err := telegramController.LogoutFinishedAction(&events.UserAuthorizedEvent{
+			Client:       "test",
+			ClientUserId: testTelegramUserIdString,
+			StudentId:    0,
+		})
+
+		// nothing can be told to the chat: clientframework logs no failure
+		assert.NoError(t, err)
+		assert.Empty(t, out.String())
 		assert.True(t, gock.IsDone())
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/clientframework"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
+	"github.com/redis/go-redis/v9"
 	tele "gopkg.in/telebot.v4"
 	"io"
 	"log/slog"
@@ -17,7 +18,7 @@ const clientName = "telegram-app"
 
 // runApp runs the Telegram client until ctx is done, then stops it gracefully. It logs to out, from the level of
 // LOG_LEVEL: the controller and the Telegram API calls (component "telegram api") here, the other parts in
-// clientframework.
+// clientframework, and the lines of go-redis (module "go-redis").
 func runApp(ctx context.Context, out io.Writer) error {
 	envFilename := ""
 	if _, err := os.Stat(".env"); err == nil {
@@ -29,6 +30,8 @@ func runApp(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	log := logging.New(out, config.LogLevel())
+	// the lines that go-redis writes itself, as a failed dial; SetLogger is process-wide: one logger for all clients
+	redis.SetLogger(logging.NewPrintfLogger(log, "go-redis"))
 	controllerLog := log.With("component", "controller")
 
 	pref := tele.Settings{

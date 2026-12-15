@@ -27,7 +27,7 @@ syncerLoop:
 		if err == nil {
 			s.log.Info("user count synced", "users", repositoryUserCount)
 			userCount.Set(repositoryUserCount)
-		} else {
+		} else if ctx.Err() == nil { // a sync that the stop of the service cuts has not failed
 			// the metric keeps its count until the next sync
 			s.log.Error("user count sync failed", "error", err)
 		}

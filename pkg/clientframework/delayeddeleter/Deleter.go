@@ -21,8 +21,8 @@ type Deleter struct {
 }
 
 // NewWelcomeAnonymousMessageDelayedDeleter makes the deleter of the queue name. It logs to log a task that it
-// fails to queue, to dequeue or to handle (ERROR: the message is not deleted, or deleted again), and a task
-// that does not decode (WARN: it is dropped).
+// fails to queue, to read, to dequeue or to handle (ERROR: the message is not deleted, or deleted again), and a
+// task that does not decode (WARN: it is dropped).
 func NewWelcomeAnonymousMessageDelayedDeleter(redis redis.UniversalClient, log *slog.Logger, name string) *Deleter {
 	return &Deleter{
 		redis:          redis,
@@ -43,50 +43,8 @@ func (deleter *Deleter) SetHandler(handler contracts.DeleteHandlerInterface) {
 }
 
 func (deleter *Deleter) Execute(ctx context.Context, wg *sync.WaitGroup) {
-	var waitTime time.Duration
-	var now int64
-	var nextTask contracts.DeleteTask
-	var taskSerialized []byte
-	var nextTasksSerialized []string
-	var unmarshalErr error
-	var handlerErr error
-	var dequeueErr error
-
-	dequeue := func() {
-		dequeueErr = deleter.redis.RPop(context.Background(), deleter.queueName).Err()
-		deleter.logError("delete task not dequeued", dequeueErr)
-	}
-
-	var readNextTask func()
-	readNextTask = func() {
-		nextTask.Reset()
-		nextTasksSerialized = deleter.redis.LRange(context.Background(), deleter.queueName, -1, -1).Val()
-		if len(nextTasksSerialized) > 0 {
-			taskSerialized = []byte(nextTasksSerialized[0])
-			unmarshalErr = proto.Unmarshal(taskSerialized, &nextTask)
-			if unmarshalErr != nil {
-				deleter.log.Warn("delete task not decoded, dropped", "error", unmarshalErr)
-				dequeue()
-				readNextTask()
-			}
-		}
-	}
-
 	for {
-		now = time.Now().Unix()
-		readNextTask()
-		for nextTask.GetScheduledAt() != 0 && nextTask.GetScheduledAt() <= now {
-			handlerErr = deleter.handler.HandleDeleteTask(&nextTask)
-			deleter.logError("message delete failed", handlerErr)
-			dequeue()
-			readNextTask()
-		}
-
-		if nextTask.ScheduledAt > now {
-			waitTime = time.Duration(nextTask.GetScheduledAt()-now) * time.Second
-		} else {
-			waitTime = deleter.waitingTimeout
-		}
+		waitTime := deleter.handleDueTasks(time.Now().Unix())
 
 		select {
 		case <-ctx.Done():
@@ -94,6 +52,37 @@ func (deleter *Deleter) Execute(ctx context.Context, wg *sync.WaitGroup) {
 			wg.Done()
 			return
 		case <-time.After(waitTime):
+		}
+	}
+}
+
+// handleDueTasks handles the tasks of the queue that are due at now, from the oldest, and returns how long to
+// wait before the next round: until the next task is due, or waitingTimeout when the queue is empty or a call to
+// Redis fails. A task is dequeued once it is handled or dropped; a failed dequeue ends the round, so the task is
+// handled again only in the next one.
+func (deleter *Deleter) handleDueTasks(now int64) time.Duration {
+	for {
+		tasksSerialized, err := deleter.redis.LRange(context.Background(), deleter.queueName, -1, -1).Result()
+		if err != nil {
+			deleter.log.Error("delete task not read", "error", err)
+			return deleter.waitingTimeout
+		}
+		if len(tasksSerialized) == 0 {
+			return deleter.waitingTimeout
+		}
+
+		task := &contracts.DeleteTask{}
+		if err = proto.Unmarshal([]byte(tasksSerialized[0]), task); err != nil {
+			deleter.log.Warn("delete task not decoded, dropped", "error", err)
+		} else if task.GetScheduledAt() > now {
+			return time.Duration(task.GetScheduledAt()-now) * time.Second
+		} else {
+			deleter.logError("message delete failed", deleter.handler.HandleDeleteTask(task))
+		}
+
+		if err = deleter.redis.RPop(context.Background(), deleter.queueName).Err(); err != nil {
+			deleter.log.Error("delete task not dequeued", "error", err)
+			return deleter.waitingTimeout
 		}
 	}
 }

@@ -14,9 +14,57 @@ import (
 	"github.com/stretchr/testify/mock"
 	"google.golang.org/protobuf/proto"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+// failingCommandHook fails the calls of the command name (lowercase, as "rpop") to Redis while fail returns true,
+// and passes the other calls to Redis.
+type failingCommandHook struct {
+	name string
+	fail func() bool
+}
+
+func (hook failingCommandHook) DialHook(next redis.DialHook) redis.DialHook {
+	return next
+}
+
+func (hook failingCommandHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if cmd.Name() == hook.name && hook.fail() {
+			err := errors.New(hook.name + " failed")
+			cmd.SetErr(err)
+			return err
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func (hook failingCommandHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+// lineWriter is the io.Writer of the logger for the tests that wait for a record of Execute: the logger writes
+// each record in one Write, which the test receives with next.
+type lineWriter chan string
+
+func (w lineWriter) Write(p []byte) (int, error) {
+	w <- string(p)
+	return len(p), nil
+}
+
+// next waits for the next record; the timeout only bounds a failing test.
+func (w lineWriter) next(t *testing.T) string {
+	t.Helper()
+	select {
+	case line := <-w:
+		return line
+	case <-time.After(time.Second * 10):
+		t.Fatal("timed out waiting for a record")
+		return ""
+	}
+}
 
 func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 	matchTask := func(expectedTask *contracts.DeleteTask, actualTask *contracts.DeleteTask) bool {
@@ -43,6 +91,21 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 	signal := func(handled chan<- struct{}) func(mock.Arguments) {
 		return func(mock.Arguments) { handled <- struct{}{} }
 	}
+	// waitStopped waits until Execute has returned after the context was cancelled
+	waitStopped := func(t *testing.T, wg *sync.WaitGroup) {
+		t.Helper()
+		stopped := make(chan struct{})
+		go func() {
+			wg.Wait()
+			close(stopped)
+		}()
+		select {
+		case <-stopped:
+		case <-time.After(time.Second * 10):
+			t.Fatal("Execute has not stopped after the context was cancelled")
+		}
+	}
+	always := func() bool { return true }
 
 	t.Run("success", func(t *testing.T) {
 		task1 := contracts.DeleteTask{
@@ -172,7 +235,9 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 
 		out := &bytes.Buffer{}
 		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test-errorDequeue")
-		delayedDeleter.waitingTimeout = time.Second
+		// the failed dequeue ends the round, and the next one, which redisMock does not expect, comes only after
+		// waitingTimeout
+		delayedDeleter.waitingTimeout = time.Hour
 		delayedDeleter.SetHandler(handler)
 
 		redisMock.ExpectLRange(delayedDeleter.queueName, -1, -1).SetVal([]string{
@@ -191,5 +256,152 @@ func TestWelcomeAnonymousMessageDelayedDeleter(t *testing.T) {
 		wg.Wait()
 
 		assert.Equal(t, `{"level":"ERROR","msg":"delete task not dequeued","error":"dequeue error"}`+"\n", out.String())
+	})
+
+	t.Run("errorHandle drops the task", func(t *testing.T) {
+		task := contracts.DeleteTask{
+			ScheduledAt: time.Now().Unix(),
+			MessageId:   110,
+			ChatId:      120,
+		}
+
+		handled := make(chan struct{}, 1)
+		handler := mocks.NewDeleteHandlerInterface(t)
+		handler.On("HandleDeleteTask", mock.Anything).Once().Run(signal(handled)).Return(errors.New("message to delete not found"))
+
+		redisServer := miniredis.RunT(t)
+		redisClient := redis.NewClient(&redis.Options{
+			Network: "tcp",
+			Addr:    redisServer.Addr(),
+		})
+
+		out := make(lineWriter, 16)
+		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test-errorHandle")
+		delayedDeleter.waitingTimeout = time.Hour
+		delayedDeleter.SetHandler(handler)
+		delayedDeleter.AddToQueue(&task)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+		go delayedDeleter.Execute(ctx, wg)
+
+		waitHandled(t, handled, 1)
+		assert.Equal(t, `{"level":"ERROR","msg":"message delete failed","error":"message to delete not found"}`+"\n", out.next(t))
+		cancel()
+		waitStopped(t, wg)
+
+		assert.Empty(t, out)
+		assert.False(t, redisServer.Exists(delayedDeleter.queueName), "the task is dequeued")
+	})
+
+	t.Run("errorRead", func(t *testing.T) {
+		task := contracts.DeleteTask{
+			ScheduledAt: time.Now().Unix(),
+			MessageId:   70,
+			ChatId:      80,
+		}
+
+		handled := make(chan struct{}, 1)
+		handler := mocks.NewDeleteHandlerInterface(t)
+		handler.On("HandleDeleteTask", mock.Anything).Once().Run(signal(handled)).Return(nil)
+
+		redisClient := redis.NewClient(&redis.Options{
+			Network: "tcp",
+			Addr:    miniredis.RunT(t).Addr(),
+		})
+		// the first read of the queue fails, the next ones work
+		var failed atomic.Bool
+		redisClient.AddHook(failingCommandHook{name: "lrange", fail: func() bool { return !failed.Swap(true) }})
+
+		out := make(lineWriter, 16)
+		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test-errorRead")
+		delayedDeleter.waitingTimeout = time.Millisecond * 100
+		delayedDeleter.SetHandler(handler)
+		delayedDeleter.AddToQueue(&task)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+		go delayedDeleter.Execute(ctx, wg)
+
+		assert.Equal(t, `{"level":"ERROR","msg":"delete task not read","error":"lrange failed"}`+"\n", out.next(t))
+		// the next round, after waitingTimeout, reads the task again
+		waitHandled(t, handled, 1)
+		cancel()
+		waitStopped(t, wg)
+
+		assert.Empty(t, out, "the task is handled once, and dequeued")
+	})
+
+	// Redis reads the queue but does not dequeue: the task stays in the queue
+	t.Run("errorDequeue ends the round", func(t *testing.T) {
+		task := contracts.DeleteTask{
+			ScheduledAt: time.Now().Unix(),
+			MessageId:   90,
+			ChatId:      100,
+		}
+
+		handled := make(chan struct{}, 1)
+		handler := mocks.NewDeleteHandlerInterface(t)
+		handler.On("HandleDeleteTask", mock.Anything).Once().Run(signal(handled)).Return(nil)
+
+		redisClient := redis.NewClient(&redis.Options{
+			Network: "tcp",
+			Addr:    miniredis.RunT(t).Addr(),
+		})
+		redisClient.AddHook(failingCommandHook{name: "rpop", fail: always})
+
+		out := make(lineWriter, 16)
+		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test-errorDequeueRound")
+		delayedDeleter.waitingTimeout = time.Hour
+		delayedDeleter.SetHandler(handler)
+		delayedDeleter.AddToQueue(&task)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+		go delayedDeleter.Execute(ctx, wg)
+
+		waitHandled(t, handled, 1)
+		assert.Equal(t, `{"level":"ERROR","msg":"delete task not dequeued","error":"rpop failed"}`+"\n", out.next(t))
+		// the task is handled again only after waitingTimeout, not at once
+		cancel()
+		waitStopped(t, wg)
+
+		assert.Empty(t, out)
+	})
+
+	t.Run("errorDequeue of a task that does not decode", func(t *testing.T) {
+		redisClient := redis.NewClient(&redis.Options{
+			Network: "tcp",
+			Addr:    miniredis.RunT(t).Addr(),
+		})
+		redisClient.AddHook(failingCommandHook{name: "rpop", fail: always})
+
+		out := make(lineWriter, 16)
+		delayedDeleter := NewWelcomeAnonymousMessageDelayedDeleter(redisClient, logging.NewWithoutTime(out), "test-errorDequeueUndecoded")
+		delayedDeleter.waitingTimeout = time.Hour
+		// no task is handled
+		delayedDeleter.SetHandler(mocks.NewDeleteHandlerInterface(t))
+
+		err := redisClient.LPush(context.Background(), delayedDeleter.queueName, "serializations-errors").Err()
+		assert.NoError(t, err)
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		wg := &sync.WaitGroup{}
+		wg.Add(1)
+		go delayedDeleter.Execute(ctx, wg)
+
+		assert.Regexp(t, `^\{"level":"WARN","msg":"delete task not decoded, dropped","error":"[^"]+"\}\n$`, out.next(t))
+		assert.Equal(t, `{"level":"ERROR","msg":"delete task not dequeued","error":"rpop failed"}`+"\n", out.next(t))
+		cancel()
+		waitStopped(t, wg)
+
+		assert.Empty(t, out, "the task is read again only after waitingTimeout")
 	})
 }

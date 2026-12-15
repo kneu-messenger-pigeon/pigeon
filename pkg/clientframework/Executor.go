@@ -20,7 +20,7 @@ type Executor struct {
 // then saves Redis and closes the clients of the container.
 //
 // It logs a failed ping of Redis at the start (WARN: each call to Redis fails until it is up), and the
-// components it gave up waiting for and a failed close of the clients (ERROR).
+// components it gave up waiting for, a failed save of Redis and a failed close of the clients (ERROR).
 //
 // The Kafka consumers and the delayed deleter call the messenger through the client controller, so the
 // controller is stopped after them: stopping it must not cut the messages they are sending or deleting.
@@ -57,7 +57,9 @@ func (executor *Executor) Execute(ctx context.Context) {
 		executor.log.Error("components still running, exit anyway", "waited", shutdownTimeout.String())
 	}
 
-	container.UserRepository.redis.Save(context.Background())
+	if err = container.UserRepository.redis.Save(context.Background()).Err(); err != nil {
+		executor.log.Error("redis save failed", "error", err)
+	}
 	if err = container.Close(); err != nil {
 		executor.log.Error("clients close failed", "error", err)
 	}
