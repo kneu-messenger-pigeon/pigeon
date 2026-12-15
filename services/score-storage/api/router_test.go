@@ -11,13 +11,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestRecovery(t *testing.T) {
-	// gin.Recovery() would print the panic there
-	ginErrors := &bytes.Buffer{}
-	previousErrorWriter := gin.DefaultErrorWriter
-	gin.DefaultErrorWriter = ginErrors
-	t.Cleanup(func() { gin.DefaultErrorWriter = previousErrorWriter })
-
+// the router recovers with pkg/ginrecovery, whose test covers the record
+func TestSetupRouterRecovers(t *testing.T) {
 	out := &bytes.Buffer{}
 	router := setupRouter(logging.NewWithoutTime(out), NewMockStorageInterface(t))
 	router.GET("/panic/:student_id", func(*gin.Context) {
@@ -30,9 +25,7 @@ func TestRecovery(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, w.Code)
 	assert.Regexp(t,
-		`^\{"level":"ERROR","msg":"request panicked","method":"GET","path":"/panic/23","error":"boom",`+
-			`"stack":"goroutine [^"]+TestRecovery[^"]+"\}\n$`,
+		`^\{"level":"ERROR","msg":"request panicked","method":"GET","path":"/panic/23","error":"boom","stack":"[^"]+"\}\n$`,
 		out.String(),
 	)
-	assert.Empty(t, ginErrors.String())
 }

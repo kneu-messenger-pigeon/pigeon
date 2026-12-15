@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/berejant/go-kneu"
 	kneuMocks "github.com/berejant/go-kneu/mocks"
+	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
@@ -34,6 +35,25 @@ func TestPingRoute(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "health", w.Body.String())
+}
+
+// the router recovers with pkg/ginrecovery, whose test covers the record
+func TestSetupRouterRecovers(t *testing.T) {
+	out := &bytes.Buffer{}
+	router := (&ApiController{log: logging.NewWithoutTime(out)}).setupRouter()
+	router.GET("/panic", func(*gin.Context) {
+		panic("boom")
+	})
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodGet, "/panic", nil)
+	router.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Regexp(t,
+		`^\{"level":"ERROR","msg":"request panicked","method":"GET","path":"/panic","error":"boom","stack":"[^"]+"\}\n$`,
+		out.String(),
+	)
 }
 
 func TestGetAuthUrl(t *testing.T) {
@@ -120,6 +140,32 @@ func TestGetAuthUrl(t *testing.T) {
 
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 		assert.Equal(t, "{\"error\":\"Wrong request data\"}", w.Body.String())
+	})
+
+	t.Run("state build failed", func(t *testing.T) {
+		// the state is signed with a method that the HMAC key of the config does not fit
+		stateSigningMethod = jwt.SigningMethodRS512
+		t.Cleanup(func() { stateSigningMethod = jwt.SigningMethodHS512 })
+
+		out := &bytes.Buffer{}
+		router := (&ApiController{
+			log:    logging.NewWithoutTime(out),
+			config: config,
+		}).setupRouter()
+
+		w := httptest.NewRecorder()
+		req, _ := http.NewRequest(http.MethodPost, "/url", strings.NewReader("client=telegram&client_user_id=99&redirect_uri="+url.QueryEscape(testBotDeepLink)))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.SetBasicAuth("pigeon", config.appSecret)
+		router.ServeHTTP(w, req)
+
+		// a failure of the authorizer, not a wrong request
+		assert.Equal(t, http.StatusInternalServerError, w.Code)
+		assert.Equal(t, `{"error":"State build failed"}`, w.Body.String())
+		assert.Equal(t,
+			`{"level":"ERROR","msg":"state build failed","error":"key is of invalid type: RSA sign expects *rsa.PrivateKey"}`+"\n",
+			out.String(),
+		)
 	})
 
 	// the login is confirmed in the bot, through the code added to its deep link: no other redirect can do it

@@ -18,6 +18,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerapi"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/ginrecovery"
 	"github.com/segmentio/kafka-go"
 )
 
@@ -42,7 +43,7 @@ type ApiController struct {
 
 func (controller *ApiController) setupRouter() *gin.Engine {
 	router := gin.New()
-	router.Use(recovery(controller.log))
+	router.Use(ginrecovery.New(controller.log))
 
 	completeUri := "/complete"
 	controller.oauthRedirectUrl = controller.config.publicUrl + completeUri
@@ -84,6 +85,12 @@ func (controller *ApiController) getAuthUrl(c *gin.Context) {
 		authOptionsClaims.ExpiresAt = jwt.NewNumericDate(expireAt)
 
 		state, err = controller.buildState(authOptionsClaims)
+		if err != nil {
+			// a failure of the authorizer, not of the request
+			controller.log.Error("state build failed", "error", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "State build failed"})
+			return
+		}
 	}
 
 	if err != nil {

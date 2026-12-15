@@ -27,9 +27,10 @@ lines (a failed dial) as WARN records of `"module":"go-redis"`, with the line as
 write of the feed is
 an ERROR record (the changes stay queued and the next tick writes them), each write of it a DEBUG one.
 Those of the API have `"component":"api"`: a request writes none, unless its handler panics, which is
-answered 500 and is an ERROR record `request panicked` (`method`, `path`, `error`, `stack`); what its HTTP
-server reports on its error log, as an accept that it retries, is an ERROR record `http server error`,
-with the line as `error`.
+answered 500 and is an ERROR record `request panicked` (`method`, `path`, `error`, `stack`;
+`pkg/ginrecovery`); what its HTTP server reports on its error log is a record `http server error`, with
+the line as `error`: WARN for an accept that it failed and retries, ERROR for the rest, as a panic
+outside gin.
 
 ## Stale score events
 

@@ -17,7 +17,7 @@ var shutdownTimeout = 10 * time.Second
 // Serve answers the score API of Redis on listener until ctx is done, then lets the requests
 // in progress finish. It returns the error of the server, which closes listener. A request whose
 // handler panics is an ERROR record of log, "request panicked", and what the server reports on its
-// error log an ERROR record "http server error".
+// error log an ERROR record "http server error", a WARN one for a failed accept, which the server retries.
 func Serve(ctx context.Context, log *slog.Logger, listener net.Listener, redisClient *redis.Client) error {
 	gin.SetMode(gin.ReleaseMode)
 	server := &http.Server{

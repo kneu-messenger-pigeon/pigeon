@@ -90,7 +90,8 @@ func newApiController(log *slog.Logger, config Config, writer events.WriterInter
 // shutdownTimeout. It returns the error of the server, which closes listener; after ctx is done,
 // requests still in progress after shutdownTimeout do not fail it: they are cut when the process exits, an
 // ERROR record since a login among them is lost. Its start and its stop are INFO records; what the server
-// reports on its error log, as a panic of handler, an ERROR record "http server error".
+// reports on its error log, as a panic of handler, an ERROR record "http server error", a WARN one for a failed
+// accept, which the server retries.
 func serve(ctx context.Context, log *slog.Logger, listener net.Listener, handler http.Handler) error {
 	server := &http.Server{Handler: handler, ErrorLog: logging.NewErrorLog(log, "http server error")}
 
