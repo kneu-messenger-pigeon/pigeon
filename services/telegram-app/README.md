@@ -38,7 +38,9 @@ not set; an unknown value stops the service at start. The records of each level:
 - INFO: the start and the stop of the controller and the consumers, the user count, and an event
   the Kafka readers handled after retries.
 - DEBUG: a record for each update handled (`update handled`, with the time of its stages as
-  `trace`), an edit of a score message that changed nothing, and each commit of the Kafka readers.
+  `trace`), an edit of a score message that changed nothing, each commit of the Kafka readers, and
+  a welcome message deleted by two instances that overlap (`delete task dequeued by another
+  deleter`: the delayed deleter of each dequeues only the task that it handled).
   The records of each update received, each step of a score change and each score message sent,
   edited or deleted are written only when `DEBUG=true` too; production does not set it.
 
