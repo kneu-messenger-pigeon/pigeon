@@ -227,7 +227,7 @@ func TestEventLoopExecute(t *testing.T) {
 
 		assert.ErrorIs(t, err, breakLoopError)
 		assert.Contains(t, out.String(), `"level":"ERROR","msg":"message skipped","module":"kafkaconsumer","consumer":"scores.EventLoop","event":"`+events.SecondaryDbLessonProcessedEventName+`","topic":"","partition":0,"offset":0,"error":"decode `+events.SecondaryDbLessonProcessedEventName+`: invalid character`)
-		importer.AssertNotCalled(t, "execute")
+		importer.AssertNumberOfCalls(t, "execute", 0)
 	})
 
 	t.Run("process one ignore message", func(t *testing.T) {
@@ -258,7 +258,7 @@ func TestEventLoopExecute(t *testing.T) {
 
 		err := eventLoop.execute(context.Background())
 
-		importer.AssertNotCalled(t, "execute")
+		importer.AssertNumberOfCalls(t, "execute", 0)
 
 		assert.Equal(t, breakLoopError, err)
 		metaEventbus.AssertExpectations(t)
@@ -296,7 +296,7 @@ func TestEventLoopExecute(t *testing.T) {
 
 		err := eventLoop.execute(context.Background())
 
-		importer.AssertNotCalled(t, "execute")
+		importer.AssertNumberOfCalls(t, "execute", 0)
 
 		assert.Equal(t, breakLoopError, err)
 		metaEventbus.AssertExpectations(t)

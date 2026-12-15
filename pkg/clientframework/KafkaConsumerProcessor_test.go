@@ -145,9 +145,9 @@ func TestKafkaConsumerProcessor_Execute(t *testing.T) {
 		connector.Execute(ctx, &wg)
 		fetchCancel()
 
-		reader.AssertNotCalled(t, "FetchMessage")
-		reader.AssertNotCalled(t, "CommitMessages")
-		handler.AssertNotCalled(t, "Handle")
+		reader.AssertNumberOfCalls(t, "FetchMessage", 0)
+		reader.AssertNumberOfCalls(t, "CommitMessages", 0)
+		handler.AssertNumberOfCalls(t, "Handle", 0)
 
 		assert.Empty(t, out.String())
 	})

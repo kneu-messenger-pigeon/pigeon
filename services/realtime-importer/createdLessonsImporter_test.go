@@ -425,9 +425,9 @@ func TestImportCreatedLesson(t *testing.T) {
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
 
 		writerMock.AssertExpectations(t)
-		writerMock.AssertNotCalled(t, "WriteMessages")
+		writerMock.AssertNumberOfCalls(t, "WriteMessages", 0)
 		fileStorageMock.AssertExpectations(t)
-		fileStorageMock.AssertNotCalled(t, "Set")
+		fileStorageMock.AssertNumberOfCalls(t, "Set", 0)
 
 		assert.Contains(t, out.String(), expectedError.Error())
 	})

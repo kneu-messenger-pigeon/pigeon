@@ -78,7 +78,7 @@ func TestEventDeleter(t *testing.T) {
 		callDelete(&deleter, out)
 
 		sqsClientMock.AssertExpectations(t)
-		sqsClientMock.AssertNotCalled(t, "DeleteMessage")
+		sqsClientMock.AssertNumberOfCalls(t, "DeleteMessage", 0)
 	})
 
 	t.Run("Error response from SqsClient", func(t *testing.T) {

@@ -297,7 +297,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 			assert.NotContains(t, out.String(), `"level":"ERROR"`)
 
 			writerMock.AssertExpectations(t)
-			writerMock.AssertNotCalled(t, "WriteMessages")
+			writerMock.AssertNumberOfCalls(t, "WriteMessages", 0)
 			fileStorageMock.AssertExpectations(t)
 		}
 
@@ -1283,7 +1283,7 @@ func TestImportUpdatedScoresLesson(t *testing.T) {
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
 
 		writerMock.AssertExpectations(t)
-		writerMock.AssertNotCalled(t, "WriteMessages")
+		writerMock.AssertNumberOfCalls(t, "WriteMessages", 0)
 
 		assert.Contains(t, out.String(), expectedError.Error())
 	})

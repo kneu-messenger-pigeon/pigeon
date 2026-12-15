@@ -379,7 +379,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		assert.NoError(t, err)
 
 		// no changes - no need to save in storage
-		messageIdStorage.AssertNotCalled(t, "Set")
+		messageIdStorage.AssertNumberOfCalls(t, "Set", 0)
 	})
 
 	t.Run("success_created_scores_remove_previous_message", func(t *testing.T) {
@@ -830,7 +830,7 @@ func TestScoreChangedEventHandler_Handle(t *testing.T) {
 		assert.NoError(t, err)
 		runtime.Gosched()
 		time.Sleep(time.Millisecond * 40)
-		clientController.AssertNotCalled(t, "ScoreChangedAction")
+		clientController.AssertNumberOfCalls(t, "ScoreChangedAction", 0)
 	})
 
 	t.Run("success_created_scores_race_condition", func(t *testing.T) {

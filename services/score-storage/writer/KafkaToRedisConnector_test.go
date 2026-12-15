@@ -177,7 +177,7 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		reader.AssertNotCalled(t, "CommitMessages")
+		reader.AssertNumberOfCalls(t, "CommitMessages", 0)
 
 		assert.Contains(t, out.String(), expectedError.Error())
 	})
@@ -251,7 +251,7 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		writer.AssertNotCalled(t, "write")
+		writer.AssertNumberOfCalls(t, "write", 0)
 		assert.Contains(t, out.String(), `"level":"ERROR","msg":"message skipped","module":"kafkaconsumer","consumer":"*writer.MockWriterInterface","event":"DisciplineEvent","topic":"","partition":0,"offset":0,"error":"decode DisciplineEvent: invalid character`)
 		assert.Contains(t, out.String(), `"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"*writer.MockWriterInterface","messages":1,"key":"DisciplineEvent"}`+"\n")
 	})
@@ -283,9 +283,9 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		reader.AssertNotCalled(t, "FetchMessage")
-		reader.AssertNotCalled(t, "CommitMessages")
-		writer.AssertNotCalled(t, "write")
+		reader.AssertNumberOfCalls(t, "FetchMessage", 0)
+		reader.AssertNumberOfCalls(t, "CommitMessages", 0)
+		writer.AssertNumberOfCalls(t, "write", 0)
 
 		assert.Empty(t, out.String())
 	})

@@ -185,7 +185,7 @@ func TestWriteScore(t *testing.T) {
 
 		assert.NoError(t, err)
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
+		scoresChangesFeedWriter.AssertNumberOfCalls(t, "addToQueue", 0)
 	})
 
 	testCases := []struct {
@@ -574,7 +574,7 @@ func TestWriteScore(t *testing.T) {
 			// the header has no ScoreSource
 			assert.Equal(t, testCase.stale, unknownStaleScoresCount.Get()-staleBefore, "stale halves")
 			if len(testCase.previous) == 0 {
-				scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
+				scoresChangesFeedWriter.AssertNumberOfCalls(t, "addToQueue", 0)
 				assert.Zero(t, redisClient.XLen(ctx, ScoreChangesOutboxKey).Val(), "no change, no outbox entry")
 			} else {
 				entries := redisClient.XRange(ctx, ScoreChangesOutboxKey, "-", "+").Val()
@@ -607,7 +607,7 @@ func TestWriteScore(t *testing.T) {
 		assert.ErrorContains(t, err, "stored score is not a number: "+studentDisciplineScoresKey+" "+secondLessonKey)
 		// the script checks every half before it writes any
 		assertProjection(t, redisClient, stored)
-		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
+		scoresChangesFeedWriter.AssertNumberOfCalls(t, "addToQueue", 0)
 		assert.Zero(t, redisClient.XLen(ctx, ScoreChangesOutboxKey).Val())
 	})
 
@@ -769,7 +769,7 @@ func TestWriteScore(t *testing.T) {
 
 		assert.Equal(t, expectedError, err)
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
+		scoresChangesFeedWriter.AssertNumberOfCalls(t, "addToQueue", 0)
 	})
 
 	t.Run("unexpected reply of the script", func(t *testing.T) {
@@ -782,6 +782,6 @@ func TestWriteScore(t *testing.T) {
 
 		assert.EqualError(t, err, "ScoreWriter.lua returned 2 values for the outbox entry and 2 halves")
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		scoresChangesFeedWriter.AssertNotCalled(t, "addToQueue")
+		scoresChangesFeedWriter.AssertNumberOfCalls(t, "addToQueue", 0)
 	})
 }
