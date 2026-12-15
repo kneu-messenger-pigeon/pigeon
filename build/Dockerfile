@@ -12,11 +12,12 @@ RUN apk update && apk add --no-cache git
 WORKDIR /src
 
 RUN cat /etc/passwd | grep "${USER}" > /etc/passwd.user
+# proxy.golang.org sometimes resets a download (stream error INTERNAL_ERROR): try 3 times
 RUN --mount=type=bind,source=go.sum,target=go.sum \
     --mount=type=bind,source=go.mod,target=go.mod \
     --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    go mod download
+    go mod download || { sleep 10; go mod download; } || { sleep 30; go mod download; }
 
 # Build the binary for the target platform. TARGETOS and TARGETARCH are declared only here, so
 # that the steps above do not depend on the target platform and run once for all of them.
