@@ -57,7 +57,9 @@ The `test` build tag excludes each service's `main.go` from the tests.
   modification times in each run, by which `go test` compares them. A test that has Docker
   read files of the repository opens or stats them itself, so that `go test` sees them too.
 - **[Release](.github/workflows/release.yaml)**, on push to `main`: the tests, then
-  the images of [build/images](build/images) whose build inputs the push changed,
+  the images of [build/images](build/images) whose build inputs changed since the last
+  Release of a push that succeeded (a push whose Release GitHub cancelled, or that failed, is
+  built with the next one),
   pushed to `ghcr.io/kneu-messenger-pigeon/<name>`. One `image-built` dispatch then
   has [pigeon-deploy](https://github.com/kneu-messenger-pigeon/pigeon-deploy) test and
   deploy them, once all of them are built: when the build of one fails, nothing is deployed
