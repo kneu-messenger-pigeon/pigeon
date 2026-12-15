@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"github.com/gin-gonic/gin"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/redis/go-redis/v9"
+	"log/slog"
 	"net"
 	"net/http"
 	"time"
@@ -13,12 +15,15 @@ import (
 var shutdownTimeout = 10 * time.Second
 
 // Serve answers the score API of Redis on listener until ctx is done, then lets the requests
-// in progress finish. It returns the error of the server, which closes listener.
-func Serve(ctx context.Context, listener net.Listener, redisClient *redis.Client) error {
+// in progress finish. It returns the error of the server, which closes listener. A request whose
+// handler panics is an ERROR record of log, "request panicked", and what the server reports on its
+// error log an ERROR record "http server error".
+func Serve(ctx context.Context, log *slog.Logger, listener net.Listener, redisClient *redis.Client) error {
 	gin.SetMode(gin.ReleaseMode)
 	server := &http.Server{
 		// the reads of Redis do not end with ctx: a request in progress at shutdown can finish
-		Handler: setupRouter(NewStorage(redisClient, context.Background())),
+		Handler:  setupRouter(log, NewStorage(redisClient, context.Background())),
+		ErrorLog: logging.NewErrorLog(log, "http server error"),
 	}
 
 	served := make(chan error, 1)

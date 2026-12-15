@@ -116,8 +116,8 @@ github.com/aws/smithy-go v1.28.13/go.mod h1:YE2RhdIuDbA5E5bTdciG9KrW3+TiEONeUWCq
 github.com/beorn7/perks v0.0.0-20180321164747-3a771d992973/go.mod h1:Dwedo/Wpr24TaqPxmxbtue+5NUziq4I4S80YR8gNf3Q=
 github.com/beorn7/perks v1.0.0/go.mod h1:KWe93zE9D1o94FZ5RNwFwVgaQK1VOXiVxmqh+CedLV8=
 github.com/beorn7/perks v1.0.1/go.mod h1:G2ZrVWU2WbWT9wwq4/hrbKbnv/1ERSJQ0ibhJ6rlkpw=
-github.com/berejant/go-kneu v0.1.9 h1:LodaVvIkmAbZoRiaprDUDjlltnpq9xKTie77W/gTkls=
-github.com/berejant/go-kneu v0.1.9/go.mod h1:dn2A3RXdzHvB2vFv4YklmXg1SUBcWtf7+5STG1iBYqU=
+github.com/berejant/go-kneu v0.2.0 h1:UyV+rjwkqdnx2/le+W4BOf7b9vvBMu0mqrfxYgCg0FQ=
+github.com/berejant/go-kneu v0.2.0/go.mod h1:nNs0+1sctlm7eNYRyjM6WDAmKtYVH+gzKWyelXLo3qk=
 github.com/bgentry/speakeasy v0.1.0/go.mod h1:+zsyZBPWlz7T6j88CTgSN5bM796AkVf0kBD4zp0CCIs=
 github.com/bsm/ginkgo/v2 v2.12.0 h1:Ny8MWAHyOepLGlLKYmXG4IEkioBysk6GpaRTLC8zwWs=
 github.com/bsm/ginkgo/v2 v2.12.0/go.mod h1:SwYbGRRDovPVboqFv0tPTcG1sN61LM1Z4ARdbAV9g4c=

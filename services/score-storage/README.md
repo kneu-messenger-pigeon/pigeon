@@ -26,7 +26,10 @@ Each record is a line of JSON on stdout (`pkg/logging`); those of the writer hav
 lines (a failed dial) as WARN records of `"module":"go-redis"`, with the line as `text`. A failed
 write of the feed is
 an ERROR record (the changes stay queued and the next tick writes them), each write of it a DEBUG one.
-The API writes no records.
+Those of the API have `"component":"api"`: a request writes none, unless its handler panics, which is
+answered 500 and is an ERROR record `request panicked` (`method`, `path`, `error`, `stack`); what its HTTP
+server reports on its error log, as an accept that it retries, is an ERROR record `http server error`,
+with the line as `error`.
 
 ## Stale score events
 

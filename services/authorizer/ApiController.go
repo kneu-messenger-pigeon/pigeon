@@ -42,6 +42,7 @@ type ApiController struct {
 
 func (controller *ApiController) setupRouter() *gin.Engine {
 	router := gin.New()
+	router.Use(recovery(controller.log))
 
 	completeUri := "/complete"
 	controller.oauthRedirectUrl = controller.config.publicUrl + completeUri
@@ -135,7 +136,8 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 		return
 	}
 
-	tokenResponse, err = controller.oauthClient.GetOauthToken(controller.oauthRedirectUrl, code)
+	// the requests to KNEU end with the request of the browser: a browser that goes away stops them
+	tokenResponse, err = controller.oauthClient.GetOauthToken(c.Request.Context(), controller.oauthRedirectUrl, code)
 	if err != nil {
 		controller.log.Error("kneu token request failed", "error", err)
 		controller.errorResponse(c, "Помилка отримання токена")
@@ -147,11 +149,16 @@ func (controller *ApiController) completeAuth(c *gin.Context) {
 		authOptionsClaims.KneuUserId = tokenResponse.UserId
 
 		state, err = controller.buildState(authOptionsClaims)
+		if err != nil {
+			controller.log.Error("admin state build failed", "error", err)
+			controller.errorResponse(c, "Помилка завершення авторизації")
+			return
+		}
 		controller.responseWithAdminAuthFrom(c, state)
 		return
 	}
 
-	userMeResponse, err = controller.apiClientFactory(tokenResponse.AccessToken).GetUserMe()
+	userMeResponse, err = controller.apiClientFactory(tokenResponse.AccessToken).GetUserMe(c.Request.Context())
 	if err != nil {
 		controller.log.Error("kneu user request failed", "error", err)
 		controller.errorResponse(c, "Помилка отримання даних користувача")
@@ -260,8 +267,12 @@ func (controller *ApiController) finishAuthorization(claims authorizerapi.AuthOp
 	return confirmationCode, err
 }
 
+// stateSigningMethod signs the states, which parseState accepts only in HS512; a test makes the signing fail with
+// another method.
+var stateSigningMethod jwt.SigningMethod = jwt.SigningMethodHS512
+
 func (controller *ApiController) buildState(authOptionsClaims authorizerapi.AuthOptionsClaims) (state string, err error) {
-	token := jwt.NewWithClaims(jwt.SigningMethodHS512, &authOptionsClaims)
+	token := jwt.NewWithClaims(stateSigningMethod, &authOptionsClaims)
 	state, err = token.SignedString(controller.config.jwtSecretKey)
 	return
 }

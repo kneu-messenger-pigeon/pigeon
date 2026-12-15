@@ -60,7 +60,7 @@ func runApp(ctx context.Context, out io.Writer) error {
 			return writer.Run(ctx, log.With("component", "writer"), config.writer, redisClient)
 		}},
 		{Name: "api", Run: func(ctx context.Context) error {
-			return api.Serve(ctx, listener, redisClient)
+			return api.Serve(ctx, log.With("component", "api"), listener, redisClient)
 		}},
 	})
 }

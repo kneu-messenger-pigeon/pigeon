@@ -10,7 +10,7 @@ require (
 	github.com/aws/aws-sdk-go-v2 v1.49.0
 	github.com/aws/aws-sdk-go-v2/config v1.33.26
 	github.com/aws/aws-sdk-go-v2/service/sqs v1.53.3
-	github.com/berejant/go-kneu v0.1.9
+	github.com/berejant/go-kneu v0.2.0
 	github.com/chromedp/cdproto v0.161.2
 	github.com/chromedp/chromedp v0.24.6
 	github.com/gin-gonic/gin v1.12.0

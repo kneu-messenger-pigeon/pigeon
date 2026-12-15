@@ -4,12 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/berejant/go-kneu"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/authorizerapi"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/stretchr/testify/assert"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"strconv"
@@ -154,6 +159,137 @@ func TestRunApp(t *testing.T) {
 	})
 }
 
+func TestNewApiController(t *testing.T) {
+	config := Config{
+		publicUrl:        "https://pigeon.com",
+		kneuBaseUri:      "https://auth.kneu.test",
+		kneuClientId:     7,
+		kneuClientSecret: "test-client-secret",
+		jwtSecretKey:     []byte("test-jwt-secret"),
+	}
+
+	t.Run("KNEU clients", func(t *testing.T) {
+		log := logging.NewWithoutTime(&bytes.Buffer{})
+		writer := mocks.NewWriterInterface(t)
+
+		controller := newApiController(log, config, writer)
+
+		assert.Same(t, log, controller.log)
+		assert.Equal(t, config, controller.config)
+		assert.Same(t, writer, controller.writer)
+		assert.NotNil(t, controller.countCache)
+
+		oauthClient, ok := controller.oauthClient.(*kneu.OauthClient)
+		if assert.True(t, ok, "the OAuth client is a *kneu.OauthClient") && assert.NotNil(t, oauthClient.HttpClient) {
+			assert.Equal(t, kneu.DefaultTimeout, oauthClient.HttpClient.Timeout)
+			assert.Equal(t, &kneu.OauthClient{
+				BaseUri:      "https://auth.kneu.test",
+				ClientId:     7,
+				ClientSecret: "test-client-secret",
+				HttpClient:   oauthClient.HttpClient,
+			}, oauthClient)
+
+			apiClient, ok := controller.apiClientFactory("test-access-token").(*kneu.ApiClient)
+			if assert.True(t, ok, "the API client is a *kneu.ApiClient") {
+				assert.Equal(t, &kneu.ApiClient{
+					BaseUri:     "https://auth.kneu.test",
+					AccessToken: "test-access-token",
+					HttpClient:  oauthClient.HttpClient,
+				}, apiClient)
+				// one HTTP client for both
+				assert.Same(t, oauthClient.HttpClient, apiClient.HttpClient)
+			}
+		}
+	})
+
+	// a KNEU that does not answer fails the login once the timeout of the HTTP client is over, or at once when the
+	// browser goes away
+	for _, testCase := range []struct {
+		name          string
+		hangingUri    string
+		expectedMsg   string
+		expectedError string
+	}{
+		{name: "token", hangingUri: "/oauth/token", expectedMsg: "kneu token request failed", expectedError: "Помилка отримання токена"},
+		{name: "user", hangingUri: "/api/user/me", expectedMsg: "kneu user request failed", expectedError: "Помилка отримання даних користувача"},
+	} {
+		// login serves a login, with the context ctx, against a KNEU that answers at once but for the request to
+		// hangingUri: it calls onHang, then waits 5 seconds or until the client gives up. timeout is the timeout of
+		// the HTTP client of both KNEU clients. It returns the records written, the response and how long it took.
+		login := func(t *testing.T, ctx context.Context, timeout time.Duration, onHang func()) (string, *httptest.ResponseRecorder, time.Duration) {
+			kneuServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != testCase.hangingUri {
+					_, _ = io.WriteString(w, `{"access_token":"test-access-token","token_type":"Bearer","expires_in":7200,"user_id":999}`)
+					return
+				}
+				// the server cancels r.Context() on disconnect only once the body is read
+				_, _ = io.Copy(io.Discard, r.Body)
+				onHang()
+				select {
+				case <-r.Context().Done():
+				case <-time.After(5 * time.Second):
+				}
+			}))
+			t.Cleanup(kneuServer.Close)
+
+			kneuConfig := config
+			kneuConfig.kneuBaseUri = kneuServer.URL
+			out := &bytes.Buffer{}
+			controller := newApiController(logging.NewWithoutTime(out), kneuConfig, mocks.NewWriterInterface(t))
+			controller.oauthClient.(*kneu.OauthClient).HttpClient.Timeout = timeout
+			router := controller.setupRouter()
+
+			state, err := controller.buildState(authorizerapi.AuthOptionsClaims{
+				RegisteredClaims: jwt.RegisteredClaims{
+					ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+				},
+				Client:       "telegram",
+				ClientUserId: "999",
+				RedirectUri:  testBotDeepLink,
+			})
+			assert.NoError(t, err)
+
+			startTime := time.Now()
+			w := httptest.NewRecorder()
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "/complete?code=qwerty1234&state="+state, nil)
+			router.ServeHTTP(w, req)
+
+			return out.String(), w, time.Since(startTime)
+		}
+
+		t.Run("KNEU "+testCase.name+" request timeout", func(t *testing.T) {
+			// the request that answers must end within the timeout too, so it is long enough for a loaded machine
+			// and still far less than the 5 seconds the hanging request waits
+			out, w, took := login(t, context.Background(), time.Second, func() {})
+
+			assert.Less(t, took, 4*time.Second, "the login waited for KNEU")
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), testCase.expectedError)
+			assert.Regexp(t,
+				`^\{"level":"ERROR","msg":"`+testCase.expectedMsg+`","error":"[^\n]*`+
+					regexp.QuoteMeta(testCase.hangingUri)+`[^\n]*Client\.Timeout exceeded[^\n]*"\}\n$`,
+				out,
+			)
+		})
+
+		t.Run("KNEU "+testCase.name+" request canceled", func(t *testing.T) {
+			// the browser goes away while KNEU prepares the answer, long before kneu.DefaultTimeout is over
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			out, w, took := login(t, ctx, kneu.DefaultTimeout, cancel)
+
+			assert.Less(t, took, 4*time.Second, "the login waited for KNEU")
+			assert.Equal(t, http.StatusBadRequest, w.Code)
+			assert.Contains(t, w.Body.String(), testCase.expectedError)
+			assert.Regexp(t,
+				`^\{"level":"ERROR","msg":"`+testCase.expectedMsg+`","error":"[^\n]*`+
+					regexp.QuoteMeta(testCase.hangingUri)+`[^\n]*context canceled"\}\n$`,
+				out,
+			)
+		})
+	}
+}
+
 func TestServe(t *testing.T) {
 	// serveInBackground serves handler on a new local listener until ctx is done
 	serveInBackground := func(ctx context.Context, out io.Writer, handler http.Handler) (string, <-chan error) {
@@ -251,6 +387,35 @@ func TestServe(t *testing.T) {
 		assert.Regexp(t,
 			`^\{"level":"INFO","msg":"server started","address":"`+regexp.QuoteMeta(address)+`"\}\n`+
 				`\{"level":"ERROR","msg":"requests in progress cut","timeout":"20ms","error":"context deadline exceeded"\}\n`+
+				`\{"level":"INFO","msg":"server stopped","took":"[0-9.]+m?s"\}\n$`,
+			out.String(),
+		)
+	})
+
+	t.Run("a panic of the handler is an ERROR record", func(t *testing.T) {
+		handler := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			panic("boom")
+		})
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		var out bytes.Buffer
+		address, served := serveInBackground(ctx, &out, handler)
+
+		// the server drops the connection
+		assert.Contains(t, <-get(address), "EOF")
+		cancel()
+
+		select {
+		case err := <-served:
+			assert.NoError(t, err)
+		case <-time.After(10 * time.Second):
+			t.Fatal("serve has not returned after the context was cancelled")
+		}
+		// one record, not the plain text of the standard logger on stderr
+		assert.Regexp(t,
+			`^\{"level":"INFO","msg":"server started","address":"`+regexp.QuoteMeta(address)+`"\}\n`+
+				`\{"level":"ERROR","msg":"http server error","error":"http: panic serving 127\.0\.0\.1:[0-9]+: boom\\ngoroutine [^"]+"\}\n`+
 				`\{"level":"INFO","msg":"server stopped","took":"[0-9.]+m?s"\}\n$`,
 			out.String(),
 		)
