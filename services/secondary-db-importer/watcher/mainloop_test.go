@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/stretchr/testify/assert"
 	"strings"
 	"testing"
@@ -31,10 +32,10 @@ func TestMainLoop(t *testing.T) {
 		}
 
 		var out bytes.Buffer
-		err := runMainLoop(context.Background(), config, &out, executeIteration)
+		err := runMainLoop(context.Background(), config, logging.NewWithoutTime(&out), executeIteration)
 		output := out.String()
 
-		assert.Contains(t, output, "iteration done success", "output not contains iteration done success")
+		assert.Equal(t, strings.Repeat(`{"level":"DEBUG","msg":"check done","next_in":"0s"}`+"\n", 2), output)
 		assert.Equalf(
 			t, wantExecutedCount, functionExecutedCount,
 			"Iteration Function is not executed expected amount times: %q, want %q",
@@ -67,7 +68,7 @@ func TestMainLoop(t *testing.T) {
 		}
 
 		var out bytes.Buffer
-		err := runMainLoop(context.Background(), config, &out, executeIteration)
+		err := runMainLoop(context.Background(), config, logging.NewWithoutTime(&out), executeIteration)
 
 		output := out.String()
 
@@ -81,15 +82,12 @@ func TestMainLoop(t *testing.T) {
 			"Expected forTooManyError, got %d.", err,
 		)
 
-		assert.Contains(t, output, "dummy error", "No dummy error in output")
-
-		dummyErrorCount := strings.Count(output, "dummy error")
-		assert.Equalf(
-			t, functionExecutedCount+1, dummyErrorCount,
-			"Not enough amount of dummy error in output. Expected: %d, actual: %d",
-			functionExecutedCount+1, dummyErrorCount,
+		assert.Equal(t,
+			`{"level":"WARN","msg":"check failed, retry","failures":1,"retry_in":"0s","error":"dummy error"}`+"\n"+
+				`{"level":"WARN","msg":"check failed, retry","failures":2,"retry_in":"0s","error":"dummy error"}`+"\n"+
+				`{"level":"ERROR","msg":"too many failed checks in a row, stop","failures":3,"error":"dummy error"}`+"\n",
+			output,
 		)
-		assert.Contains(t, output, "Too many mistakes", "No Too many mistakes in output")
 	})
 
 	t.Run("PauseOnSuccess", func(t *testing.T) {
@@ -115,7 +113,7 @@ func TestMainLoop(t *testing.T) {
 		var out bytes.Buffer
 
 		start := time.Now()
-		err := runMainLoop(context.Background(), config, &out, executeIteration)
+		err := runMainLoop(context.Background(), config, logging.NewWithoutTime(&out), executeIteration)
 		executionTime := time.Since(start)
 
 		assert.Equalf(
@@ -156,7 +154,7 @@ func TestMainLoop(t *testing.T) {
 		var out bytes.Buffer
 
 		start := time.Now()
-		err := runMainLoop(context.Background(), config, &out, executeIteration)
+		err := runMainLoop(context.Background(), config, logging.NewWithoutTime(&out), executeIteration)
 
 		executionTime := time.Since(start)
 
@@ -204,7 +202,7 @@ func TestMainLoop(t *testing.T) {
 			cancel()
 		}()
 
-		err := runMainLoop(ctx, config, &out, executeIteration)
+		err := runMainLoop(ctx, config, logging.NewWithoutTime(&out), executeIteration)
 
 		assert.Equalf(
 			t, expectedExecutedCount, functionExecutedCount,
@@ -213,20 +211,6 @@ func TestMainLoop(t *testing.T) {
 		)
 		assert.NoError(t, err, "Not expected error %s.", err)
 
-		assert.Contains(t, out.String(), "cancelled", "No `canceled` string in output")
+		assert.Contains(t, out.String(), `{"level":"INFO","msg":"stopped"}`+"\n")
 	})
-}
-
-func TestGetCurrentDatetime(t *testing.T) {
-	expected := time.Now()
-	expected = time.Date(
-		expected.Year(), expected.Month(), expected.Day(),
-		expected.Hour(), expected.Minute(), expected.Second(),
-		0, time.UTC,
-	)
-
-	actual, err := time.Parse("2006-01-02 15:04:05", getCurrentDatetime())
-
-	assert.NoErrorf(t, err, "Failed to parse string: %s", err)
-	assert.Equalf(t, expected, actual, "Expected current time %s, acutal %s", expected, actual)
 }

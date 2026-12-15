@@ -5,14 +5,13 @@ import (
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
-	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 	"time"
 )
 
 type EventLoop struct {
-	out      io.Writer
+	log      *slog.Logger
 	reader   events.ReaderInterface
 	importer ImporterInterface
 }
@@ -20,7 +19,7 @@ type EventLoop struct {
 func (eventLoop EventLoop) execute(ctx context.Context) error {
 	consumer := kafkaconsumer.Consumer{
 		Name:   fmt.Sprintf("%T", eventLoop),
-		Log:    logging.FromWriter(eventLoop.out),
+		Log:    eventLoop.log,
 		Reader: eventLoop.reader,
 		Handlers: map[string]kafkaconsumer.Handler{
 			events.SecondaryDbLoadedEventName: eventLoop.handle,
@@ -38,9 +37,10 @@ func (eventLoop EventLoop) handle(m kafka.Message) error {
 		return err
 	}
 	if startDatetime.IsZero() {
-		fmt.Fprintf(eventLoop.out, "Zero start time, skip event %s\n", m.Key)
+		eventLoop.log.Info("event without a start time skipped", "event", events.GetEventName(m.Key), "year", year)
 		return nil
 	}
+	eventLoop.log.Info("event received", "event", events.GetEventName(m.Key), "from", startDatetime, "to", endDatetime, "year", year)
 	return eventLoop.importer.execute(startDatetime, endDatetime, year)
 }
 
@@ -53,10 +53,6 @@ func (eventLoop EventLoop) getDatetimeRangeFromEvent(m kafka.Message) (time.Time
 			return time.Time{}, time.Time{}, 0, err
 		}
 
-		fmt.Fprintf(
-			eventLoop.out, "message at topic/partition/offset %v/%v/%v: %s = %v \n",
-			m.Topic, m.Partition, m.Offset, string(m.Key), event,
-		)
 		now := time.Now()
 		return time.Date(event.Year-2, 8, 1, 0, 0, 0, 0, time.Local),
 			time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), 0, 0, 0, now.Location()),
@@ -68,6 +64,5 @@ func (eventLoop EventLoop) getDatetimeRangeFromEvent(m kafka.Message) (time.Time
 		return time.Time{}, time.Time{}, 0, err
 	}
 
-	fmt.Fprintf(eventLoop.out, "Received Event %T \n", event)
 	return event.PreviousSecondaryDatabaseDatetime, event.CurrentSecondaryDatabaseDatetime, event.Year, nil
 }

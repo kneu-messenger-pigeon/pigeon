@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -66,7 +67,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.On("importLessonTypes").Return(lessonTypesList, nil)
 
 		eventLoop := EventLoop{
-			out:          &out,
+			log:          logging.NewWithoutTime(&out),
 			metaEventbus: metaEventbus,
 			reader:       reader,
 			importer:     importer,
@@ -81,9 +82,13 @@ func TestEventLoopExecute(t *testing.T) {
 
 		metaEventbus.AssertNumberOfCalls(t, "sendSecondaryDbLessonProcessedEventName", 1)
 
-		// Loki takes the level from the text: a success may not say "error".
-		assert.Contains(t, out.String(), "Finish processing "+events.SecondaryDbLoadedEventName+"-2023 2023-04-10 04:00:00 - 2023-04-11 04:00:00 \n")
-		assert.NotContains(t, strings.ToLower(out.String()), "err")
+		assert.Contains(t, out.String(),
+			`{"level":"INFO","msg":"event received","event":"`+events.SecondaryDbLoadedEventName+`",`+
+				`"from":"2023-04-10T04:00:00Z","to":"2023-04-11T04:00:00Z","year":2023}`+"\n"+
+				`{"level":"INFO","msg":"event processed","event":"`+events.SecondaryDbLoadedEventName+`"}`+"\n",
+		)
+		assert.NotContains(t, out.String(), `"level":"WARN"`)
+		assert.NotContains(t, out.String(), `"level":"ERROR"`)
 	})
 
 	t.Run("log an error on commit, and go on", func(t *testing.T) {
@@ -104,7 +109,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.On("importLessonTypes").Return(lessonTypesList, nil)
 
 		eventLoop := EventLoop{
-			out:          &out,
+			log:          logging.NewWithoutTime(&out),
 			metaEventbus: metaEventbus,
 			reader:       reader,
 			importer:     importer,
@@ -143,7 +148,7 @@ func TestEventLoopExecute(t *testing.T) {
 			importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil).Once()
 
 			eventLoop := EventLoop{
-				out:          out,
+				log:          logging.NewWithoutTime(out),
 				metaEventbus: metaEventbus,
 				reader:       reader,
 				importer:     importer,
@@ -154,7 +159,7 @@ func TestEventLoopExecute(t *testing.T) {
 
 			assert.ErrorIs(t, err, breakLoopError)
 			assert.Equal(t, time.Second, time.Since(start))
-			assert.Contains(t, out.String(), " - 2023-04-11 04:00:00, error: Expected error \n")
+			assert.Equal(t, 1, strings.Count(out.String(), `"msg":"event processed"`), "only the import that succeeded")
 			assert.Contains(t, out.String(), `"level":"WARN","msg":"message failed, retry","module":"kafkaconsumer","consumer":"lessons.EventLoop","event":"`+events.SecondaryDbLoadedEventName+`","topic":"","partition":0,"offset":0,"attempt":1,"retry_in":"1s","error":"Expected error"}`+"\n")
 			assert.Contains(t, out.String(), `"level":"INFO","msg":"message handled after retries","module":"kafkaconsumer","consumer":"lessons.EventLoop","event":"`+events.SecondaryDbLoadedEventName+`","topic":"","partition":0,"offset":0,"attempt":2}`+"\n")
 		})
@@ -174,7 +179,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer := NewMockImporterInterface(t)
 
 		eventLoop := EventLoop{
-			out:          &out,
+			log:          logging.NewWithoutTime(&out),
 			metaEventbus: metaEventbus,
 			reader:       reader,
 			importer:     importer,
@@ -207,7 +212,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer := NewMockImporterInterface(t)
 
 		eventLoop := EventLoop{
-			out:          &out,
+			log:          logging.NewWithoutTime(&out),
 			metaEventbus: metaEventbus,
 			reader:       reader,
 			importer:     importer,
@@ -245,7 +250,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer := NewMockImporterInterface(t)
 
 		eventLoop := EventLoop{
-			out:          &out,
+			log:          logging.NewWithoutTime(&out),
 			metaEventbus: metaEventbus,
 			reader:       reader,
 			importer:     importer,

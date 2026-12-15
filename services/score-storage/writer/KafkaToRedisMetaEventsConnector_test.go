@@ -8,6 +8,7 @@ import (
 	"github.com/go-redis/redismock/v9"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -49,7 +50,7 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		reader.On("CommitMessages", matchContext, message).Return(nil)
 
 		connector := KafkaToRedisMetaEventsConnector{
-			out:                   out,
+			log:                   logging.NewWithoutTime(out),
 			redis:                 redis,
 			reader:                reader,
 			currentYearWriter:     currentYearWriter,
@@ -100,7 +101,7 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		reader.On("CommitMessages", matchContext, message).Return(nil)
 
 		connector := KafkaToRedisMetaEventsConnector{
-			out:                   out,
+			log:                   logging.NewWithoutTime(out),
 			redis:                 redis,
 			reader:                reader,
 			currentYearWriter:     currentYearWriter,
@@ -148,7 +149,7 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		reader.On("CommitMessages", matchContext, message).Return(expectedError)
 
 		connector := KafkaToRedisMetaEventsConnector{
-			out:                   out,
+			log:                   logging.NewWithoutTime(out),
 			redis:                 redis,
 			reader:                reader,
 			currentYearWriter:     currentYearWriter,
@@ -193,7 +194,7 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		}, nil)
 
 		connector := KafkaToRedisMetaEventsConnector{
-			out:                   out,
+			log:                   logging.NewWithoutTime(out),
 			redis:                 redis,
 			reader:                reader,
 			currentYearWriter:     writer,
@@ -214,7 +215,7 @@ func TestKafkaToRedisMetaEventsConnector(t *testing.T) {
 		out := &bytes.Buffer{}
 
 		connector := KafkaToRedisMetaEventsConnector{
-			out: out,
+			log: logging.NewWithoutTime(out),
 		}
 
 		wg := sync.WaitGroup{}

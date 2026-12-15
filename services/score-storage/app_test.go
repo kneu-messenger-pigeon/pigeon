@@ -76,9 +76,9 @@ func TestRunApp(t *testing.T) {
 		}
 
 		output := out.String()
-		assert.Equal(t, 2, strings.Count(output, "[writer] *writer.ScoreWriter connector started"), output)
-		assert.Contains(t, output, "[writer] *writer.KafkaToRedisMetaEventsConnector connector started")
-		assert.NotContains(t, output, "Failed to connect to Redis")
+		assert.Equal(t, 2, strings.Count(output, `"level":"INFO","msg":"connector started","component":"writer","consumer":"*writer.ScoreWriter"}`), output)
+		assert.Contains(t, output, `"level":"INFO","msg":"connector started","component":"writer","consumer":"*writer.KafkaToRedisMetaEventsConnector"}`)
+		assert.NotContains(t, output, `"msg":"redis ping failed"`)
 		assert.Equal(t, "score-storage", victoriametricsinit.LastInstance)
 	})
 
@@ -96,7 +96,7 @@ func TestRunApp(t *testing.T) {
 		err := runApp(ctx, &out)
 
 		assert.NoError(t, err)
-		assert.Contains(t, out.String(), "[api] Failed to connect to Redis: ")
+		assert.Regexp(t, `^\{"time":"[^"]+","level":"WARN","msg":"redis ping failed","error":"`, out.String())
 	})
 
 	t.Run("address in use", func(t *testing.T) {
@@ -142,7 +142,7 @@ func TestRunApp(t *testing.T) {
 func TestHandleExitError(t *testing.T) {
 	var out bytes.Buffer
 	assert.Equal(t, ExitCodeMainError, handleExitError(&out, errors.New("dummy error")))
-	assert.Equal(t, "dummy error\n", out.String())
+	assert.Regexp(t, `^\{"time":"[^"]+","level":"ERROR","msg":"service failed","error":"dummy error"\}\n$`, out.String())
 
 	out.Reset()
 	assert.Equal(t, 0, handleExitError(&out, nil))

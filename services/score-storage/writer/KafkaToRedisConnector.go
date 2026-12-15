@@ -3,12 +3,11 @@ package writer
 import (
 	"context"
 	"fmt"
-	"io"
+	"log/slog"
 	"sync"
 
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
-	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 )
@@ -18,7 +17,7 @@ type ConnectorInterface interface {
 }
 
 type KafkaToRedisConnector struct {
-	out    io.Writer
+	log    *slog.Logger
 	reader events.ReaderInterface
 	redis  redis.UniversalClient
 	writer WriterInterface
@@ -39,11 +38,12 @@ func (connector *KafkaToRedisConnector) execute(ctx context.Context, wg *sync.Wa
 		return
 	}
 
-	fmt.Fprintf(connector.out, "%T connector started \n", connector.writer)
+	name := fmt.Sprintf("%T", connector.writer)
+	connector.log.Info("connector started", "consumer", name)
 
 	consumer := kafkaconsumer.Consumer{
-		Name:   fmt.Sprintf("%T", connector.writer),
-		Log:    logging.FromWriter(connector.out),
+		Name:   name,
+		Log:    connector.log,
 		Reader: connector.reader,
 		Handlers: map[string]kafkaconsumer.Handler{expectedMessageKey: func(message kafka.Message) error {
 			return writeEvent(message, connector.writer.getExpectedEventType(), connector.writer)

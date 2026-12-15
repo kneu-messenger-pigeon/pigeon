@@ -3,18 +3,17 @@ package writer
 import (
 	"context"
 	"fmt"
-	"io"
+	"log/slog"
 	"sync"
 
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
-	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 )
 
 type KafkaToRedisMetaEventsConnector struct {
-	out                   io.Writer
+	log                   *slog.Logger
 	reader                events.ReaderInterface
 	redis                 redis.UniversalClient
 	currentYearWriter     WriterInterface
@@ -31,11 +30,12 @@ func (connector *KafkaToRedisMetaEventsConnector) execute(ctx context.Context, w
 	connector.currentYearWriter.setRedis(connector.redis)
 	connector.lessonTypesListWriter.setRedis(connector.redis)
 
-	fmt.Fprintf(connector.out, "%T connector started \n", connector)
+	name := fmt.Sprintf("%T", connector)
+	connector.log.Info("connector started", "consumer", name)
 
 	consumer := kafkaconsumer.Consumer{
-		Name:   fmt.Sprintf("%T", connector),
-		Log:    logging.FromWriter(connector.out),
+		Name:   name,
+		Log:    connector.log,
 		Reader: connector.reader,
 		Handlers: map[string]kafkaconsumer.Handler{
 			events.CurrentYearEventName: func(message kafka.Message) error {

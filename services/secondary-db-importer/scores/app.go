@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	"io"
+	"log/slog"
 	"time"
 )
 
@@ -21,14 +21,14 @@ type ImporterInterface interface {
 // with workerPoolSize workers, then sends SecondaryDbScoreProcessedEvent, until ctx is done.
 // A failed import is retried.
 func Run(
-	ctx context.Context, out io.Writer, db *sql.DB, reader events.ReaderInterface,
+	ctx context.Context, log *slog.Logger, db *sql.DB, reader events.ReaderInterface,
 	rawScoresWriter events.WriterInterface, metaEventsWriter events.WriterInterface, workerPoolSize int,
 ) error {
 	return EventLoop{
-		out:    out,
+		log:    log,
 		reader: reader,
 		importer: &ScoresImporter{
-			out:            out,
+			log:            log,
 			db:             db,
 			writer:         rawScoresWriter,
 			chunkInterval:  time.Hour * 8,

@@ -3,11 +3,9 @@ package watcher
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
-	"io"
-	"strconv"
+	"log/slog"
 	"time"
 )
 
@@ -18,7 +16,7 @@ type MetaEventbusInterface interface {
 
 type MetaEventbus struct {
 	writer events.WriterInterface
-	out    io.Writer
+	log    *slog.Logger
 }
 
 func (metaEventbus MetaEventbus) writeMessage(eventName string, event interface{}) error {
@@ -39,17 +37,26 @@ func (metaEventbus MetaEventbus) sendSecondaryDbLoadedEvent(currentDatabaseState
 		)
 	}
 
-	fmt.Fprintln(metaEventbus.out, "send SecondaryDbLoadedEvent ", currentDatabaseStateDatetime.Format(time.RFC3339))
-	return metaEventbus.writeMessage(events.SecondaryDbLoadedEventName, events.SecondaryDbLoadedEvent{
+	err := metaEventbus.writeMessage(events.SecondaryDbLoadedEventName, events.SecondaryDbLoadedEvent{
 		CurrentSecondaryDatabaseDatetime:  currentDatabaseStateDatetime,
 		PreviousSecondaryDatabaseDatetime: previousDatabaseStateDatetime,
 		Year:                              year,
 	})
+	if err == nil {
+		metaEventbus.log.Info(
+			"event sent", "event", events.SecondaryDbLoadedEventName,
+			"from", previousDatabaseStateDatetime, "to", currentDatabaseStateDatetime, "year", year,
+		)
+	}
+	return err
 }
 
 func (metaEventbus MetaEventbus) sendCurrentYearEvent(year int) error {
-	fmt.Fprintln(metaEventbus.out, "send sendCurrentYearEvent ", strconv.Itoa(year))
-	return metaEventbus.writeMessage(events.CurrentYearEventName, events.CurrentYearEvent{
+	err := metaEventbus.writeMessage(events.CurrentYearEventName, events.CurrentYearEvent{
 		Year: year,
 	})
+	if err == nil {
+		metaEventbus.log.Info("event sent", "event", events.CurrentYearEventName, "year", year)
+	}
+	return err
 }

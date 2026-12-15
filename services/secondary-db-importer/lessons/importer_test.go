@@ -8,13 +8,13 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"log"
 	"math/rand"
 	"regexp"
-	"strings"
 	"testing"
 	"time"
 )
@@ -99,7 +99,7 @@ func TestImporterExecute(t *testing.T) {
 		// End Init Writer Mock and Expectation
 
 		importer := LessonsImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         writer,
 			writeThreshold: chunkSize,
@@ -109,8 +109,7 @@ func TestImporterExecute(t *testing.T) {
 		err = importer.execute(startDatetime, endDatetime, year)
 
 		assert.NoError(t, err)
-		assert.Regexp(t, ` finished.\n Send 15 lessons\. Done in \d+ seconds \n`, out.String())
-		assert.NotContains(t, strings.ToLower(out.String()), "error")
+		assert.Regexp(t, `^\{"level":"INFO","msg":"import finished","lessons":15,"took":"[^"]+"\}\n$`, out.String())
 
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
@@ -142,7 +141,7 @@ func TestImporterExecute(t *testing.T) {
 		// End Init Writer Mock and Expectation
 
 		importer := LessonsImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         writer,
 			writeThreshold: 3,
@@ -200,7 +199,7 @@ func TestImporterExecute(t *testing.T) {
 		// End Init Writer Mock and Expectation
 
 		importer := LessonsImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         writer,
 			writeThreshold: 3,
@@ -211,7 +210,10 @@ func TestImporterExecute(t *testing.T) {
 
 		assert.Error(t, err)
 		assert.ErrorContains(t, err, "sql: Scan error on column index ")
-		assert.Contains(t, out.String(), " lessons, error: sql: Scan error on column index ")
+		assert.Regexp(t,
+			`^\{"level":"WARN","msg":"import failed","lessons":\d+,"took":"[^"]+","error":"sql: Scan error on column index `,
+			out.String(),
+		)
 
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
@@ -253,7 +255,7 @@ func TestImporterExecute(t *testing.T) {
 		// End Init Writer Mock and Expectation
 
 		importer := LessonsImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         writer,
 			writeThreshold: 1,
@@ -278,7 +280,7 @@ func TestImporterExecute(t *testing.T) {
 		dbMock.ExpectPing().WillReturnError(expectedErr)
 
 		importer := LessonsImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         nil,
 			writeThreshold: 3,
@@ -301,7 +303,7 @@ func TestImportLessonsType(t *testing.T) {
 		db, dbMock, _ := sqlmock.New()
 
 		importer := LessonsImporter{
-			out: &out,
+			log: logging.NewWithoutTime(&out),
 			db:  db,
 		}
 
@@ -330,7 +332,7 @@ func TestImportLessonsType(t *testing.T) {
 		// Start  Init DB Mock
 		db, dbMock, _ := sqlmock.New()
 		importer := LessonsImporter{
-			out: &out,
+			log: logging.NewWithoutTime(&out),
 			db:  db,
 		}
 

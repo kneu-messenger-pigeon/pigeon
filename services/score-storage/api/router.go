@@ -2,13 +2,11 @@ package api
 
 import (
 	"github.com/gin-gonic/gin"
-	"io"
 	"net/http"
 )
 
-func setupRouter(out io.Writer, storage StorageInterface) *gin.Engine {
+func setupRouter(storage StorageInterface) *gin.Engine {
 	apiController := &ApiController{
-		out:     out,
 		storage: storage,
 	}
 

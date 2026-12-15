@@ -13,6 +13,7 @@ import (
 	"github.com/go-redis/redismock/v9"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -60,7 +61,7 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		reader.On("CommitMessages", matchContext, message, kafka.Message{}).Return(nil)
 
 		connector := KafkaToRedisConnector{
-			out:    out,
+			log:    logging.NewWithoutTime(out),
 			redis:  redis,
 			reader: reader,
 			writer: writer,
@@ -114,7 +115,7 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		reader.On("CommitMessages", matchContext, message).Return(expectedError)
 
 		connector := KafkaToRedisConnector{
-			out:    out,
+			log:    logging.NewWithoutTime(out),
 			redis:  redis,
 			reader: reader,
 			writer: writer,
@@ -165,7 +166,7 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		}, nil)
 
 		connector := KafkaToRedisConnector{
-			out:    out,
+			log:    logging.NewWithoutTime(out),
 			redis:  redis,
 			reader: reader,
 			writer: writer,
@@ -209,7 +210,7 @@ func TestKafkaToRedisConnector(t *testing.T) {
 			}, context.Canceled)
 			reader.On("CommitMessages", matchContext, message, next).Once().Return(nil)
 
-			connector := KafkaToRedisConnector{out: out, redis: redis, reader: reader, writer: writer}
+			connector := KafkaToRedisConnector{log: logging.NewWithoutTime(out), redis: redis, reader: reader, writer: writer}
 
 			wg := sync.WaitGroup{}
 			wg.Add(1)
@@ -243,7 +244,7 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		}, nil)
 		reader.On("CommitMessages", matchContext, message).Return(nil)
 
-		connector := KafkaToRedisConnector{out: out, redis: redis, reader: reader, writer: writer}
+		connector := KafkaToRedisConnector{log: logging.NewWithoutTime(out), redis: redis, reader: reader, writer: writer}
 
 		wg := sync.WaitGroup{}
 		wg.Add(1)
@@ -268,7 +269,7 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		reader := mocks.NewReaderInterface(t)
 
 		connector := KafkaToRedisConnector{
-			out:    out,
+			log:    logging.NewWithoutTime(out),
 			redis:  redis,
 			reader: reader,
 			writer: writer,

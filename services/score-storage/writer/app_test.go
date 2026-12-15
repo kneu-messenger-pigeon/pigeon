@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/alicebob/miniredis/v2"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"strings"
@@ -31,7 +32,7 @@ func TestRun(t *testing.T) {
 
 		runDone := make(chan error, 1)
 		go func() {
-			runDone <- Run(ctx, out, Config{KafkaHost: MOCK_KAFKA_SERVER_ADDR, KafkaTimeout: time.Second * 10}, redisClient)
+			runDone <- Run(ctx, logging.NewWithoutTime(out), Config{KafkaHost: MOCK_KAFKA_SERVER_ADDR, KafkaTimeout: time.Second * 10}, redisClient)
 		}()
 
 		// Every connector prints "connector started" once: once all of them are printed, cancel.
@@ -60,12 +61,13 @@ func TestRun(t *testing.T) {
 		outputString := out.String()
 		fmt.Println(outputString)
 
-		assert.Contains(t, outputString, "*writer.KafkaToRedisMetaEventsConnector connector started")
-		assert.Contains(t, outputString, "*writer.LessonWriter connector started")
-		assert.Contains(t, outputString, "*writer.DisciplineWriter connector started")
-		assert.Contains(t, outputString, "*writer.ScoreWriter connector started")
-		assert.Equal(t, 2, strings.Count(outputString, "*writer.LessonWriter connector started"))
-		assert.Equal(t, 2, strings.Count(outputString, "*writer.ScoreWriter connector started"))
+		started := func(consumer string) string {
+			return `{"level":"INFO","msg":"connector started","consumer":"` + consumer + `"}` + "\n"
+		}
+		assert.Equal(t, 1, strings.Count(outputString, started("*writer.KafkaToRedisMetaEventsConnector")))
+		assert.Equal(t, 1, strings.Count(outputString, started("*writer.DisciplineWriter")))
+		assert.Equal(t, 2, strings.Count(outputString, started("*writer.LessonWriter")))
+		assert.Equal(t, 2, strings.Count(outputString, started("*writer.ScoreWriter")))
 	})
 
 	t.Run("outbox cannot be read", func(t *testing.T) {
@@ -75,7 +77,7 @@ func TestRun(t *testing.T) {
 		redisServer.Close()
 
 		var out bytes.Buffer
-		err := Run(context.Background(), &out, Config{KafkaHost: MOCK_KAFKA_SERVER_ADDR}, redisClient)
+		err := Run(context.Background(), logging.NewWithoutTime(&out), Config{KafkaHost: MOCK_KAFKA_SERVER_ADDR}, redisClient)
 
 		assert.ErrorContains(t, err, "failed to read the outbox of the scores changes feed: ")
 		// it fails before any connector starts

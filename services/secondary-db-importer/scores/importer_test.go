@@ -7,12 +7,12 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"log"
 	"regexp"
-	"strings"
 	"testing"
 	"time"
 )
@@ -140,13 +140,13 @@ func TestImporterExecute(t *testing.T) {
 				name:           "both halves of a lesson in one event",
 				writeThreshold: 3,
 				batches:        [][]events.ScoreEvent{{firstStudentLesson20}},
-				imported:       "imported 2 scores as 1 events",
+				imported:       `"scores":2,"events":1,"took":"`,
 			},
 			{
 				name:           "a single half",
 				writeThreshold: 3,
 				batches:        [][]events.ScoreEvent{{firstStudentLesson21}},
-				imported:       "imported 1 scores as 1 events",
+				imported:       `"scores":1,"events":1,"took":"`,
 			},
 			{
 				name:           "adjacent lessons and students",
@@ -154,7 +154,7 @@ func TestImporterExecute(t *testing.T) {
 				batches: [][]events.ScoreEvent{
 					{firstStudentLesson20, firstStudentLesson21, secondStudentLesson21, thirdStudentLesson21},
 				},
-				imported: "imported 6 scores as 4 events",
+				imported: `"scores":6,"events":4,"took":"`,
 			},
 			{
 				// the threshold is reached when the first half of secondStudentLesson21 is read,
@@ -165,7 +165,7 @@ func TestImporterExecute(t *testing.T) {
 					{firstStudentLesson20, firstStudentLesson21},
 					{secondStudentLesson21, thirdStudentLesson21},
 				},
-				imported: "imported 6 scores as 4 events",
+				imported: `"scores":6,"events":4,"took":"`,
 			},
 			{
 				// the threshold is reached when the last row is read: the flushed event goes in the next batch
@@ -175,7 +175,7 @@ func TestImporterExecute(t *testing.T) {
 					{firstStudentLesson20, firstStudentLesson21},
 					{thirdStudentLesson21},
 				},
-				imported: "imported 4 scores as 3 events",
+				imported: `"scores":4,"events":3,"took":"`,
 			},
 		}
 
@@ -200,7 +200,7 @@ func TestImporterExecute(t *testing.T) {
 				// the output of this case only: the same counts logged by an earlier case must not pass for it
 				var caseOut syncBuffer
 				importer := ScoresImporter{
-					out:            &caseOut,
+					log:            logging.NewWithoutTime(&caseOut),
 					db:             db,
 					writer:         writer,
 					writeThreshold: testCase.writeThreshold,
@@ -215,9 +215,10 @@ func TestImporterExecute(t *testing.T) {
 				err = dbMock.ExpectationsWereMet()
 				assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
 				assertBatches(t, testCase.batches, *written, startedAt)
-				assert.Contains(t, caseOut.String(), testCase.imported)
-				assert.Contains(t, caseOut.String(), "Score import done. Finished in ")
-				assert.NotContains(t, strings.ToLower(caseOut.String()), "error")
+				assert.Contains(t, caseOut.String(), `"msg":"interval imported","from":"`+startDatetime.Format(time.RFC3339Nano)+`","to":"`+endDatetime.Format(time.RFC3339Nano)+`",`+testCase.imported)
+				assert.Contains(t, caseOut.String(), `{"level":"INFO","msg":"import finished","took":"`)
+				assert.NotContains(t, caseOut.String(), `"level":"WARN"`)
+				assert.NotContains(t, caseOut.String(), `"level":"ERROR"`)
 			})
 		}
 	})
@@ -237,7 +238,7 @@ func TestImporterExecute(t *testing.T) {
 		writer := mocks.NewWriterInterface(t)
 
 		importer := ScoresImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         writer,
 			writeThreshold: 3,
@@ -251,7 +252,7 @@ func TestImporterExecute(t *testing.T) {
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
 		writer.AssertNotCalled(t, "WriteMessages")
-		assert.Contains(t, out.String(), "imported 0 scores as 0 events")
+		assert.Contains(t, out.String(), `"msg":"interval imported","from":"`+startDatetime.Format(time.RFC3339Nano)+`","to":"`+endDatetime.Format(time.RFC3339Nano)+`","scores":0,"events":0,"took":"`)
 	})
 
 	t.Run("sql error", func(t *testing.T) {
@@ -274,7 +275,7 @@ func TestImporterExecute(t *testing.T) {
 		// End Init Writer Mock and Expectation
 
 		importer := ScoresImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         writer,
 			writeThreshold: 3,
@@ -323,7 +324,7 @@ func TestImporterExecute(t *testing.T) {
 		// End Init Writer Mock and Expectation
 
 		importer := ScoresImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         writer,
 			writeThreshold: 3,
@@ -373,7 +374,7 @@ func TestImporterExecute(t *testing.T) {
 		written := expectBatches(t, writer, nil, expectedBatches...)
 
 		importer := ScoresImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         writer,
 			writeThreshold: 1,
@@ -385,7 +386,7 @@ func TestImporterExecute(t *testing.T) {
 		err = importer.execute(startDatetime, endDatetime, year)
 
 		assert.ErrorContains(t, err, "converting NULL to uint is unsupported")
-		assert.Regexp(t, `Score import done, error: [^\n]*converting NULL to uint is unsupported\. Finished in `, out.String())
+		assert.Regexp(t, `\{"level":"WARN","msg":"interval failed","from":"[^"]+","to":"[^"]+","scores":\d+,"events":\d+,"took":"[^"]+","error":"[^\n]*converting NULL to uint is unsupported"\}\n$`, out.String(), "and no import finished after it")
 
 		err = dbMock.ExpectationsWereMet()
 		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
@@ -423,7 +424,7 @@ func TestImporterExecute(t *testing.T) {
 		// End Init Writer Mock and Expectation
 
 		importer := ScoresImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         writer,
 			writeThreshold: 1,
@@ -450,7 +451,7 @@ func TestImporterExecute(t *testing.T) {
 		dbMock.ExpectPing().WillReturnError(expectedErr)
 
 		importer := ScoresImporter{
-			out:            &out,
+			log:            logging.NewWithoutTime(&out),
 			db:             db,
 			writer:         nil,
 			writeThreshold: 3,

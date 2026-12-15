@@ -6,7 +6,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 	"time"
 )
 
@@ -23,7 +23,7 @@ type Config struct {
 // Run writes the scores, lessons, disciplines and meta events of Kafka to Redis, and the score
 // changes to the scores changes feed, until ctx is done. Then it asks Redis for a background save.
 // It first queues the changes that the outbox still holds; it returns the error if it cannot read it.
-func Run(ctx context.Context, out io.Writer, config Config, redisClient *redis.Client) error {
+func Run(ctx context.Context, log *slog.Logger, config Config, redisClient *redis.Client) error {
 	feedWriter := &kafka.Writer{
 		Addr:        kafka.TCP(config.KafkaHost),
 		Topic:       events.ScoresChangesFeedTopic,
@@ -32,7 +32,7 @@ func Run(ctx context.Context, out io.Writer, config Config, redisClient *redis.C
 	}
 	defer feedWriter.Close()
 
-	scoresChangesFeedWriter := NewScoresChangesFeedWriter(out, feedWriter, newLessonExistChecker(redisClient), redisClient)
+	scoresChangesFeedWriter := NewScoresChangesFeedWriter(log, feedWriter, newLessonExistChecker(redisClient), redisClient)
 	// before any connector starts: they queue the changes they write, restore those written before
 	if err := scoresChangesFeedWriter.restore(ctx); err != nil {
 		return err
@@ -55,40 +55,40 @@ func Run(ctx context.Context, out io.Writer, config Config, redisClient *redis.C
 	// connector goroutine, so a writer shared by two connectors would be written concurrently (data race).
 	connectorsPool := [ConnectorPoolSize]ConnectorInterface{
 		&KafkaToRedisConnector{
-			out:    out,
+			log:    log,
 			redis:  redisClient,
 			writer: &ScoreWriter{scoresChangesFeedWriter: scoresChangesFeedWriter},
 			reader: openReader(events.RawScoresTopic),
 		},
 		&KafkaToRedisConnector{
-			out:    out,
+			log:    log,
 			redis:  redisClient,
 			writer: &ScoreWriter{scoresChangesFeedWriter: scoresChangesFeedWriter},
 			reader: openReader(events.RawScoresTopic),
 		},
 		&KafkaToRedisConnector{
-			out:    out,
+			log:    log,
 			redis:  redisClient,
 			writer: &LessonWriter{},
 			reader: openReader(events.RawLessonsTopic),
 		},
 		&KafkaToRedisConnector{
-			out:    out,
+			log:    log,
 			redis:  redisClient,
 			writer: &LessonWriter{},
 			reader: openReader(events.RawLessonsTopic),
 		},
 		&KafkaToRedisConnector{
-			out:    out,
+			log:    log,
 			redis:  redisClient,
 			writer: &DisciplineWriter{},
 			reader: openReader(events.DisciplinesTopic),
 		},
 		&KafkaToRedisMetaEventsConnector{
-			out:   out,
+			log:   log,
 			redis: redisClient,
 			currentYearWriter: &YearChangeWriter{
-				out:                  out,
+				log:                  log,
 				isValidEducationYear: isValidEducationYear,
 			},
 			lessonTypesListWriter: &LessonTypesListWriter{},
@@ -99,7 +99,6 @@ func Run(ctx context.Context, out io.Writer, config Config, redisClient *redis.C
 	defer redisClient.BgSave(context.Background())
 
 	eventLoop := EventLoop{
-		out:                     out,
 		connectorsPool:          connectorsPool,
 		scoresChangesFeedWriter: scoresChangesFeedWriter,
 	}

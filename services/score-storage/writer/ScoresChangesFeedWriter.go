@@ -8,7 +8,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -32,7 +32,7 @@ type ScoresChangesFeedWriterInterface interface {
 }
 
 type ScoresChangesFeedWriter struct {
-	out                io.Writer
+	log                *slog.Logger
 	writer             events.WriterInterface
 	redis              redis.UniversalClient
 	checkInterval      time.Duration
@@ -53,10 +53,10 @@ type eventQueueMutex struct {
 }
 
 func NewScoresChangesFeedWriter(
-	out io.Writer, writer events.WriterInterface, lessonExistChecker LessonExistCheckerInterface, redis redis.UniversalClient,
+	log *slog.Logger, writer events.WriterInterface, lessonExistChecker LessonExistCheckerInterface, redis redis.UniversalClient,
 ) *ScoresChangesFeedWriter {
 	return &ScoresChangesFeedWriter{
-		out:                out,
+		log:                log,
 		writer:             writer,
 		redis:              redis,
 		checkInterval:      DefaultScoresChangesFeedWriterCheckInterval,
@@ -80,7 +80,7 @@ func (writer *ScoresChangesFeedWriter) restore(ctx context.Context) error {
 			event, err := decodeOutboxEntry(entry)
 			if err != nil {
 				// it would fail after every restart: drop it, with what it holds in the log
-				_, _ = fmt.Fprintf(writer.out, "Drop outbox entry %s (%v): %v\n", entry.ID, err, entry.Values)
+				writer.log.Warn("outbox entry dropped", "entry_id", entry.ID, "error", err, "values", entry.Values)
 				_ = writer.redis.XDel(ctx, ScoreChangesOutboxKey, entry.ID).Err()
 				continue
 			}
@@ -95,7 +95,7 @@ func (writer *ScoresChangesFeedWriter) restore(ctx context.Context) error {
 	}
 
 	if restored != 0 {
-		_, _ = fmt.Fprintf(writer.out, "Restored %d score changes from the outbox\n", restored)
+		writer.log.Info("score changes restored from the outbox", "changes", restored)
 	}
 	return nil
 }
@@ -158,8 +158,6 @@ func (writer *ScoresChangesFeedWriter) writeEvents() {
 		return
 	}
 
-	_, _ = fmt.Fprintf(writer.out, "Write %d score changes into scores changed feed... \n", queueLength)
-
 	var payload []byte
 	messages := make([]kafka.Message, queueLength)
 	outboxIds := make([]string, queueLength)
@@ -174,15 +172,17 @@ func (writer *ScoresChangesFeedWriter) writeEvents() {
 
 	err := writer.writer.WriteMessages(context.Background(), messages...)
 	if err != nil {
-		_, _ = fmt.Fprintf(writer.out, "Failed to push score changes events: %s\n", err)
+		// they stay in the queue: the next tick writes them again
+		writer.log.Error("score changes write failed", "changes", queueLength, "error", err)
 		return
 	}
+	writer.log.Debug("score changes written", "changes", queueLength)
 
 	writer.readyQueue.sliceLeft(queueLength)
 	// an entry left in the outbox is written to the feed again after a restart: a repeated notification, not a lost one
 	err = writer.redis.XDel(context.Background(), ScoreChangesOutboxKey, outboxIds...).Err()
 	if err != nil {
-		_, _ = fmt.Fprintf(writer.out, "Failed to delete %d written score changes from the outbox: %s\n", queueLength, err)
+		writer.log.Warn("written score changes not deleted from the outbox", "changes", queueLength, "error", err)
 	}
 }
 

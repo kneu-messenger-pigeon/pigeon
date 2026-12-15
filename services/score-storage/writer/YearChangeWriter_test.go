@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/go-redis/redismock/v9"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/stretchr/testify/assert"
 	"testing"
 	"time"
@@ -27,7 +28,7 @@ func TestYearChangeWriter(t *testing.T) {
 		redisMock.ExpectGet("currentYear").SetVal("2031")
 
 		yearChangeWriter := YearChangeWriter{
-			out:                  out,
+			log:                  logging.NewWithoutTime(out),
 			isValidEducationYear: isValidEducationYearMockTrue,
 		}
 
@@ -56,7 +57,7 @@ func TestYearChangeWriter(t *testing.T) {
 		redisMock.ExpectSave().SetVal("OK")
 
 		yearChangeWriter := YearChangeWriter{
-			out:                  out,
+			log:                  logging.NewWithoutTime(out),
 			isValidEducationYear: isValidEducationYearMockTrue,
 		}
 
@@ -93,7 +94,7 @@ func TestYearChangeWriter(t *testing.T) {
 		redisMock.ExpectSave().SetVal("OK")
 
 		yearChangeWriter := YearChangeWriter{
-			out:                  out,
+			log:                  logging.NewWithoutTime(out),
 			isValidEducationYear: isValidEducationYearMockTrue,
 		}
 
@@ -126,7 +127,7 @@ func TestYearChangeWriter(t *testing.T) {
 		redisMock.ExpectDel("2030:something:213").SetErr(expectedError)
 
 		yearChangeWriter := YearChangeWriter{
-			out:                  out,
+			log:                  logging.NewWithoutTime(out),
 			isValidEducationYear: isValidEducationYearMockTrue,
 		}
 
@@ -154,7 +155,7 @@ func TestYearChangeWriter(t *testing.T) {
 		redisMock.ExpectScan(0, "2030:*", 0).SetErr(expectedError)
 
 		yearChangeWriter := YearChangeWriter{
-			out:                  out,
+			log:                  logging.NewWithoutTime(out),
 			isValidEducationYear: isValidEducationYearMockTrue,
 		}
 
@@ -177,7 +178,7 @@ func TestYearChangeWriter(t *testing.T) {
 		redisMock.MatchExpectationsInOrder(true)
 
 		yearChangeWriter := YearChangeWriter{
-			out:                  out,
+			log:                  logging.NewWithoutTime(out),
 			isValidEducationYear: isValidEducationYearMockFalse,
 		}
 		yearChangeWriter.setRedis(redis)
@@ -186,14 +187,14 @@ func TestYearChangeWriter(t *testing.T) {
 		assert.NoError(t, err)
 		assert.NoError(t, redisMock.ExpectationsWereMet())
 
-		assert.Contains(t, out.String(), "Skip invalid education year: 2006")
+		assert.Equal(t, `{"level":"WARN","msg":"invalid education year skipped","year":2006}`+"\n", out.String())
 	})
 
 	t.Run("Not set isValidEducationYear", func(t *testing.T) {
 		out := &bytes.Buffer{}
 
 		yearChangeWriter := YearChangeWriter{
-			out: out,
+			log: logging.NewWithoutTime(out),
 		}
 
 		assert.Empty(t, yearChangeWriter.getExpectedMessageKey())

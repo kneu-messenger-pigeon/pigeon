@@ -8,6 +8,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -52,7 +53,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil)
 
 		eventLoop := EventLoop{
-			out:      &out,
+			log:      logging.NewWithoutTime(&out),
 			reader:   reader,
 			importer: importer,
 		}
@@ -62,6 +63,10 @@ func TestEventLoopExecute(t *testing.T) {
 		assert.Equal(t, breakLoopError, err)
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
+		assert.Contains(t, out.String(),
+			`{"level":"INFO","msg":"event received","event":"`+events.SecondaryDbLoadedEventName+`",`+
+				`"from":"2023-04-10T04:00:00Z","to":"2023-04-11T04:00:00Z","year":2030}`+"\n",
+		)
 	})
 
 	t.Run("log an error on commit, and go on", func(t *testing.T) {
@@ -75,7 +80,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil)
 
 		eventLoop := EventLoop{
-			out:      &out,
+			log:      logging.NewWithoutTime(&out),
 			reader:   reader,
 			importer: importer,
 		}
@@ -104,7 +109,7 @@ func TestEventLoopExecute(t *testing.T) {
 			importer.On("execute", expectedStartDatetime, expectedEndDatetime, expectedYear).Return(nil).Once()
 
 			eventLoop := EventLoop{
-				out:      out,
+				log:      logging.NewWithoutTime(out),
 				reader:   reader,
 				importer: importer,
 			}
@@ -131,7 +136,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer := NewMockImporterInterface(t)
 
 		eventLoop := EventLoop{
-			out:      &out,
+			log:      logging.NewWithoutTime(&out),
 			reader:   reader,
 			importer: importer,
 		}
@@ -161,7 +166,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer := NewMockImporterInterface(t)
 
 		eventLoop := EventLoop{
-			out:      &out,
+			log:      logging.NewWithoutTime(&out),
 			reader:   reader,
 			importer: importer,
 		}
@@ -193,7 +198,7 @@ func TestEventLoopExecute(t *testing.T) {
 		importer := NewMockImporterInterface(t)
 
 		eventLoop := EventLoop{
-			out:      &out,
+			log:      logging.NewWithoutTime(&out),
 			reader:   reader,
 			importer: importer,
 		}
@@ -203,7 +208,10 @@ func TestEventLoopExecute(t *testing.T) {
 		importer.AssertNotCalled(t, "execute")
 
 		assert.Equal(t, breakLoopError, err)
-		assert.Contains(t, out.String(), "Zero start time, skip event "+events.SecondaryDbLoadedEventName+"\n")
+		assert.Contains(t, out.String(),
+			`{"level":"INFO","msg":"event without a start time skipped","event":"`+events.SecondaryDbLoadedEventName+`","year":2030}`+"\n",
+		)
+		assert.NotContains(t, out.String(), `"msg":"event received"`)
 		reader.AssertExpectations(t)
 		importer.AssertExpectations(t)
 	})
@@ -213,7 +221,7 @@ func TestEventLoopExecute(t *testing.T) {
 func TestGetDatetimeRangeFromEvent(t *testing.T) {
 	var out bytes.Buffer
 	eventLoop := EventLoop{
-		out:      &out,
+		log:      logging.NewWithoutTime(&out),
 		reader:   nil,
 		importer: nil,
 	}

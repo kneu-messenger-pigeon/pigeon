@@ -1,5 +1,6 @@
 // Package supervisor runs the components of a service, which were services of their own before,
-// in one process, and starts each line they write with the name of its component.
+// in one process. The service gives each component its logger, with the name of the component as
+// its "component" attribute.
 package supervisor
 
 import (

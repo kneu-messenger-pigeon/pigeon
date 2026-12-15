@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/joho/godotenv"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/services/score-storage/writer"
+	"log/slog"
 	"os"
 	"strconv"
 	"time"
@@ -14,6 +16,8 @@ type Config struct {
 	redisDsn      string
 	listenAddress string
 	writer        writer.Config
+	// logLevel is the lowest level of the records the service writes: LOG_LEVEL, all of them by default.
+	logLevel slog.Level
 }
 
 func loadConfig(envFilename string) (Config, error) {
@@ -34,7 +38,13 @@ func loadConfig(envFilename string) (Config, error) {
 		kafkaAttempts = 0 // kafka-go makes 3 attempts
 	}
 
+	logLevel, err := logging.ParseLevel(os.Getenv("LOG_LEVEL"))
+	if err != nil {
+		return Config{}, err
+	}
+
 	config := Config{
+		logLevel:      logLevel,
 		redisDsn:      os.Getenv("REDIS_DSN"),
 		listenAddress: os.Getenv("LISTEN"),
 		writer: writer.Config{

@@ -9,6 +9,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
@@ -194,7 +195,7 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 		expectedEventOutboxId := addOutboxEntry(t, redisClient)
 		notExistsLessonOutboxId := addOutboxEntry(t, redisClient)
 
-		scoresChangesFeedWriter := NewScoresChangesFeedWriter(out, writer, lessonExistChecker, redisClient)
+		scoresChangesFeedWriter := NewScoresChangesFeedWriter(logging.NewWithoutTime(out), writer, lessonExistChecker, redisClient)
 		scoresChangesFeedWriter.checkInterval = time.Millisecond * 10
 
 		executeDone := make(chan struct{})
@@ -310,7 +311,7 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 		writer := mocks.NewWriterInterface(t)
 		redisClient := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
 		outboxId := addOutboxEntry(t, redisClient)
-		scoresChangesFeedWriter := NewScoresChangesFeedWriter(out, writer, lessonExistChecker, redisClient)
+		scoresChangesFeedWriter := NewScoresChangesFeedWriter(logging.NewWithoutTime(out), writer, lessonExistChecker, redisClient)
 		scoresChangesFeedWriter.checkInterval = time.Millisecond * 300
 
 		expectedEventMessage := func(message kafka.Message) bool {
@@ -335,7 +336,7 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 		<-ctx.Done()
 
 		assert.Equal(t, []*queuedEvent{{ScoreChangedEvent: expectedEvent, outboxId: outboxId}}, savedQueue)
-		assert.Contains(t, out.String(), "Failed to push score changes events: expected error")
+		assert.Equal(t, `{"level":"ERROR","msg":"score changes write failed","changes":1,"error":"expected error"}`+"\n", out.String())
 		// not written: kept in the outbox
 		assert.Equal(t, []string{outboxId}, outboxIds(t, redisClient))
 	})
@@ -347,13 +348,17 @@ func TestScoresChangesFeedWriter(t *testing.T) {
 		redisClient := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
 		out := &bytes.Buffer{}
 
-		scoresChangesFeedWriter := NewScoresChangesFeedWriter(out, writer, nil, redisClient)
+		scoresChangesFeedWriter := NewScoresChangesFeedWriter(logging.NewWithoutTime(out), writer, nil, redisClient)
 		scoresChangesFeedWriter.readyQueue.append(&queuedEvent{outboxId: "1-1"})
 		redisServer.Close()
 
 		scoresChangesFeedWriter.writeEvents()
 
-		assert.Contains(t, out.String(), "Failed to delete 1 written score changes from the outbox: ")
+		assert.Regexp(t,
+			`^\{"level":"DEBUG","msg":"score changes written","changes":1\}\n`+
+				`\{"level":"WARN","msg":"written score changes not deleted from the outbox","changes":1,"error":"[^"]+"\}\n$`,
+			out.String(),
+		)
 		// written to Kafka: not written again by this process
 		assert.Empty(t, scoresChangesFeedWriter.readyQueue.queue)
 	})
@@ -375,7 +380,7 @@ func TestScoresChangesFeedWriterCheckWaiting(t *testing.T) {
 	lessonExistChecker.On("Exists", 0, uint8(0), uint(0), uint(2)).Return(true)
 	lessonExistChecker.On("Exists", 0, uint8(0), uint(0), uint(3)).Return(false)
 
-	feedWriter := NewScoresChangesFeedWriter(&bytes.Buffer{}, nil, lessonExistChecker, nil)
+	feedWriter := NewScoresChangesFeedWriter(logging.NewWithoutTime(&bytes.Buffer{}), nil, lessonExistChecker, nil)
 	feedWriter.waitingQueue.queue = []*queuedEvent{timedOut, stillWaiting, lessonCreated}
 
 	feedWriter.checkWaiting()
@@ -417,7 +422,7 @@ func TestScoresChangesFeedWriterRestore(t *testing.T) {
 		lessonExistChecker.On("Exists", 2028, uint8(1), uint(234), uint(151)).Return(false)
 
 		// the process that wrote the changes is killed before it writes them to the feed
-		crashed := NewScoresChangesFeedWriter(&bytes.Buffer{}, nil, lessonExistChecker, redisClient)
+		crashed := NewScoresChangesFeedWriter(logging.NewWithoutTime(&bytes.Buffer{}), nil, lessonExistChecker, redisClient)
 		scoreWriter := &ScoreWriter{scoresChangesFeedWriter: crashed}
 		scoreWriter.setRedis(redisClient)
 
@@ -433,7 +438,7 @@ func TestScoresChangesFeedWriterRestore(t *testing.T) {
 		assert.NoError(t, scoreWriter.write(&edited))
 
 		out := &bytes.Buffer{}
-		restarted := NewScoresChangesFeedWriter(out, nil, lessonExistChecker, redisClient)
+		restarted := NewScoresChangesFeedWriter(logging.NewWithoutTime(out), nil, lessonExistChecker, redisClient)
 		assert.NoError(t, restarted.restore(context.Background()))
 
 		ids := outboxIds(t, redisClient)
@@ -463,7 +468,7 @@ func TestScoresChangesFeedWriterRestore(t *testing.T) {
 				outboxId: ids[2],
 			},
 		}, restarted.waitingQueue.queue)
-		assert.Equal(t, "Restored 3 score changes from the outbox\n", out.String())
+		assert.Equal(t, `{"level":"INFO","msg":"score changes restored from the outbox","changes":3}`+"\n", out.String())
 	})
 
 	t.Run("read in parts", func(t *testing.T) {
@@ -484,7 +489,7 @@ func TestScoresChangesFeedWriterRestore(t *testing.T) {
 			}, `[""]`))
 		}
 
-		feedWriter := NewScoresChangesFeedWriter(&bytes.Buffer{}, nil, lessonExistChecker, redisClient)
+		feedWriter := NewScoresChangesFeedWriter(logging.NewWithoutTime(&bytes.Buffer{}), nil, lessonExistChecker, redisClient)
 		assert.NoError(t, feedWriter.restore(context.Background()))
 
 		var restoredIds []string
@@ -512,18 +517,19 @@ func TestScoresChangesFeedWriterRestore(t *testing.T) {
 		}
 
 		out := &bytes.Buffer{}
-		feedWriter := NewScoresChangesFeedWriter(out, nil, nil, redisClient)
+		feedWriter := NewScoresChangesFeedWriter(logging.NewWithoutTime(out), nil, nil, redisClient)
 		assert.NoError(t, feedWriter.restore(context.Background()))
 
 		assert.Empty(t, feedWriter.readyQueue.queue)
 		assert.Empty(t, feedWriter.waitingQueue.queue)
 		assert.Empty(t, outboxIds(t, redisClient))
 		output := out.String()
-		assert.Contains(t, output, "Drop outbox entry "+badIds[0]+" (unexpected end of JSON input): ")
-		assert.Contains(t, output, "Drop outbox entry "+badIds[1]+" (unexpected end of JSON input): ")
-		assert.Contains(t, output, "Drop outbox entry "+badIds[2]+" (2 stored values for 1 halves): ")
-		assert.Contains(t, output, "Drop outbox entry "+badIds[3]+" (no half changed): ")
-		assert.NotContains(t, output, "Restored")
+		dropped := `{"level":"WARN","msg":"outbox entry dropped","entry_id":"`
+		assert.Contains(t, output, dropped+badIds[0]+`","error":"unexpected end of JSON input","values":{"event":"{","stored":"[\"\"]"}}`+"\n")
+		assert.Contains(t, output, dropped+badIds[1]+`","error":"unexpected end of JSON input","values":{`)
+		assert.Contains(t, output, dropped+badIds[2]+`","error":"2 stored values for 1 halves","values":{`)
+		assert.Contains(t, output, dropped+badIds[3]+`","error":"no half changed","values":{`)
+		assert.NotContains(t, output, "restored")
 	})
 
 	t.Run("outbox cannot be read", func(t *testing.T) {
@@ -531,7 +537,7 @@ func TestScoresChangesFeedWriterRestore(t *testing.T) {
 		redisClient := redis.NewClient(&redis.Options{Addr: redisServer.Addr()})
 		redisServer.Close()
 
-		err := NewScoresChangesFeedWriter(&bytes.Buffer{}, nil, nil, redisClient).restore(context.Background())
+		err := NewScoresChangesFeedWriter(logging.NewWithoutTime(&bytes.Buffer{}), nil, nil, redisClient).restore(context.Background())
 
 		assert.ErrorContains(t, err, "failed to read the outbox of the scores changes feed: ")
 	})

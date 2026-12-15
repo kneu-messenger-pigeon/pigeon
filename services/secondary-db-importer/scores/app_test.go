@@ -6,6 +6,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -60,10 +61,10 @@ func TestRun(t *testing.T) {
 	metaEventsWriter := mocks.NewWriterInterface(t)
 	metaEventsWriter.On("WriteMessages", mock.Anything, withKey(events.SecondaryDbScoreProcessedEventName)).Return(nil).Once()
 
-	err = Run(ctx, &out, db, reader, rawScoresWriter, metaEventsWriter, 3)
+	err = Run(ctx, logging.NewWithoutTime(&out), db, reader, rawScoresWriter, metaEventsWriter, 3)
 
 	assert.ErrorIs(t, err, io.EOF)
 	assert.NoError(t, dbMock.ExpectationsWereMet())
-	assert.Contains(t, out.String(), "Run 3 workers")
-	assert.Contains(t, out.String(), "imported 1 scores as 1 events")
+	assert.Contains(t, out.String(), `{"level":"DEBUG","msg":"workers started","workers":3}`+"\n")
+	assert.Contains(t, out.String(), `"scores":1,"events":1,"took":"`)
 }

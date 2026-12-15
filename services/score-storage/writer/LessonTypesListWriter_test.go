@@ -1,7 +1,6 @@
 package writer
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"github.com/go-redis/redismock/v9"
@@ -12,7 +11,6 @@ import (
 
 func TestLessonTypesListWriter(t *testing.T) {
 	t.Run("accept new list, save into redis and call Redis background save", func(t *testing.T) {
-		out := &bytes.Buffer{}
 		event := events.LessonTypesList{
 			Year: 2031,
 			List: []events.LessonType{
@@ -32,9 +30,7 @@ func TestLessonTypesListWriter(t *testing.T) {
 		redisMock.ExpectGetSet("lessonTypes", expectedString).RedisNil()
 		redisMock.ExpectBgSave().SetVal("OK")
 
-		lessonTypesListWriter := LessonTypesListWriter{
-			out: out,
-		}
+		lessonTypesListWriter := LessonTypesListWriter{}
 
 		lessonTypesListWriter.setRedis(redis)
 		err := lessonTypesListWriter.write(&event)
@@ -47,8 +43,6 @@ func TestLessonTypesListWriter(t *testing.T) {
 	})
 
 	t.Run("accept new list which equal to stored in Redis", func(t *testing.T) {
-		out := &bytes.Buffer{}
-
 		event := events.LessonTypesList{
 			Year: 2031,
 			List: []events.LessonType{
@@ -67,9 +61,7 @@ func TestLessonTypesListWriter(t *testing.T) {
 
 		redisMock.ExpectGetSet("lessonTypes", expectedString).SetVal(string(expectedString))
 
-		lessonTypesListWriter := LessonTypesListWriter{
-			out: out,
-		}
+		lessonTypesListWriter := LessonTypesListWriter{}
 
 		lessonTypesListWriter.setRedis(redis)
 		err := lessonTypesListWriter.write(&event)
@@ -83,7 +75,6 @@ func TestLessonTypesListWriter(t *testing.T) {
 
 	t.Run("error on write key", func(t *testing.T) {
 		expectedError := errors.New("expected error")
-		out := &bytes.Buffer{}
 
 		event := events.LessonTypesList{
 			Year: 2031,
@@ -102,9 +93,7 @@ func TestLessonTypesListWriter(t *testing.T) {
 		redisMock.MatchExpectationsInOrder(true)
 		redisMock.ExpectGetSet("lessonTypes", expectedString).SetErr(expectedError)
 
-		lessonTypesListWriter := LessonTypesListWriter{
-			out: out,
-		}
+		lessonTypesListWriter := LessonTypesListWriter{}
 
 		lessonTypesListWriter.setRedis(redis)
 		actualErr := lessonTypesListWriter.write(&event)
@@ -117,7 +106,7 @@ func TestLessonTypesListWriter(t *testing.T) {
 
 	t.Run("error on BgScan", func(t *testing.T) {
 		expectedError := errors.New("expected error")
-		out := &bytes.Buffer{}
+
 		event := events.LessonTypesList{
 			Year: 2031,
 			List: []events.LessonType{
@@ -137,9 +126,7 @@ func TestLessonTypesListWriter(t *testing.T) {
 		redisMock.ExpectGetSet("lessonTypes", expectedString).SetVal("")
 		redisMock.ExpectBgSave().SetErr(expectedError)
 
-		lessonTypesListWriter := LessonTypesListWriter{
-			out: out,
-		}
+		lessonTypesListWriter := LessonTypesListWriter{}
 
 		lessonTypesListWriter.setRedis(redis)
 		actualErr := lessonTypesListWriter.write(&event)

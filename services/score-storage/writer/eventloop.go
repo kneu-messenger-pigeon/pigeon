@@ -2,7 +2,6 @@ package writer
 
 import (
 	"context"
-	"io"
 	"runtime"
 	"sync"
 )
@@ -10,7 +9,6 @@ import (
 const ConnectorPoolSize = 6
 
 type EventLoop struct {
-	out                     io.Writer
 	connectorsPool          [ConnectorPoolSize]ConnectorInterface
 	scoresChangesFeedWriter ScoresChangesFeedWriterInterface
 }

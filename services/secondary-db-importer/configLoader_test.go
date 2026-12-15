@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/services/secondary-db-importer/watcher"
 	"github.com/stretchr/testify/assert"
+	"log/slog"
 	"os"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 var envNames = []string{
 	"DEKANAT_DB_DRIVER_NAME", "SECONDARY_DEKANAT_DB_DSN", "KAFKA_HOST", "KAFKA_TIMEOUT", "KAFKA_ATTEMPTS",
 	"WORKER_POOL_SIZE", "STORAGE_FILE", "PAUSE_AFTER_SUCCESS", "PAUSE_AFTER_ERROR", "ERROR_COUNT_TO_BREAK",
+	"LOG_LEVEL",
 }
 
 var expectedConfig = Config{
@@ -27,6 +29,7 @@ var expectedConfig = Config{
 		PauseAfterError:   time.Hour,
 		ErrorCountToBreak: 5,
 	},
+	logLevel: slog.LevelDebug,
 }
 
 var expectedEnv = map[string]string{
@@ -117,7 +120,26 @@ func TestLoadConfig(t *testing.T) {
 				PauseAfterError:   time.Minute,
 				ErrorCountToBreak: 3,
 			},
+			logLevel: slog.LevelDebug,
 		}, config)
+	})
+
+	t.Run("LOG_LEVEL", func(t *testing.T) {
+		unsetEnv(t, envNames...)
+		t.Setenv("SECONDARY_DEKANAT_DB_DSN", "dummy")
+		t.Setenv("KAFKA_HOST", "dummy")
+		t.Setenv("LOG_LEVEL", "WARN")
+
+		config, err := loadConfig("")
+
+		assert.NoError(t, err)
+		assert.Equal(t, slog.LevelWarn, config.logLevel)
+
+		t.Setenv("LOG_LEVEL", "verbose")
+		config, err = loadConfig("")
+
+		assert.EqualError(t, err, `LOG_LEVEL "verbose": expected debug, info, warn or error`)
+		assert.Equal(t, Config{}, config)
 	})
 
 	t.Run("InvalidNumbersGiveDefaults", func(t *testing.T) {

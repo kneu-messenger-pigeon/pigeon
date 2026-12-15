@@ -7,6 +7,7 @@ import (
 	"errors"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"testing"
@@ -39,14 +40,18 @@ func TestSendSecondaryDbLoadedEvent(t *testing.T) {
 
 		eventbus := MetaEventbus{
 			writer: writer,
-			out:    out,
+			log:    logging.NewWithoutTime(out),
 		}
 		err := eventbus.sendSecondaryDbLoadedEvent(currentDatetime, previousDatetime, currentDatetime.Year())
 
 		assert.NoErrorf(t, err, "Not expect for error")
 		writer.AssertNumberOfCalls(t, "WriteMessages", 1)
 
-		assert.Contains(t, out.String(), "send SecondaryDbLoadedEvent")
+		assert.Equal(t,
+			`{"level":"INFO","msg":"event sent","event":"`+events.SecondaryDbLoadedEventName+`",`+
+				`"from":"`+previousDatetime.Format(time.RFC3339Nano)+`","to":"`+currentDatetime.Format(time.RFC3339Nano)+`","year":2023}`+"\n",
+			out.String(),
+		)
 	})
 
 	t.Run("Empty previous datetime send", func(t *testing.T) {
@@ -68,29 +73,32 @@ func TestSendSecondaryDbLoadedEvent(t *testing.T) {
 
 		eventbus := MetaEventbus{
 			writer: writer,
-			out:    out,
+			log:    logging.NewWithoutTime(out),
 		}
 		err := eventbus.sendSecondaryDbLoadedEvent(currentDatetime, time.Time{}, currentDatetime.Year())
 
 		assert.NoErrorf(t, err, "Not expect for error")
 		writer.AssertNumberOfCalls(t, "WriteMessages", 1)
 
-		assert.Contains(t, out.String(), "send SecondaryDbLoadedEvent")
+		from := time.Date(currentDatetime.Year(), 8, 1, 0, 0, 0, 0, currentDatetime.Location())
+		assert.Contains(t, out.String(), `"from":"`+from.Format(time.RFC3339Nano)+`"`)
 	})
 
 	t.Run("Failed send", func(t *testing.T) {
 		writer := mocks.NewWriterInterface(t)
 		writer.On("WriteMessages", context.Background(), expectedMessage).Return(expectedError)
 
+		out := &bytes.Buffer{}
 		eventbus := MetaEventbus{
 			writer: writer,
-			out:    &bytes.Buffer{},
+			log:    logging.NewWithoutTime(out),
 		}
 		err := eventbus.sendSecondaryDbLoadedEvent(currentDatetime, previousDatetime, currentDatetime.Year())
 
 		assert.Errorf(t, err, "Expect for error")
 		assert.Equal(t, expectedError, err, "Got unexpected error")
 		writer.AssertNumberOfCalls(t, "WriteMessages", 1)
+		assert.Empty(t, out.String(), "the check that fails logs the error")
 	})
 }
 
@@ -114,7 +122,7 @@ func TestSendCurrentYearEvent(t *testing.T) {
 		out := &bytes.Buffer{}
 		eventbus := MetaEventbus{
 			writer: writer,
-			out:    out,
+			log:    logging.NewWithoutTime(out),
 		}
 
 		err := eventbus.sendCurrentYearEvent(expectedYear)
@@ -122,7 +130,7 @@ func TestSendCurrentYearEvent(t *testing.T) {
 		assert.NoErrorf(t, err, "Not expect for error")
 		writer.AssertNumberOfCalls(t, "WriteMessages", 1)
 
-		assert.Contains(t, out.String(), "send sendCurrentYearEvent")
+		assert.Equal(t, `{"level":"INFO","msg":"event sent","event":"`+events.CurrentYearEventName+`","year":2050}`+"\n", out.String())
 	})
 
 	t.Run("Failed send", func(t *testing.T) {
@@ -132,13 +140,13 @@ func TestSendCurrentYearEvent(t *testing.T) {
 		out := &bytes.Buffer{}
 		eventbus := MetaEventbus{
 			writer: writer,
-			out:    out,
+			log:    logging.NewWithoutTime(out),
 		}
 		err := eventbus.sendCurrentYearEvent(expectedYear)
 
 		assert.Errorf(t, err, "Expect for error")
 		assert.Equal(t, expectedError, err, "Got unexpected error")
 		writer.AssertNumberOfCalls(t, "WriteMessages", 1)
-		assert.Contains(t, out.String(), "send sendCurrentYearEvent")
+		assert.Empty(t, out.String(), "the check that fails logs the error")
 	})
 }
