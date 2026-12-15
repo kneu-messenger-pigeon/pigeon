@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"testing"
 	"time"
@@ -82,26 +81,10 @@ func TestNewWithoutTime(t *testing.T) {
 }
 
 // writerWithLogger has a logger of its own, as the output of a component of the supervisor.
-type writerWithLogger struct {
-	io.Writer
-	logger *slog.Logger
-}
-
-func (w writerWithLogger) Logger() *slog.Logger {
-	return w.logger
-}
-
 func TestFromWriter(t *testing.T) {
-	t.Run("the writer's own logger", func(t *testing.T) {
-		own := NewWithoutTime(&bytes.Buffer{})
-		assert.Same(t, own, FromWriter(writerWithLogger{Writer: &bytes.Buffer{}, logger: own}))
-	})
+	out := &bytes.Buffer{}
 
-	t.Run("a new logger of any other writer, of all the levels", func(t *testing.T) {
-		out := &bytes.Buffer{}
+	FromWriter(out).Debug("retry")
 
-		FromWriter(out).Debug("retry")
-
-		assert.Contains(t, out.String(), `"level":"DEBUG","msg":"retry"}`+"\n")
-	})
+	assert.Contains(t, out.String(), `"level":"DEBUG","msg":"retry"}`+"\n")
 }

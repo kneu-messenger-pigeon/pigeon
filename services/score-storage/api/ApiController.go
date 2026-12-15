@@ -3,13 +3,11 @@ package api
 import (
 	"github.com/gin-gonic/gin"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/scoreapi"
-	"io"
 	"net/http"
 	"strconv"
 )
 
 type ApiController struct {
-	out     io.Writer
 	storage StorageInterface
 }
 

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
-	"io"
+	"log/slog"
 	"time"
 )
 
@@ -23,7 +23,7 @@ type Config struct {
 // Watcher polls the secondary Dekanat DB and sends CurrentYearEvent and SecondaryDbLoadedEvent
 // to the meta events topic when a new copy of the DB is loaded.
 type Watcher struct {
-	out      io.Writer
+	log      *slog.Logger
 	config   Config
 	db       *sql.DB
 	storage  *filestorage.Storage
@@ -31,7 +31,7 @@ type Watcher struct {
 }
 
 // New checks that the storage file can be read and makes the watcher.
-func New(out io.Writer, config Config, db *sql.DB, metaEventsWriter events.WriterInterface) (*Watcher, error) {
+func New(log *slog.Logger, config Config, db *sql.DB, metaEventsWriter events.WriterInterface) (*Watcher, error) {
 	storage := &filestorage.Storage{
 		File: config.StorageFile,
 	}
@@ -42,12 +42,12 @@ func New(out io.Writer, config Config, db *sql.DB, metaEventsWriter events.Write
 	}
 
 	return &Watcher{
-		out:     out,
+		log:     log,
 		config:  config,
 		db:      db,
 		storage: storage,
 		eventbus: &MetaEventbus{
-			out:    out,
+			log:    log,
 			writer: metaEventsWriter,
 		},
 	}, nil
@@ -55,7 +55,7 @@ func New(out io.Writer, config Config, db *sql.DB, metaEventsWriter events.Write
 
 // Run checks the DB until ctx is done (it then returns nil) or until too many checks in a row failed.
 func (watcher *Watcher) Run(ctx context.Context) error {
-	return runMainLoop(ctx, watcher.config, watcher.out, func() error {
+	return runMainLoop(ctx, watcher.config, watcher.log, func() error {
 		return checkDekanatDb(watcher.db, watcher.storage, watcher.eventbus)
 	})
 }

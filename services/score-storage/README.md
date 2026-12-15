@@ -19,8 +19,12 @@ change, in the same atomic step, to the outbox: the Redis stream `scores_changes
 is deleted once its event is in `scores-changes-feed`. On start the writer queues the changes the
 outbox still holds, before it reads Kafka: those the process had not written to the feed when it
 stopped, even when it was killed, and those still waiting for their lesson. A crash between the write
-to Kafka and the delete repeats a notification; it no longer loses one. Each line of the output starts with the name of its
-component: `[writer]`, `[api]` or `[supervisor]`.
+to Kafka and the delete repeats a notification; it no longer loses one.
+
+Each record is a line of JSON on stdout (`pkg/logging`); those of the writer have
+`"component":"writer"`, those of the supervisor `"module":"supervisor"`. A failed write of the feed is
+an ERROR record (the changes stay queued and the next tick writes them), each write of it a DEBUG one.
+The API writes no records.
 
 ## Stale score events
 
@@ -71,4 +75,5 @@ before the writer joins its consumer group.
 | `KAFKA_HOST` | | required |
 | `KAFKA_TIMEOUT` | `10` | seconds |
 | `KAFKA_ATTEMPTS` | `0`: kafka-go makes 3 | |
+| `LOG_LEVEL` | all the levels | `debug`, `info`, `warn` or `error`: the lowest level written |
 | `VICTORIA_METRICS_HOST` | `victoria-metrics:8428` | the metrics are pushed as `instance="score-storage"` |

@@ -3,13 +3,14 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/supervisor"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	"github.com/kneu-messenger-pigeon/pigeon/services/score-storage/api"
 	"github.com/kneu-messenger-pigeon/pigeon/services/score-storage/writer"
 	"github.com/redis/go-redis/v9"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 )
@@ -46,25 +47,26 @@ func runApp(ctx context.Context, out io.Writer) error {
 	redisClient := redis.NewClient(redisOptions)
 	defer redisClient.Close()
 
-	logs := supervisor.NewOutput(out)
-	apiOut := logs.Prefixed("api")
+	log := logging.New(out, config.logLevel)
+	// the writer fails at its start without Redis; the API answers each request with the error
 	if err = redisClient.Ping(ctx).Err(); err != nil {
-		_, _ = fmt.Fprintf(apiOut, "Failed to connect to Redis: %s\n", err)
+		log.Warn("redis ping failed", "error", err)
 	}
 
-	return supervisor.Run(ctx, logs.Logger(), []supervisor.Component{
+	return supervisor.Run(ctx, log, []supervisor.Component{
 		{Name: "writer", Run: func(ctx context.Context) error {
-			return writer.Run(ctx, logs.Prefixed("writer"), config.writer, redisClient)
+			return writer.Run(ctx, log.With("component", "writer"), config.writer, redisClient)
 		}},
 		{Name: "api", Run: func(ctx context.Context) error {
-			return api.Serve(ctx, apiOut, listener, redisClient)
+			return api.Serve(ctx, listener, redisClient)
 		}},
 	})
 }
 
+// handleExitError logs the error that runApp returned, as a record of its own, and returns the exit code.
 func handleExitError(errStream io.Writer, err error) int {
 	if err != nil {
-		_, _ = fmt.Fprintln(errStream, err)
+		logging.New(errStream, slog.LevelDebug).Error("service failed", "error", err)
 		return ExitCodeMainError
 	}
 

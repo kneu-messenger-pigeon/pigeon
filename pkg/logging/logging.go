@@ -54,12 +54,7 @@ func ParseLevel(value string) (slog.Level, error) {
 	return level, nil
 }
 
-// FromWriter returns the logger of code that is still given an io.Writer to log to: the writer's own logger,
-// when it has a Logger method, else New(w) of all the levels. The output of a component of the supervisor has
-// one: it starts its lines with the name of the component, which a JSON line must not start with.
+// FromWriter returns the logger, of all the levels, of code that is still given an io.Writer to log to.
 func FromWriter(w io.Writer) *slog.Logger {
-	if withLogger, ok := w.(interface{ Logger() *slog.Logger }); ok {
-		return withLogger.Logger()
-	}
 	return New(w, slog.LevelDebug)
 }

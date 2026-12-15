@@ -5,13 +5,12 @@ import (
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
-	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 )
 
 type EventLoop struct {
-	out          io.Writer
+	log          *slog.Logger
 	metaEventbus MetaEventbusInterface
 	reader       events.ReaderInterface
 	importer     ImporterInterface
@@ -20,7 +19,7 @@ type EventLoop struct {
 func (eventLoop EventLoop) execute(ctx context.Context) error {
 	consumer := kafkaconsumer.Consumer{
 		Name:     fmt.Sprintf("%T", eventLoop),
-		Log:      logging.FromWriter(eventLoop.out),
+		Log:      eventLoop.log,
 		Reader:   eventLoop.reader,
 		Handlers: map[string]kafkaconsumer.Handler{events.SecondaryDbLessonProcessedEventName: eventLoop.handle},
 	}
@@ -36,10 +35,9 @@ func (eventLoop EventLoop) handle(m kafka.Message) error {
 	if err := kafkaconsumer.DecodeJSON(m, &event); err != nil {
 		return err
 	}
-	fmt.Fprintf(
-		eventLoop.out, "Receive %s %s - %s\n", string(m.Key),
-		event.PreviousSecondaryDatabaseDatetime.Format(dateFormat),
-		event.CurrentSecondaryDatabaseDatetime.Format(dateFormat),
+	eventLoop.log.Info(
+		"event received", "event", events.GetEventName(m.Key),
+		"from", event.PreviousSecondaryDatabaseDatetime, "to", event.CurrentSecondaryDatabaseDatetime, "year", event.Year,
 	)
 
 	err := eventLoop.importer.execute(
@@ -47,24 +45,12 @@ func (eventLoop EventLoop) handle(m kafka.Message) error {
 		event.Year,
 	)
 
-	// Loki takes the level from the text: only a failed import may say "error".
-	errText := ""
-	if err != nil {
-		errText = fmt.Sprintf(", error: %v", err)
-	}
-	fmt.Fprintf(
-		eventLoop.out, "Finish processing %s %s - %s%s \n", string(m.Key),
-		event.PreviousSecondaryDatabaseDatetime.Format(dateFormat),
-		event.CurrentSecondaryDatabaseDatetime.Format(dateFormat),
-		errText,
-	)
-
 	if err == nil {
 		err = eventLoop.metaEventbus.sendSecondaryDbScoreProcessedEvent(event)
 	}
-	// Loki takes the level from the text: the line of a failure, which the consumer logs, is not this one.
+	// the consumer logs a failure, with what it does with the event
 	if err == nil {
-		fmt.Fprintf(eventLoop.out, "Message %s processed \n", string(m.Key))
+		eventLoop.log.Info("event processed", "event", events.GetEventName(m.Key))
 	}
 	return err
 }

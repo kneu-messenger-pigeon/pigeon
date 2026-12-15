@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"github.com/gin-gonic/gin"
@@ -15,7 +14,6 @@ import (
 
 func TestGetStudentDisciplines(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		out := &bytes.Buffer{}
 
 		expectedResults := scoreapi.DisciplineScoreResults{
 			scoreapi.DisciplineScoreResult{
@@ -52,7 +50,7 @@ func TestGetStudentDisciplines(t *testing.T) {
 		expectedBody, err := json.Marshal(expectedResults)
 		assert.NoError(t, err)
 
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines", nil)
@@ -63,14 +61,13 @@ func TestGetStudentDisciplines(t *testing.T) {
 	})
 
 	t.Run("Storage_error", func(t *testing.T) {
-		out := &bytes.Buffer{}
 		expectedError := errors.New("expected error")
 
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScoreResultsByStudentId", 23).
 			Return(scoreapi.DisciplineScoreResults{}, expectedError)
 
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines", nil)
@@ -85,10 +82,9 @@ func TestGetStudentDisciplines(t *testing.T) {
 	})
 
 	t.Run("wrong student id ", func(t *testing.T) {
-		out := &bytes.Buffer{}
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/-99/disciplines", nil)
@@ -105,7 +101,6 @@ func TestGetStudentDisciplines(t *testing.T) {
 
 func TestGetStudentDiscipline(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		out := &bytes.Buffer{}
 		expectedResult := scoreapi.DisciplineScoreResult{
 			Discipline: scoreapi.Discipline{
 				Id:   199,
@@ -142,7 +137,7 @@ func TestGetStudentDiscipline(t *testing.T) {
 		expectedBody, err := json.Marshal(expectedResult)
 		assert.NoError(t, err)
 
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199", nil)
@@ -153,7 +148,6 @@ func TestGetStudentDiscipline(t *testing.T) {
 	})
 
 	t.Run("not_exist_discipline", func(t *testing.T) {
-		out := &bytes.Buffer{}
 		expectedResult := scoreapi.DisciplineScoreResult{
 			Discipline: scoreapi.Discipline{
 				Id:   0,
@@ -164,7 +158,7 @@ func TestGetStudentDiscipline(t *testing.T) {
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScoreResultByStudentId", 23, 199).Return(expectedResult, nil)
 
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199", nil)
@@ -179,13 +173,12 @@ func TestGetStudentDiscipline(t *testing.T) {
 	})
 
 	t.Run("storage_error", func(t *testing.T) {
-		out := &bytes.Buffer{}
 		expectedError := errors.New("expected error")
 
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScoreResultByStudentId", 23, 199).Return(scoreapi.DisciplineScoreResult{}, expectedError)
 
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199", nil)
@@ -200,10 +193,9 @@ func TestGetStudentDiscipline(t *testing.T) {
 	})
 
 	t.Run("wrong student id ", func(t *testing.T) {
-		out := &bytes.Buffer{}
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/-99/disciplines/199", nil)
@@ -218,10 +210,9 @@ func TestGetStudentDiscipline(t *testing.T) {
 	})
 
 	t.Run("wrong discipline id ", func(t *testing.T) {
-		out := &bytes.Buffer{}
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/650/disciplines/0", nil)
@@ -238,7 +229,6 @@ func TestGetStudentDiscipline(t *testing.T) {
 
 func TestGetStudentDisciplineScore(t *testing.T) {
 	t.Run("success", func(t *testing.T) {
-		out := &bytes.Buffer{}
 		expectedResult := scoreapi.DisciplineScore{
 			Discipline: scoreapi.Discipline{
 				Id:   199,
@@ -266,7 +256,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 		expectedBody, err := json.Marshal(expectedResult)
 		assert.NoError(t, err)
 
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199/scores/245", nil)
@@ -277,7 +267,6 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 	})
 
 	t.Run("not_exist_discipline", func(t *testing.T) {
-		out := &bytes.Buffer{}
 		expectedResult := scoreapi.DisciplineScore{
 			Discipline: scoreapi.Discipline{
 				Id:   0,
@@ -288,7 +277,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScore", 23, 199, 245).Return(expectedResult, nil)
 
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199/scores/245", nil)
@@ -303,7 +292,6 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 	})
 
 	t.Run("not_exist_lesson", func(t *testing.T) {
-		out := &bytes.Buffer{}
 		expectedResult := scoreapi.DisciplineScore{
 			Discipline: scoreapi.Discipline{
 				Id:   199,
@@ -320,7 +308,7 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScore", 23, 199, 245).Return(expectedResult, nil)
 
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199/scores/245", nil)
@@ -335,13 +323,12 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 	})
 
 	t.Run("storage_error", func(t *testing.T) {
-		out := &bytes.Buffer{}
 		expectedError := errors.New("expected error")
 
 		storage := NewMockStorageInterface(t)
 		storage.On("getDisciplineScore", 23, 199, 245).Return(scoreapi.DisciplineScore{}, expectedError)
 
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/23/disciplines/199/scores/245", nil)
@@ -356,10 +343,9 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 	})
 
 	t.Run("wrong student id ", func(t *testing.T) {
-		out := &bytes.Buffer{}
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/-99/disciplines/199/scores/245", nil)
@@ -374,10 +360,9 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 	})
 
 	t.Run("wrong discipline id ", func(t *testing.T) {
-		out := &bytes.Buffer{}
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/650/disciplines/0/scores/123", nil)
@@ -392,10 +377,9 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 	})
 
 	t.Run("wrong lesson id ", func(t *testing.T) {
-		out := &bytes.Buffer{}
 
 		storage := NewMockStorageInterface(t)
-		router := setupRouter(out, storage)
+		router := setupRouter(storage)
 
 		w := httptest.NewRecorder()
 		req, _ := http.NewRequest(http.MethodGet, "/v1/students/650/disciplines/445/scores/-3", nil)
@@ -411,11 +395,9 @@ func TestGetStudentDisciplineScore(t *testing.T) {
 }
 
 func TestPingRoute(t *testing.T) {
-	out := &bytes.Buffer{}
-
 	storage := NewMockStorageInterface(t)
 
-	router := setupRouter(out, storage)
+	router := setupRouter(storage)
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequest(http.MethodGet, "/healthcheck", nil)

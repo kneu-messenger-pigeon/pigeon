@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
-	"io"
+	"log/slog"
 )
 
 // ConsumerGroup of the meta events reader: keep it, the offsets committed in it say which events are processed.
@@ -16,14 +16,14 @@ const dateFormat = "2006-01-02 15:04:05"
 // of its date range to the raw lessons topic, then sends SecondaryDbLessonProcessedEvent,
 // until ctx is done. A failed import is retried.
 func Run(
-	ctx context.Context, out io.Writer, db *sql.DB, reader events.ReaderInterface,
+	ctx context.Context, log *slog.Logger, db *sql.DB, reader events.ReaderInterface,
 	rawLessonsWriter events.WriterInterface, metaEventsWriter events.WriterInterface,
 ) error {
 	return EventLoop{
-		out:    out,
+		log:    log,
 		reader: reader,
 		importer: &LessonsImporter{
-			out:            out,
+			log:            log,
 			db:             db,
 			writer:         rawLessonsWriter,
 			writeThreshold: 500,

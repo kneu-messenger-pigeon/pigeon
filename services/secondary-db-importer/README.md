@@ -19,8 +19,12 @@ An importer that fails to import an event imports it again, 1 second later, then
 after each failure up to 30 seconds, until it succeeds or the process stops: it logs each attempt,
 and counts it in `kafka_consumer_retries_total`. An event that does not decode is logged and
 skipped.
-Each line of the output starts with the name of its component: `[watcher]`, `[disciplines]`,
-`[lessons]`, `[scores]` or `[supervisor]`.
+Each record is a line of JSON on stdout (`pkg/logging`), with the component that writes it as its
+`component`: `watcher`, `disciplines`, `lessons` or `scores`; the records of the supervisor have
+`"module":"supervisor"` instead. The watcher writes a WARN record for each failed check and an ERROR
+one when `ERROR_COUNT_TO_BREAK` of them in a row stop it; an importer an INFO record for each event
+it receives and each import it finishes, a WARN one for an import that fails (the consumer then
+logs what it does with the event). DEBUG is each check of the watcher and each interval of scores.
 
 When a component stops, the others are stopped too and the process exits, for Docker to restart it.
 After a signal, or after a component stopped, the others get 30 seconds to stop. Exit codes:
@@ -49,6 +53,7 @@ Environment variables, or a `.env` file in the working directory (see [.env.exam
 | `PAUSE_AFTER_ERROR` | `60` seconds | watcher |
 | `ERROR_COUNT_TO_BREAK` | `3` | watcher |
 | `WORKER_POOL_SIZE` | `4` | scores |
+| `LOG_LEVEL` | all the levels; `debug`, `info`, `warn` or `error` is the lowest level written | all |
 | `VICTORIA_METRICS_HOST`, `VICTORIA_METRICS_INTERVAL` | `victoria-metrics:8428`, `10s` | metrics push |
 
 A connection to the DB idle for 5 minutes is closed. With `PAUSE_AFTER_SUCCESS` longer than that,

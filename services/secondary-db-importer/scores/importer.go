@@ -4,16 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 	"sync"
 	"time"
 )
 
 type ScoresImporter struct {
-	out            io.Writer
+	log            *slog.Logger
 	db             *sql.DB
 	writer         events.WriterInterface
 	chunkInterval  time.Duration
@@ -49,11 +48,6 @@ func (importer *ScoresImporter) execute(startDatetime time.Time, endDatetime tim
 		return
 	}
 
-	fmt.Fprintf(
-		importer.out, "Start score. Daterange %s - %s. \n",
-		startDatetime.Format(dateFormat), endDatetime.Format(dateFormat),
-	)
-
 	startedAt := time.Now()
 
 	importer.year = year
@@ -66,16 +60,10 @@ func (importer *ScoresImporter) execute(startDatetime time.Time, endDatetime tim
 
 	err = <-importer.queueError
 
-	// Loki takes the level from the text: only a failed import may say "error".
-	errText := ""
-	if err != nil {
-		errText = fmt.Sprintf(", error: %v", err)
+	// a failed interval has its record, and the consumer logs what it does with the error
+	if err == nil {
+		importer.log.Info("import finished", "took", time.Since(startedAt).Round(time.Millisecond).String())
 	}
-	fmt.Fprintf(
-		importer.out, "Score import done%s. Finished in %v \n",
-		errText, time.Since(startedAt),
-	)
-
 	return
 }
 
@@ -97,7 +85,7 @@ func (importer *ScoresImporter) prepareImportTaskQueue(startDatetime time.Time, 
 		}
 		chunkEndDatetime = chunkStartDatetime.Add(-time.Second)
 	}
-	fmt.Fprintf(importer.out, "Prepared %d import tasks \n", taskCount)
+	importer.log.Debug("intervals queued", "intervals", taskCount)
 
 	close(importer.queue)
 }
@@ -126,7 +114,7 @@ func (importer *ScoresImporter) runWorkerPool() {
 		close(importer.queueError)
 	}()
 
-	fmt.Fprintf(importer.out, "Run %d workers\n", importer.workerPoolSize)
+	importer.log.Debug("workers started", "workers", importer.workerPoolSize)
 	for i := 0; i < importer.workerPoolSize; i++ {
 		go worker()
 	}
@@ -147,17 +135,15 @@ func (importer *ScoresImporter) executeImportTask(task ImportTask) (err error) {
 		}
 		return err == nil
 	}
+	log := importer.log.With("from", task.startDatetime, "to", task.endDatetime)
 	rows, err := importer.db.Query(ScoreQuery, task.startDatetime.Format(dateFormat), task.endDatetime.Format(dateFormat))
 	if err != nil {
-		fmt.Fprintf(importer.out, "Score query error %s \n", err.Error())
+		log.Warn("interval failed", "error", err)
 		return
 	}
 	defer rows.Close()
 
-	fmt.Fprintf(
-		importer.out, "Start import scores for interval %s - %s \n",
-		task.startDatetime.Format(dateFormat), task.endDatetime.Format(dateFormat),
-	)
+	log.Debug("importing interval")
 	syncedAt := time.Now()
 	message := kafka.Message{
 		Key: []byte(events.ScoreEventName),
@@ -203,17 +189,12 @@ func (importer *ScoresImporter) executeImportTask(task ImportTask) (err error) {
 	writeMessages(importer.writeThreshold)
 	addMessage(folder.Flush())
 	writeMessages(0)
-	// Loki takes the level from the text: only a failed import may say "error".
-	errText := ""
+	took := time.Since(syncedAt).Round(time.Millisecond).String()
 	if err != nil {
-		errText = fmt.Sprintf(", error: %v", err)
+		log.Warn("interval failed", "scores", i, "events", eventCount, "took", took, "error", err)
+	} else {
+		log.Debug("interval imported", "scores", i, "events", eventCount, "took", took)
 	}
-	fmt.Fprintf(
-		importer.out,
-		"Finish import scores for interval %s - %s: imported %d scores as %d events in %d ms%s. \n",
-		task.startDatetime.Format(dateFormat), task.endDatetime.Format(dateFormat),
-		i, eventCount, int(time.Since(syncedAt).Milliseconds()), errText,
-	)
 
 	return
 }

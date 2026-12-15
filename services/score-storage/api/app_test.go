@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/redis/go-redis/v9"
@@ -26,7 +25,7 @@ func TestServe(t *testing.T) {
 
 		served := make(chan error, 1)
 		go func() {
-			served <- Serve(ctx, &bytes.Buffer{}, listener, redisClient)
+			served <- Serve(ctx, listener, redisClient)
 		}()
 
 		response, err := http.Get("http://" + listener.Addr().String() + "/healthcheck")
@@ -53,7 +52,7 @@ func TestServe(t *testing.T) {
 		assert.NoError(t, err)
 		_ = listener.Close()
 
-		err = Serve(context.Background(), &bytes.Buffer{}, listener, redisClient)
+		err = Serve(context.Background(), listener, redisClient)
 
 		assert.ErrorIs(t, err, net.ErrClosed)
 	})

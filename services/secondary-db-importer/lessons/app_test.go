@@ -7,6 +7,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -62,9 +63,9 @@ func TestRun(t *testing.T) {
 	metaEventsWriter.On("WriteMessages", mock.Anything, withKey(events.LessonTypesListName)).Return(nil).Once()
 	metaEventsWriter.On("WriteMessages", mock.Anything, withKey(events.SecondaryDbLessonProcessedEventName)).Return(nil).Once()
 
-	err = Run(ctx, &out, db, reader, rawLessonsWriter, metaEventsWriter)
+	err = Run(ctx, logging.NewWithoutTime(&out), db, reader, rawLessonsWriter, metaEventsWriter)
 
 	assert.ErrorIs(t, err, io.EOF)
 	assert.NoError(t, dbMock.ExpectationsWereMet())
-	assert.Contains(t, out.String(), "Send 1 lessons")
+	assert.Contains(t, out.String(), `{"level":"INFO","msg":"import finished","lessons":1,"took":"`)
 }

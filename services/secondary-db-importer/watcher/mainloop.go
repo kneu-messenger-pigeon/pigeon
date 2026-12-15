@@ -3,8 +3,7 @@ package watcher
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
+	"log/slog"
 	"time"
 )
 
@@ -12,7 +11,8 @@ var BreakLoopError = errors.New("break loop")
 var TooManyError = errors.New("too many error")
 
 // runMainLoop runs the iterations, pausing between them, until ctx is done (checked during the pauses).
-func runMainLoop(ctx context.Context, config Config, out io.Writer, iterationExecutor func() error) error {
+// A failed iteration is a WARN record, until ErrorCountToBreak of them in a row stop the loop (ERROR).
+func runMainLoop(ctx context.Context, config Config, log *slog.Logger, iterationExecutor func() error) error {
 	var err error
 	errorCount := 0
 	var pause time.Duration
@@ -26,32 +26,27 @@ func runMainLoop(ctx context.Context, config Config, out io.Writer, iterationExe
 		pause = config.PauseAfterSuccess
 		if err != nil {
 			pause = config.PauseAfterError
-			fmt.Fprintln(out, getCurrentDatetime()+" "+err.Error())
-
 			errorCount++
 			if errorCount >= config.ErrorCountToBreak {
-				fmt.Fprintln(out, "Too many mistakes: "+err.Error())
+				log.Error("too many failed checks in a row, stop", "failures", errorCount, "error", err)
 				err = TooManyError
 				break
 			}
+			log.Warn("check failed, retry", "failures", errorCount, "retry_in", pause.String(), "error", err)
 
 		} else {
-			fmt.Fprintln(out, getCurrentDatetime()+" iteration done success")
+			log.Debug("check done", "next_in", pause.String())
 			errorCount = 0
 		}
 
 		select {
 		case <-time.After(pause): // nothing
 		case <-ctx.Done():
-			fmt.Fprintln(out, "cancelled")
+			log.Info("stopped")
 			return nil
 		}
 
 	}
 
 	return err
-}
-
-func getCurrentDatetime() string {
-	return time.Now().Format("2006-01-02 15:04:05")
 }

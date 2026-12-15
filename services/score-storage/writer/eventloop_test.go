@@ -1,7 +1,6 @@
 package writer
 
 import (
-	"bytes"
 	"context"
 	"github.com/stretchr/testify/assert"
 	"sync"
@@ -57,7 +56,6 @@ func TestEventLoopExecute(t *testing.T) {
 		scoresChangesFeedWriter.On("execute", ctx).Return().Once()
 
 		eventloop := EventLoop{
-			out:                     &bytes.Buffer{},
 			connectorsPool:          connectorPool,
 			scoresChangesFeedWriter: scoresChangesFeedWriter,
 		}

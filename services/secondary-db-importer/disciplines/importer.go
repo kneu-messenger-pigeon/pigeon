@@ -4,10 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 	"strings"
 	"time"
 )
@@ -19,13 +18,14 @@ type ImporterInterface interface {
 }
 
 type Importer struct {
-	out            io.Writer
+	log            *slog.Logger
 	db             *sql.DB
 	writer         events.WriterInterface
 	writeThreshold int
 }
 
 func (importer Importer) execute(startDatetime time.Time, endDatetime time.Time, year int) (err error) {
+	startedAt := time.Now()
 	if err = importer.db.Ping(); err != nil {
 		return
 	}
@@ -48,7 +48,6 @@ func (importer Importer) execute(startDatetime time.Time, endDatetime time.Time,
 		if len(messages) != 0 && len(messages) >= threshold {
 			nextErr = importer.writer.WriteMessages(context.Background(), messages...)
 			messages = []kafka.Message{}
-			fmt.Fprintf(importer.out, ".")
 			if err == nil && nextErr != nil {
 				err = nextErr
 			}
@@ -58,7 +57,6 @@ func (importer Importer) execute(startDatetime time.Time, endDatetime time.Time,
 
 	var event events.DisciplineEvent
 	i := 0
-	fmt.Fprintf(importer.out, "Start import: ")
 	for rows.Next() && writeMessages(importer.writeThreshold) {
 		i++
 		err = rows.Scan(&event.Id, &event.Name)
@@ -74,12 +72,13 @@ func (importer Importer) execute(startDatetime time.Time, endDatetime time.Time,
 	}
 	writeMessages(0)
 
-	// Loki takes the level from the text: only a failed import may say "error".
-	errText := ""
+	took := time.Since(startedAt).Round(time.Millisecond).String()
 	if err != nil {
-		errText = fmt.Sprintf(", error: %v", err)
+		// the consumer logs what it does with the error: this record tells how far the import went
+		importer.log.Warn("import failed", "disciplines", i, "took", took, "error", err)
+	} else {
+		importer.log.Info("import finished", "disciplines", i, "took", took)
 	}
-	fmt.Fprintf(importer.out, " finished. Send %d disciplines%s \n", i, errText)
 
 	return
 }

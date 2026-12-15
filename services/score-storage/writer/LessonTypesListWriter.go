@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/redis/go-redis/v9"
-	"io"
 )
 
 type LessonTypesListWriter struct {
-	out   io.Writer
 	redis redis.UniversalClient
 }
 

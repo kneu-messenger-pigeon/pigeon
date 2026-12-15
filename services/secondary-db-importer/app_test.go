@@ -52,8 +52,12 @@ func TestRunApp(t *testing.T) {
 		err := runApp(ctx, &out)
 
 		assert.NoError(t, err)
-		assert.Regexp(t, regexp.MustCompile(`(?m)^\[watcher\] [0-9: -]+ Failed to get DB state: `), out.String())
-		assert.Contains(t, out.String(), "[watcher] cancelled\n")
+		assert.Regexp(t,
+			`(?m)^\{"time":"[^"]+","level":"WARN","msg":"check failed, retry","component":"watcher","failures":1,`+
+				`"retry_in":"1h0m0s","error":"Failed to get DB state: `,
+			out.String(),
+		)
+		assert.Regexp(t, `(?m)^\{"time":"[^"]+","level":"INFO","msg":"stopped","component":"watcher"\}$`, out.String())
 		assert.Equal(t, "secondary-db-importer", victoriametricsinit.LastInstance)
 	})
 
@@ -89,7 +93,7 @@ func TestRunApp(t *testing.T) {
 				out.String(),
 			)
 		}
-		assert.Contains(t, out.String(), "[watcher] cancelled\n")
+		assert.Regexp(t, `(?m)^\{"time":"[^"]+","level":"INFO","msg":"stopped","component":"watcher"\}$`, out.String())
 	})
 	t.Run("storage file is a directory", func(t *testing.T) {
 		unsetEnv(t, envNames...)
@@ -181,7 +185,10 @@ func TestHandleExitError(t *testing.T) {
 		if testCase.err == nil {
 			assert.Empty(t, out.String())
 		} else {
-			assert.Equal(t, testCase.err.Error()+"\n", out.String())
+			assert.Regexp(t,
+				`^\{"time":"[^"]+","level":"ERROR","msg":"service failed","error":"`+regexp.QuoteMeta(testCase.err.Error())+`"\}\n$`,
+				out.String(),
+			)
 		}
 	}
 }

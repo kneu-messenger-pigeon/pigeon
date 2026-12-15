@@ -7,6 +7,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -55,9 +56,9 @@ func TestRun(t *testing.T) {
 			discipline == events.DisciplineEvent{Discipline: events.Discipline{Id: 10, Name: "name"}, Year: event.Year}
 	})).Return(nil).Once()
 
-	err = Run(ctx, &out, db, reader, writer)
+	err = Run(ctx, logging.NewWithoutTime(&out), db, reader, writer)
 
 	assert.ErrorIs(t, err, io.EOF)
 	assert.NoError(t, dbMock.ExpectationsWereMet())
-	assert.Contains(t, out.String(), "Send 1 disciplines")
+	assert.Contains(t, out.String(), `{"level":"INFO","msg":"import finished","disciplines":1,"took":"`)
 }
