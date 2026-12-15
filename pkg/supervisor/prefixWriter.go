@@ -3,7 +3,10 @@ package supervisor
 import (
 	"bytes"
 	"io"
+	"log/slog"
 	"sync"
+
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 )
 
 // Output is the process's stdout, shared by the components. The mutex keeps each
@@ -20,14 +23,22 @@ func NewOutput(out io.Writer) *Output {
 }
 
 // Prefixed returns the writer of a component: it starts each line with "[name] ".
+// Its Logger method gives the logger of the component, for logging.FromWriter.
 func (o *Output) Prefixed(name string) io.Writer {
-	return &prefixWriter{shared: o, prefix: []byte("[" + name + "] ")}
+	return &prefixWriter{shared: o, name: name, prefix: []byte("[" + name + "] ")}
 }
 
 // prefixWriter starts each line a component writes with its name.
 type prefixWriter struct {
 	shared *Output
+	name   string
 	prefix []byte
+}
+
+// Logger returns a logger of the component: it writes JSON lines with no prefix, the name of the component
+// being their "component", and ends an unfinished line of another component as Write does.
+func (w *prefixWriter) Logger() *slog.Logger {
+	return logging.New(&prefixWriter{shared: w.shared}).With("component", w.name)
 }
 
 func (w *prefixWriter) Write(p []byte) (int, error) {

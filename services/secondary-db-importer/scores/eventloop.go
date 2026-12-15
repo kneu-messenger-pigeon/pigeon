@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"io"
 )
@@ -19,7 +20,7 @@ type EventLoop struct {
 func (eventLoop EventLoop) execute(ctx context.Context) error {
 	consumer := kafkaconsumer.Consumer{
 		Name:     fmt.Sprintf("%T", eventLoop),
-		Out:      eventLoop.out,
+		Log:      logging.FromWriter(eventLoop.out),
 		Reader:   eventLoop.reader,
 		Handlers: map[string]kafkaconsumer.Handler{events.SecondaryDbLessonProcessedEventName: eventLoop.handle},
 	}

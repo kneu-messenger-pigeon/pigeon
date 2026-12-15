@@ -8,6 +8,7 @@ import (
 
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/redis/go-redis/v9"
 	"github.com/segmentio/kafka-go"
 )
@@ -42,7 +43,7 @@ func (connector *KafkaToRedisConnector) execute(ctx context.Context, wg *sync.Wa
 
 	consumer := kafkaconsumer.Consumer{
 		Name:   fmt.Sprintf("%T", connector.writer),
-		Out:    connector.out,
+		Log:    logging.FromWriter(connector.out),
 		Reader: connector.reader,
 		Handlers: map[string]kafkaconsumer.Handler{expectedMessageKey: func(message kafka.Message) error {
 			return writeEvent(message, connector.writer.getExpectedEventType(), connector.writer)

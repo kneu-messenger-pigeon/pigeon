@@ -7,6 +7,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"io"
 	"time"
@@ -41,7 +42,7 @@ func (watcher *CurrentYearWatcher) Execute(ctx context.Context) {
 
 	consumer := kafkaconsumer.Consumer{
 		Name:        "Year watcher",
-		Out:         watcher.out,
+		Log:         logging.FromWriter(watcher.out),
 		Reader:      watcher.reader,
 		Handlers:    map[string]kafkaconsumer.Handler{events.SecondaryDbLoadedEventName: watcher.handle},
 		CommitEvery: 1,

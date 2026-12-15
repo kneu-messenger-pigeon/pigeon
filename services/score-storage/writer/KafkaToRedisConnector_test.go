@@ -71,7 +71,7 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		assert.Contains(t, out.String(), "*writer.MockWriterInterface Commit 2 messages \n")
+		assert.Contains(t, out.String(), `"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"*writer.MockWriterInterface","messages":2}`+"\n")
 		assert.NotContains(t, out.String(), "err")
 	})
 
@@ -125,7 +125,7 @@ func TestKafkaToRedisConnector(t *testing.T) {
 		connector.execute(ctx, &wg)
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
-		assert.Contains(t, out.String(), "*writer.MockWriterInterface error: commit 1 messages: expected error \n")
+		assert.Contains(t, out.String(), `"level":"ERROR","msg":"commit failed","module":"kafkaconsumer","consumer":"*writer.MockWriterInterface","messages":1,"key":"`+string(message.Key)+`","error":"expected error"}`+"\n")
 	})
 
 	t.Run("Emulate write error", func(t *testing.T) {
@@ -217,9 +217,9 @@ func TestKafkaToRedisConnector(t *testing.T) {
 			connector.execute(ctx, &wg)
 
 			assert.Equal(t, (1+2+4)*time.Second, time.Since(start))
-			assert.Contains(t, out.String(), "*writer.MockWriterInterface error: connection refused; attempt 3 of DisciplineEvent /0/10 failed, retry in 4s \n")
-			assert.Contains(t, out.String(), "*writer.MockWriterInterface handled DisciplineEvent /0/10 at attempt 4 \n")
-			assert.Contains(t, out.String(), "*writer.MockWriterInterface Commit 2 messages \n")
+			assert.Contains(t, out.String(), `"level":"WARN","msg":"message failed, retry","module":"kafkaconsumer","consumer":"*writer.MockWriterInterface","event":"DisciplineEvent","topic":"","partition":0,"offset":10,"attempt":3,"retry_in":"4s","error":"connection refused"}`+"\n")
+			assert.Contains(t, out.String(), `"level":"INFO","msg":"message handled after retries","module":"kafkaconsumer","consumer":"*writer.MockWriterInterface","event":"DisciplineEvent","topic":"","partition":0,"offset":10,"attempt":4}`+"\n")
+			assert.Contains(t, out.String(), `"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"*writer.MockWriterInterface","messages":2}`+"\n")
 		})
 		assert.NoError(t, redisMock.ExpectationsWereMet())
 	})
@@ -251,8 +251,8 @@ func TestKafkaToRedisConnector(t *testing.T) {
 
 		assert.NoError(t, redisMock.ExpectationsWereMet())
 		writer.AssertNotCalled(t, "write")
-		assert.Contains(t, out.String(), "*writer.MockWriterInterface skip DisciplineEvent /0/0, error: decode DisciplineEvent: invalid character")
-		assert.Contains(t, out.String(), "*writer.MockWriterInterface Commit 1 messages \n")
+		assert.Contains(t, out.String(), `"level":"ERROR","msg":"message skipped","module":"kafkaconsumer","consumer":"*writer.MockWriterInterface","event":"DisciplineEvent","topic":"","partition":0,"offset":0,"error":"decode DisciplineEvent: invalid character`)
+		assert.Contains(t, out.String(), `"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"*writer.MockWriterInterface","messages":1,"key":"DisciplineEvent"}`+"\n")
 	})
 
 	t.Run("Emulate writer init error", func(t *testing.T) {

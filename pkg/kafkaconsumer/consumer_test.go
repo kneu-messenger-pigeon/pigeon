@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/VictoriaMetrics/metrics"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 )
@@ -111,7 +113,7 @@ func newTestConsumer(reader *fakeReader, out *bytes.Buffer, handled *[]int64, ha
 	}
 	return &Consumer{
 		Name:     "test",
-		Out:      out,
+		Log:      logging.NewWithoutTime(out),
 		Reader:   reader,
 		Handlers: map[string]Handler{"Event": handler, "OtherEvent": handler},
 	}, ctx
@@ -133,7 +135,11 @@ func TestConsumerRun(t *testing.T) {
 		assert.Len(t, reader.commits, 2)
 		assert.Equal(t, []int64{1, 2}, offsets(reader.commits[0]))
 		assert.Equal(t, []int64{3}, offsets(reader.commits[1]))
-		assert.Equal(t, "test Commit 2 messages \ntest Commit 1 messages \n", out.String())
+		assert.Equal(t,
+			`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":2}`+"\n"+
+				`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event"}`+"\n",
+			out.String(),
+		)
 	})
 
 	t.Run("keeps a batch whose commit failed, to commit it with the next one", func(t *testing.T) {
@@ -150,7 +156,11 @@ func TestConsumerRun(t *testing.T) {
 
 		assert.Len(t, reader.commits, 1)
 		assert.Equal(t, []int64{1, 2, 3}, offsets(reader.commits[0]))
-		assert.Equal(t, "test error: commit 2 messages: commit failed \ntest Commit 3 messages \n", out.String())
+		assert.Equal(t,
+			`{"level":"ERROR","msg":"commit failed","module":"kafkaconsumer","consumer":"test","messages":2,"error":"commit failed"}`+"\n"+
+				`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":3}`+"\n",
+			out.String(),
+		)
 	})
 
 	t.Run("handles by the event name of the key, and commits other events unhandled", func(t *testing.T) {
@@ -178,7 +188,11 @@ func TestConsumerRun(t *testing.T) {
 		assert.NoError(t, consumer.Run(ctx))
 
 		assert.Len(t, reader.commits, 2)
-		assert.Equal(t, "test Commit Event-1 message \ntest Commit Event-2 message \n", out.String())
+		assert.Equal(t,
+			`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event-1"}`+"\n"+
+				`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event-2"}`+"\n",
+			out.String(),
+		)
 	})
 
 	t.Run("commits a batch at the end of its interval", func(t *testing.T) {
@@ -197,7 +211,8 @@ func TestConsumerRun(t *testing.T) {
 			assert.Len(t, reader.commits, 2)
 			assert.Equal(t, []int64{1}, offsets(reader.commits[0]))
 			assert.Equal(t, []int64{2}, offsets(reader.commits[1]))
-			assert.Equal(t, "test Commit 1 messages \ntest Commit 1 messages \n", out.String())
+			committed := `{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event"}` + "\n"
+			assert.Equal(t, committed+committed, out.String())
 		})
 	})
 
@@ -235,7 +250,11 @@ func TestConsumerRun(t *testing.T) {
 		assert.Equal(t, []string{"fetch", "before commit", "fetch", "before commit", "commit", "fetch"}, reader.calls)
 		assert.Len(t, reader.commits, 1)
 		assert.Equal(t, []int64{1, 2}, offsets(reader.commits[0]))
-		assert.Equal(t, "test error: commit Event message: save failed \ntest Commit 2 messages \n", out.String())
+		assert.Equal(t,
+			`{"level":"ERROR","msg":"commit failed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event","error":"save failed"}`+"\n"+
+				`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":2}`+"\n",
+			out.String(),
+		)
 	})
 
 	t.Run("logs an error of a fetch, and fetches again", func(t *testing.T) {
@@ -247,7 +266,11 @@ func TestConsumerRun(t *testing.T) {
 		assert.NoError(t, consumer.Run(ctx))
 
 		assert.Equal(t, []int64{1}, handled)
-		assert.Equal(t, "test error: fetch failed \ntest Commit Event message \n", out.String())
+		assert.Equal(t,
+			`{"level":"ERROR","msg":"fetch failed","module":"kafkaconsumer","consumer":"test","error":"fetch failed"}`+"\n"+
+				`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event"}`+"\n",
+			out.String(),
+		)
 	})
 
 	t.Run("returns when the reader is closed", func(t *testing.T) {
@@ -290,17 +313,17 @@ func TestConsumerRun(t *testing.T) {
 
 			lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
 			assert.Len(t, lines, 9)
+			position := `,"event":"Event","topic":"test_topic","partition":1,"offset":1`
 			assert.Equal(t,
-				"retrying consumer error: redis is down; attempt 1 of Event test_topic/1/1 failed, retry in 1s ",
+				`{"level":"WARN","msg":"message failed, retry","module":"kafkaconsumer","consumer":"retrying consumer"`+position+`,"attempt":1,"retry_in":"1s","error":"redis is down"}`,
 				lines[0],
 			)
 			assert.Equal(t,
-				"retrying consumer error: redis is down; attempt 7 of Event test_topic/1/1 failed, retry in 30s ",
+				`{"level":"WARN","msg":"message failed, retry","module":"kafkaconsumer","consumer":"retrying consumer"`+position+`,"attempt":7,"retry_in":"30s","error":"redis is down"}`,
 				lines[6],
 			)
-			// Loki takes the level from the text: the success lines must not say "err"
-			assert.Equal(t, "retrying consumer handled Event test_topic/1/1 at attempt 8 ", lines[7])
-			assert.Equal(t, "retrying consumer Commit 2 messages ", lines[8])
+			assert.Equal(t, `{"level":"INFO","msg":"message handled after retries","module":"kafkaconsumer","consumer":"retrying consumer"`+position+`,"attempt":8}`, lines[7])
+			assert.Equal(t, `{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"retrying consumer","messages":2}`, lines[8])
 		})
 	})
 
@@ -325,7 +348,10 @@ func TestConsumerRun(t *testing.T) {
 			assert.Equal(t, []int64{1}, offsets(reader.commits[0]))
 			// not with the done ctx: with one of its own, which commitTimeout bounds
 			assert.Equal(t, []time.Time{time.Now().Add(commitTimeout)}, reader.commitDeadlines)
-			assert.Contains(t, out.String(), "attempt 4 of Event test_topic/1/2 failed, retry in 8s \ntest Commit 1 messages \n")
+			assert.Contains(t, out.String(),
+				`"offset":2,"attempt":4,"retry_in":"8s","error":"redis is down"}`+"\n"+
+					`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event"}`+"\n",
+			)
 		})
 	})
 
@@ -336,7 +362,7 @@ func TestConsumerRun(t *testing.T) {
 		}{
 			"logs the error": {
 				err:      errors.New("redis is down"),
-				expected: "test error: redis is down; attempt 1 of Event test_topic/1/1 failed, retry after the restart \n",
+				expected: `{"level":"WARN","msg":"message failed, retry after the restart","module":"kafkaconsumer","consumer":"test","event":"Event","topic":"test_topic","partition":1,"offset":1,"attempt":1,"error":"redis is down"}` + "\n",
 			},
 			"but the cancel of the shutdown": {
 				err: context.Canceled,
@@ -382,7 +408,8 @@ func TestConsumerRun(t *testing.T) {
 		assert.Equal(t, uint64(1), skipped.Get())
 		assert.Zero(t, retries.Get())
 		assert.Equal(t,
-			"skipping consumer skip Event test_topic/1/1, error: lesson not found \nskipping consumer Commit 2 messages \n",
+			`{"level":"ERROR","msg":"message skipped","module":"kafkaconsumer","consumer":"skipping consumer","event":"Event","topic":"test_topic","partition":1,"offset":1,"error":"lesson not found"}`+"\n"+
+				`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"skipping consumer","messages":2}`+"\n",
 			out.String(),
 		)
 	})
@@ -404,7 +431,11 @@ func TestConsumerRun(t *testing.T) {
 
 			assert.Equal(t, 2*time.Second, time.Since(start))
 			assert.Equal(t, []int64{1}, offsets(reader.commits[0]))
-			assert.Equal(t, "test error: commit 1 messages: commit failed \ntest Commit 1 messages \n", out.String())
+			assert.Equal(t,
+				`{"level":"ERROR","msg":"commit failed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event","error":"commit failed"}`+"\n"+
+					`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event"}`+"\n",
+				out.String(),
+			)
 		})
 	})
 
@@ -420,13 +451,29 @@ func TestConsumerRun(t *testing.T) {
 
 			// the commit after the message, then the one when ctx is done
 			assert.Equal(t, 2*commitTimeout, time.Since(start))
-			assert.Equal(t,
-				"test error: commit Event message: context deadline exceeded \n"+
-					"test error: commit Event message: context deadline exceeded \n",
-				out.String(),
-			)
+			failed := `{"level":"ERROR","msg":"commit failed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event","error":"context deadline exceeded"}` + "\n"
+			assert.Equal(t, failed+failed, out.String())
 		})
 	})
+}
+
+func TestConsumerRunLogsToTheDefaultLogger(t *testing.T) {
+	out := &bytes.Buffer{}
+	defaultLogger := slog.Default()
+	slog.SetDefault(logging.NewWithoutTime(out))
+	defer slog.SetDefault(defaultLogger)
+
+	var handled []int64
+	reader := &fakeReader{steps: []fetchStep{message("Event", 1)}}
+	consumer, ctx := newTestConsumer(reader, &bytes.Buffer{}, &handled, nil)
+	consumer.Log = nil
+
+	assert.NoError(t, consumer.Run(ctx))
+
+	assert.Equal(t,
+		`{"level":"DEBUG","msg":"committed","module":"kafkaconsumer","consumer":"test","messages":1,"key":"Event"}`+"\n",
+		out.String(),
+	)
 }
 
 func TestConsumerClose(t *testing.T) {
