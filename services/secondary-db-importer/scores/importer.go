@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
 	"log/slog"
@@ -42,8 +43,12 @@ WHERE  REGDATE BETWEEN ? AND ?
   AND ID_T_PD_CMS IS NOT NULL
 ORDER BY ID_OBJ, XI_2, XI_4 ASC`
 
-func (importer *ScoresImporter) execute(startDatetime time.Time, endDatetime time.Time, year int) (err error) {
-	if err = importer.db.Ping(); err != nil {
+// execute imports the scores of the range, until ctx is done. It returns the error of the first interval that
+// fails, or ctx.Err() when ctx stops the import first.
+func (importer *ScoresImporter) execute(
+	ctx context.Context, startDatetime time.Time, endDatetime time.Time, year int,
+) (err error) {
+	if err = importer.db.PingContext(ctx); err != nil {
 		return
 	}
 
@@ -51,18 +56,24 @@ func (importer *ScoresImporter) execute(startDatetime time.Time, endDatetime tim
 
 	importer.year = year
 
-	// The first interval that fails cancels ctx with its error: the intervals left are not queued,
-	// and the workers end once the intervals they are importing are done.
-	ctx, stop := context.WithCancelCause(context.Background())
+	// The first interval that fails cancels importCtx with its error, and the end of ctx cancels it too:
+	// the intervals left are not queued, the queries and writes of the intervals being imported are
+	// cancelled, and the workers end.
+	importCtx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
 	importer.queue = make(chan ImportTask)
-	workers := importer.runWorkerPool(stop)
+	workers := importer.runWorkerPool(importCtx, stop)
 
-	importer.prepareImportTaskQueue(ctx, startDatetime, endDatetime)
+	importer.prepareImportTaskQueue(importCtx, startDatetime, endDatetime)
 	workers.Wait()
 
 	// a failed interval has its record, and the consumer logs what it does with the error
-	err = context.Cause(ctx)
+	err = context.Cause(importCtx)
+	if ctx.Err() != nil && errors.Is(err, context.Cause(ctx)) {
+		// stopped by ctx, not by an interval: the consumer takes ctx.Err() as no failure of the event,
+		// and leaves it to import again after the restart
+		err = ctx.Err()
+	}
 	if err == nil {
 		importer.log.Info("import finished", "took", time.Since(startedAt).Round(time.Millisecond).String())
 	}
@@ -89,7 +100,7 @@ func (importer *ScoresImporter) prepareImportTaskQueue(ctx context.Context, star
 		case importer.queue <- task:
 			taskCount++
 		case <-ctx.Done():
-			// an interval failed: the loop ends
+			// an interval failed, or the import is cancelled: the loop ends
 		}
 		chunkEndDatetime = chunkStartDatetime.Add(-time.Second)
 	}
@@ -98,14 +109,15 @@ func (importer *ScoresImporter) prepareImportTaskQueue(ctx context.Context, star
 	close(importer.queue)
 }
 
-// runWorkerPool starts the workers, which import the intervals of the queue until it is closed.
-// A worker that fails an interval stops the import with its error, and ends.
-func (importer *ScoresImporter) runWorkerPool(stop context.CancelCauseFunc) *sync.WaitGroup {
+// runWorkerPool starts the workers, which import the intervals of the queue, with ctx, until it is closed.
+// A worker that fails an interval stops the import with its error, and ends; once the import is stopped,
+// stop changes nothing.
+func (importer *ScoresImporter) runWorkerPool(ctx context.Context, stop context.CancelCauseFunc) *sync.WaitGroup {
 	waitGroup := &sync.WaitGroup{}
 	worker := func() {
 		defer waitGroup.Done()
 		for task := range importer.queue {
-			if err := importer.executeImportTask(task); err != nil {
+			if err := importer.executeImportTask(ctx, task); err != nil {
 				stop(err)
 				return
 			}
@@ -120,14 +132,18 @@ func (importer *ScoresImporter) runWorkerPool(stop context.CancelCauseFunc) *syn
 	return waitGroup
 }
 
-func (importer *ScoresImporter) executeImportTask(task ImportTask) (err error) {
+// executeImportTask imports the scores of an interval; ctx cancels its query and its writes.
+func (importer *ScoresImporter) executeImportTask(ctx context.Context, task ImportTask) (err error) {
 	var messages []kafka.Message
 	var nextErr error
 	writeMessages := func(threshold int) bool {
 		// A failed write stops the import, which is then retried for the whole range:
 		// do not try the writer again with the event that was still folding when the write failed.
+		// Nor write once the import is stopped: kafka-go sends the messages of a cancelled write all the same.
 		if nextErr == nil && len(messages) != 0 && len(messages) >= threshold {
-			nextErr = importer.writer.WriteMessages(context.Background(), messages...)
+			if nextErr = ctx.Err(); nextErr == nil {
+				nextErr = importer.writer.WriteMessages(ctx, messages...)
+			}
 			messages = []kafka.Message{}
 			if err == nil && nextErr != nil {
 				err = nextErr
@@ -136,9 +152,22 @@ func (importer *ScoresImporter) executeImportTask(task ImportTask) (err error) {
 		return err == nil
 	}
 	log := importer.log.With("from", task.startDatetime, "to", task.endDatetime)
-	rows, err := importer.db.Query(ScoreQuery, task.startDatetime.Format(dateFormat), task.endDatetime.Format(dateFormat))
+	// An interval that fails once the import is stopped, by an interval that failed before it or by the end of
+	// ctx, is cut, not failed: its error is that of its cancelled query or write, or one the import does not
+	// return.
+	logFailure := func(err error, attrs ...any) {
+		attrs = append(attrs, "error", err)
+		if ctx.Err() != nil {
+			log.Debug("interval cancelled", attrs...)
+		} else {
+			log.Warn("interval failed", attrs...)
+		}
+	}
+	rows, err := importer.db.QueryContext(
+		ctx, ScoreQuery, task.startDatetime.Format(dateFormat), task.endDatetime.Format(dateFormat),
+	)
 	if err != nil {
-		log.Warn("interval failed", "error", err)
+		logFailure(err)
 		return
 	}
 	defer rows.Close()
@@ -184,14 +213,15 @@ func (importer *ScoresImporter) executeImportTask(task ImportTask) (err error) {
 	}
 
 	// The last event has no next row to finish it, so flush it. After a read error it is written too,
-	// like the events finished before the error: it holds only rows that were read fine.
+	// like the events finished before the error: it holds only rows that were read fine. Unless the import
+	// is stopped: then nothing more is written.
 	// First write the batch that reached the threshold, so that the last event does not make it bigger.
 	writeMessages(importer.writeThreshold)
 	addMessage(folder.Flush())
 	writeMessages(0)
 	took := time.Since(syncedAt).Round(time.Millisecond).String()
 	if err != nil {
-		log.Warn("interval failed", "scores", i, "events", eventCount, "took", took, "error", err)
+		logFailure(err, "scores", i, "events", eventCount, "took", took)
 	} else {
 		log.Debug("interval imported", "scores", i, "events", eventCount, "took", took)
 	}

@@ -14,12 +14,12 @@ const ConsumerGroup = "secondary-db-scores-importer"
 const dateFormat = "2006-01-02 15:04:05"
 
 type ImporterInterface interface {
-	execute(startDatetime time.Time, endDatetime time.Time, year int) error
+	execute(ctx context.Context, startDatetime time.Time, endDatetime time.Time, year int) error
 }
 
 // Run imports, for each SecondaryDbLessonProcessedEvent, the scores of its date range to the raw scores topic
 // with workerPoolSize workers, then sends SecondaryDbScoreProcessedEvent, until ctx is done.
-// A failed import is retried.
+// A failed import is retried. The end of ctx stops an import, and its event is imported again after the restart.
 func Run(
 	ctx context.Context, log *slog.Logger, db *sql.DB, reader events.ReaderInterface,
 	rawScoresWriter events.WriterInterface, metaEventsWriter events.WriterInterface, workerPoolSize int,

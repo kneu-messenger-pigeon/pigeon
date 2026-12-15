@@ -86,11 +86,13 @@ func assertBatches(t *testing.T, expected [][]events.ScoreEvent, written [][]eve
 
 // executeWithin runs the import and fails the test if it does not return within 5 seconds:
 // a worker pool that deadlocks would otherwise hold the test until the timeout of go test.
-func executeWithin(t *testing.T, importer *ScoresImporter, startDatetime time.Time, endDatetime time.Time, year int) error {
+func executeWithin(
+	t *testing.T, ctx context.Context, importer *ScoresImporter, startDatetime time.Time, endDatetime time.Time, year int,
+) error {
 	t.Helper()
 	done := make(chan error, 1)
 	go func() {
-		done <- importer.execute(startDatetime, endDatetime, year)
+		done <- importer.execute(ctx, startDatetime, endDatetime, year)
 	}()
 	select {
 	case err := <-done:
@@ -99,6 +101,30 @@ func executeWithin(t *testing.T, importer *ScoresImporter, startDatetime time.Ti
 		t.Fatal("execute did not return within 5 seconds")
 		return nil
 	}
+}
+
+// signalQueryStart is the regexp query matcher of sqlmock, which also closes started once a query reaches the mock:
+// sqlmock then waits the delay of the expectation of the query, or the end of its context.
+func signalQueryStart(started chan<- struct{}) sqlmock.QueryMatcher {
+	var once sync.Once
+	return sqlmock.QueryMatcherFunc(func(expectedSQL, actualSQL string) error {
+		once.Do(func() { close(started) })
+		return sqlmock.QueryMatcherRegexp.Match(expectedSQL, actualSQL)
+	})
+}
+
+// records returns the log records of out with msg, decoded: the workers write theirs in any order.
+func records(t *testing.T, out string, msg string) []map[string]any {
+	t.Helper()
+	var found []map[string]any
+	for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
+		var record map[string]any
+		if assert.NoErrorf(t, json.Unmarshal([]byte(line), &record), "a record that is not JSON: %s", line) &&
+			record["msg"] == msg {
+			found = append(found, record)
+		}
+	}
+	return found
 }
 
 func TestImporterExecute(t *testing.T) {
@@ -230,7 +256,7 @@ func TestImporterExecute(t *testing.T) {
 				}
 
 				startedAt := time.Now()
-				err = importer.execute(startDatetime, endDatetime, year)
+				err = importer.execute(context.Background(), startDatetime, endDatetime, year)
 
 				assert.NoError(t, err)
 				err = dbMock.ExpectationsWereMet()
@@ -267,7 +293,7 @@ func TestImporterExecute(t *testing.T) {
 			chunkInterval:  time.Hour * 8,
 		}
 
-		err = importer.execute(startDatetime, endDatetime, year)
+		err = importer.execute(context.Background(), startDatetime, endDatetime, year)
 
 		assert.NoError(t, err)
 		err = dbMock.ExpectationsWereMet()
@@ -304,7 +330,7 @@ func TestImporterExecute(t *testing.T) {
 			chunkInterval:  time.Hour * 8,
 		}
 
-		err = importer.execute(startDatetime, endDatetime, year)
+		err = importer.execute(context.Background(), startDatetime, endDatetime, year)
 
 		assert.Error(t, err)
 		assert.Equal(t, expectedError, err)
@@ -354,7 +380,7 @@ func TestImporterExecute(t *testing.T) {
 		}
 
 		startedAt := time.Now()
-		err = importer.execute(startDatetime, endDatetime, year)
+		err = importer.execute(context.Background(), startDatetime, endDatetime, year)
 
 		assert.Error(t, err)
 		assert.ErrorIs(t, expectedError, err)
@@ -406,7 +432,7 @@ func TestImporterExecute(t *testing.T) {
 		}
 
 		startedAt := time.Now()
-		err = importer.execute(startDatetime, endDatetime, year)
+		err = importer.execute(context.Background(), startDatetime, endDatetime, year)
 
 		assert.ErrorContains(t, err, "converting NULL to uint is unsupported")
 		assert.Regexp(t, `\{"level":"WARN","msg":"interval failed","from":"[^"]+","to":"[^"]+","scores":\d+,"events":\d+,"took":"[^"]+","error":"[^\n]*converting NULL to uint is unsupported"\}\n`, scanOut.String())
@@ -457,7 +483,7 @@ func TestImporterExecute(t *testing.T) {
 		}
 
 		startedAt := time.Now()
-		err = importer.execute(startDatetime, endDatetime, year)
+		err = importer.execute(context.Background(), startDatetime, endDatetime, year)
 
 		assert.Error(t, err)
 		assert.Equal(t, expectedError, err)
@@ -493,7 +519,7 @@ func TestImporterExecute(t *testing.T) {
 			chunkInterval:  time.Hour * 8,
 		}
 
-		err = executeWithin(t, &importer, startDatetime, endDatetime, year)
+		err = executeWithin(t, context.Background(), &importer, startDatetime, endDatetime, year)
 
 		assert.Equal(t, expectedError, err)
 		err = dbMock.ExpectationsWereMet()
@@ -544,7 +570,7 @@ func TestImporterExecute(t *testing.T) {
 				}
 
 				goroutines := runtime.NumGoroutine()
-				err = executeWithin(t, &importer, startDatetime, endDatetime, year)
+				err = executeWithin(t, context.Background(), &importer, startDatetime, endDatetime, year)
 
 				assert.Equal(t, expectedError, err)
 				// the goroutines of the import end with it: wait a little for those on their way out
@@ -555,7 +581,11 @@ func TestImporterExecute(t *testing.T) {
 
 				err = dbMock.ExpectationsWereMet()
 				assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
-				assert.Equal(t, workers, strings.Count(failOut.String(), `"msg":"interval failed"`))
+				// the failure that stops the import is logged as one, and a worker that fails once the import is
+				// stopped as cut: the workers fail at once, in any order
+				failed := strings.Count(failOut.String(), `"msg":"interval failed"`)
+				assert.GreaterOrEqual(t, failed, 1, "the failure that stops the import")
+				assert.Equal(t, workers, failed+strings.Count(failOut.String(), `"msg":"interval cancelled"`))
 				assert.Contains(t, failOut.String(), `{"level":"DEBUG","msg":"intervals queued","intervals":3}`+"\n")
 				assert.NotContains(t, failOut.String(), `"msg":"import finished"`)
 			})
@@ -587,7 +617,7 @@ func TestImporterExecute(t *testing.T) {
 			chunkInterval:  time.Hour * 8,
 		}
 
-		err = executeWithin(t, &importer, startDatetime, endDatetime, year)
+		err = executeWithin(t, context.Background(), &importer, startDatetime, endDatetime, year)
 
 		assert.NoError(t, err)
 		err = dbMock.ExpectationsWereMet()
@@ -596,6 +626,170 @@ func TestImporterExecute(t *testing.T) {
 		queued := regexp.MustCompile(`\{"level":"DEBUG","msg":"intervals queued",.*\n`).FindString(countOut.String())
 		assert.Equal(t, `{"level":"DEBUG","msg":"intervals queued","intervals":130}`+"\n", queued)
 		assert.Contains(t, countOut.String(), `{"level":"INFO","msg":"import finished","took":"`)
+	})
+
+	t.Run("failed interval cancels the query of another", func(t *testing.T) {
+		// two workers take the two intervals: the query that reaches the DB first would run a minute, the other
+		// fails. The failure cancels the slow query, the import returns it at once, and the interval it cuts is no
+		// failure of its own
+		startDatetime = time.Date(2023, 3, 4, 0, 0, 0, 0, time.Local)
+		endDatetime = startDatetime.Add(time.Hour * 16)
+
+		db, dbMock, err := sqlmock.New()
+		if err != nil {
+			log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
+		}
+		// matched in order: the error is for the query that comes once the slow one has started
+		dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillDelayFor(time.Minute).WillReturnRows(scoreRows())
+		dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).
+			WillReturnError(expectedError)
+
+		var cancelOut syncBuffer
+		importer := ScoresImporter{
+			log:            logging.NewWithoutTime(&cancelOut),
+			db:             db,
+			writer:         mocks.NewWriterInterface(t),
+			writeThreshold: 3,
+			workerPoolSize: 2,
+			chunkInterval:  time.Hour * 8,
+		}
+
+		err = executeWithin(t, context.Background(), &importer, startDatetime, endDatetime, year)
+
+		assert.Equal(t, expectedError, err)
+		err = dbMock.ExpectationsWereMet()
+		assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
+
+		failed := records(t, cancelOut.String(), "interval failed")
+		cancelled := records(t, cancelOut.String(), "interval cancelled")
+		if assert.Len(t, failed, 1) && assert.Len(t, cancelled, 1) {
+			assert.Equal(t, "WARN", failed[0]["level"])
+			assert.Equal(t, expectedError.Error(), failed[0]["error"])
+			assert.Equal(t, "DEBUG", cancelled[0]["level"])
+			assert.Equal(t, sqlmock.ErrCancelled.Error(), cancelled[0]["error"])
+			// whichever worker had which interval, each has its record
+			interval := func(from time.Time, to time.Time) string {
+				return from.Format(time.RFC3339Nano) + " " + to.Format(time.RFC3339Nano)
+			}
+			logged := func(record map[string]any) string { return fmt.Sprint(record["from"], " ", record["to"]) }
+			assert.ElementsMatch(t,
+				[]string{
+					interval(startDatetime, endDatetime.Add(-time.Hour*8)),
+					interval(endDatetime.Add(-time.Hour*8+time.Second), endDatetime),
+				},
+				[]string{logged(failed[0]), logged(cancelled[0])},
+			)
+		}
+		assert.NotContains(t, cancelOut.String(), `"msg":"import finished"`)
+	})
+
+	t.Run("import cancelled during a query", func(t *testing.T) {
+		// 3 intervals for one worker, and ctx is done once the query of the first has started: the query is
+		// cancelled, the intervals left are not queued, and the import returns ctx.Err() at once, whatever the
+		// cause of the end of ctx: the consumer takes context.Canceled as no failure of the event
+		startDatetime = time.Date(2023, 3, 4, 0, 0, 0, 0, time.Local)
+		endDatetime = startDatetime.AddDate(0, 0, 1)
+
+		testCases := []struct {
+			name  string
+			cause error
+		}{
+			{name: "cancelled"},
+			{name: "cancelled with a cause", cause: errors.New("stopped by the test")},
+		}
+		for _, testCase := range testCases {
+			t.Run(testCase.name, func(t *testing.T) {
+				started := make(chan struct{})
+				db, dbMock, err := sqlmock.New(sqlmock.QueryMatcherOption(signalQueryStart(started)))
+				if err != nil {
+					log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
+				}
+				dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(
+					endDatetime.Add(-time.Hour*8+time.Second).Format(dateFormat), endDatetime.Format(dateFormat),
+				).WillDelayFor(time.Minute).WillReturnRows(scoreRows())
+
+				ctx, cancel := context.WithCancelCause(context.Background())
+				defer cancel(nil)
+				go func() {
+					<-started
+					cancel(testCase.cause)
+				}()
+
+				var cancelOut syncBuffer
+				importer := ScoresImporter{
+					log:            logging.NewWithoutTime(&cancelOut),
+					db:             db,
+					writer:         mocks.NewWriterInterface(t),
+					writeThreshold: 3,
+					workerPoolSize: 1,
+					chunkInterval:  time.Hour * 8,
+				}
+
+				err = executeWithin(t, ctx, &importer, startDatetime, endDatetime, year)
+
+				assert.Equal(t, context.Canceled, err)
+				err = dbMock.ExpectationsWereMet()
+				assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
+				assert.Contains(t, cancelOut.String(),
+					`{"level":"DEBUG","msg":"interval cancelled",`+
+						`"from":"`+endDatetime.Add(-time.Hour*8+time.Second).Format(time.RFC3339Nano)+`",`+
+						`"to":"`+endDatetime.Format(time.RFC3339Nano)+`","error":"`+sqlmock.ErrCancelled.Error()+`"}`+"\n",
+				)
+				assert.Contains(t, cancelOut.String(), `{"level":"DEBUG","msg":"intervals queued","intervals":1}`+"\n")
+				assert.NotContains(t, cancelOut.String(), `"level":"WARN"`)
+				assert.NotContains(t, cancelOut.String(), `"msg":"import finished"`)
+			})
+		}
+	})
+
+	t.Run("import cancelled during a write", func(t *testing.T) {
+		// ctx is done while the first event of the interval is written, and that write succeeds: the events read
+		// after it are not written, which kafka-go would send all the same with the cancelled context
+		startDatetime = time.Date(2023, 3, 4, 4, 0, 0, 0, time.Local)
+		endDatetime = time.Date(2023, 3, 4, 12, 0, 0, 0, time.Local)
+
+		db, dbMock, err := sqlmock.New()
+		if err != nil {
+			log.Fatalf("an error '%s' was not expected when opening a mock database connection", err)
+		}
+		dbMock.ExpectQuery(regexp.QuoteMeta(ScoreQuery)).WithArgs(
+			startDatetime.Format(dateFormat), endDatetime.Format(dateFormat),
+		).WillReturnRows(scoreRows(
+			scoreEvent(224455, 111, scorePart(20, 1, events.ScoreValue{Value: 2})),
+			scoreEvent(224455, 112, scorePart(21, 1, events.ScoreValue{Value: 3})),
+			scoreEvent(224455, 113, scorePart(22, 1, events.ScoreValue{Value: 4})),
+		))
+
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		writer := mocks.NewWriterInterface(t)
+		writer.On("WriteMessages", mock.Anything, mock.Anything).Return(nil).Once().Run(func(args mock.Arguments) {
+			cancel()
+			assert.ErrorIs(t, args.Get(0).(context.Context).Err(), context.Canceled, "the write has the context of the import")
+		})
+
+		var cancelOut syncBuffer
+		importer := ScoresImporter{
+			log:            logging.NewWithoutTime(&cancelOut),
+			db:             db,
+			writer:         writer,
+			writeThreshold: 1,
+			workerPoolSize: 1,
+			chunkInterval:  time.Hour * 8,
+		}
+
+		err = executeWithin(t, ctx, &importer, startDatetime, endDatetime, year)
+
+		assert.Equal(t, context.Canceled, err)
+		writer.AssertNumberOfCalls(t, "WriteMessages", 1)
+		assert.Regexp(t,
+			`\{"level":"DEBUG","msg":"interval cancelled","from":"[^"]+","to":"[^"]+",`+
+				`"scores":\d+,"events":\d+,"took":"[^"]+","error":"context canceled"\}\n`,
+			cancelOut.String(),
+		)
+		assert.NotContains(t, cancelOut.String(), `"level":"WARN"`)
+		assert.NotContains(t, cancelOut.String(), `"msg":"import finished"`)
 	})
 
 	t.Run("db ping fails", func(t *testing.T) {
@@ -612,7 +806,7 @@ func TestImporterExecute(t *testing.T) {
 			chunkInterval:  time.Hour * 8,
 		}
 
-		err := importer.execute(startDatetime, endDatetime, year)
+		err := importer.execute(context.Background(), startDatetime, endDatetime, year)
 
 		assert.Error(t, err)
 		assert.Equal(t, expectedErr, err)
