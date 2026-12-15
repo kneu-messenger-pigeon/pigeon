@@ -9,7 +9,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -24,7 +24,7 @@ type EditedLessonsImporterInterface interface {
 }
 
 type EditedLessonsImporter struct {
-	out           io.Writer
+	log           *slog.Logger
 	db            *sql.DB
 	cache         *fastcache.Cache
 	writer        events.WriterInterface
@@ -43,7 +43,7 @@ func (importer *EditedLessonsImporter) Execute(context context.Context) {
 		if len(queue) != 0 {
 			err = importer.pullEditedLessons(queue)
 			if err != nil {
-				fmt.Fprintf(importer.out, "[%s] Failed to fetch edited lessons: %s \n", t(), err)
+				importer.log.Error("fetch failed", "error", err)
 			}
 			importer.determineConfirmedEvents(queue)
 		}
@@ -61,9 +61,9 @@ func (importer *EditedLessonsImporter) AddEvent(event dekanatevents.LessonEditEv
 	if !importer.putIntoConfirmedIfSatisfy(&event) {
 		importer.eventQueue.add(event)
 
-		fmt.Fprintf(
-			importer.out, "[%s] receive dekanatEvents.LessonEditEvent - discipline: %d; lesson: %d; added to processing queue \n",
-			t(), event.GetDisciplineId(), event.GetLessonId(),
+		importer.log.Debug(
+			"event queued",
+			"event", fmt.Sprintf("%T", event), "discipline_id", event.GetDisciplineId(), "lesson_id", event.GetLessonId(),
 		)
 	}
 }
@@ -99,10 +99,7 @@ func (importer *EditedLessonsImporter) putIntoConfirmedIfSatisfy(event *dekanate
 	)
 
 	if exist && cachedState[0] == importer.makeLessonState(event.GetDate(), event.GetTypeId(), event.IsDeleted) {
-		fmt.Fprintf(
-			importer.out, "[%s] %T confirmed: %d \n",
-			t(), event, event.GetLessonId(),
-		)
+		importer.log.Debug("event confirmed", "event", fmt.Sprintf("%T", event), "lesson_id", event.GetLessonId())
 		importer.confirmedChan() <- *event
 		return true
 	}
@@ -123,12 +120,12 @@ func (importer *EditedLessonsImporter) pullEditedLessons(queue []dekanatevents.L
 
 	var err error
 	if len(regularGroupLessonIds) != 0 {
-		fmt.Fprintf(importer.out, "[%s] Check edited lessons ids in regular groups: %v \n", t(), regularGroupLessonIds)
+		importer.log.Debug("checking edited lessons", "group", "regular", "lesson_ids", regularGroupLessonIds)
 		err = importer.doPullEditedLessons(LessonsEditedQuery, regularGroupLessonIds)
 	}
 
 	if len(customGroupLessonIds) != 0 && err == nil {
-		fmt.Fprintf(importer.out, "[%s] Check edited lessons ids in custom groups: %v \n", t(), regularGroupLessonIds)
+		importer.log.Debug("checking edited lessons", "group", "custom", "lesson_ids", customGroupLessonIds)
 		err = importer.doPullEditedLessons(CustomGroupLessonsEditedQuery, customGroupLessonIds)
 	}
 
@@ -162,7 +159,7 @@ func (importer *EditedLessonsImporter) doPullEditedLessons(query string, lessonI
 			&event.DisciplineId, &event.Date,
 			&event.TypeId, &event.Semester, &event.IsDeleted)
 		if err != nil {
-			fmt.Fprintf(importer.out, "[%s] Error with fetching new lesson: %s \n", t(), err)
+			importer.log.Error("lesson scan failed", "error", err)
 			continue
 		}
 		event.Year = importer.currentYear.GetYear()
@@ -175,10 +172,7 @@ func (importer *EditedLessonsImporter) doPullEditedLessons(query string, lessonI
 		}
 	}
 	err = nil
-	fmt.Fprintf(
-		importer.out, "[%s] Finished importing edited %d lessons - get %d lessons \n",
-		t(), len(lessonIds), len(messages),
-	)
+	importer.log.Info("import finished", "lessons", len(lessonIds), "events", len(messages))
 
 	if len(messages) != 0 {
 		err = importer.writer.WriteMessages(context.Background(), messages...)

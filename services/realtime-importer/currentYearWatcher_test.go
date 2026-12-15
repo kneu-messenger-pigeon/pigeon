@@ -8,6 +8,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	fileStorageMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -28,7 +29,7 @@ func TestExecuteCurrentYearWatcher(t *testing.T) {
 		storage.On("Get").Return(nil, nil)
 
 		currentYearWatcher := CurrentYearWatcher{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: storage,
 			reader:  reader,
 		}
@@ -82,7 +83,7 @@ func TestExecuteCurrentYearWatcher(t *testing.T) {
 		).Return(nil)
 
 		currentYearWatcher := CurrentYearWatcher{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: storage,
 			reader:  reader,
 		}
@@ -121,7 +122,7 @@ func TestExecuteCurrentYearWatcher(t *testing.T) {
 		storage.On("Get").Return(uint16ToBytes(expectedYear), nil)
 
 		currentYearWatcher := CurrentYearWatcher{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: storage,
 			reader:  reader,
 		}
@@ -170,7 +171,7 @@ func TestExecuteCurrentYearWatcher(t *testing.T) {
 		storage.On("Get").Return(uint16ToBytes(2024), nil)
 
 		currentYearWatcher := CurrentYearWatcher{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: storage,
 			reader:  reader,
 		}
@@ -222,7 +223,7 @@ func TestExecuteCurrentYearWatcher(t *testing.T) {
 		).Return(expectedError)
 
 		currentYearWatcher := CurrentYearWatcher{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: storage,
 			reader:  reader,
 		}

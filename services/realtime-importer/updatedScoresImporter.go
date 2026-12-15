@@ -5,8 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
-	"io"
+	"log/slog"
 	"maps"
 	"slices"
 	"sync"
@@ -81,7 +80,7 @@ type UpdatedScoresImporterInterface interface {
 }
 
 type UpdatedScoresImporter struct {
-	out           io.Writer
+	log           *slog.Logger
 	db            *sql.DB
 	cache         *timeCache
 	writer        events.WriterInterface
@@ -117,7 +116,7 @@ func (importer *UpdatedScoresImporter) Execute(context context.Context) {
 			requiredPoll = false
 			err = importer.pullUpdatedScores(queue)
 			if err != nil {
-				fmt.Fprintf(importer.out, "[%s] Failed to fetch updated scores: %s \n", t(), err)
+				importer.log.Error("fetch failed", "error", err)
 			}
 			importer.determineConfirmedEvents(queue)
 		}
@@ -194,7 +193,7 @@ func (importer *UpdatedScoresImporter) pullUpdatedScores(queue []dekanatevents.S
 	pollStartedAt := time.Now()
 	importer.updateScoreChangeExpectations(queue, pollStartedAt)
 
-	fmt.Fprintf(importer.out, "[%s] Check new scores changes after %s \n", t(), importer.getLastRegDate().Format(FirebirdTimeFormat))
+	importer.log.Debug("checking score changes", "after", importer.getLastRegDate().Format(FirebirdTimeFormat))
 	tx, rows, err := queryRowsInTransaction(importer.db, UpdateScoreQuery, importer.getLastRegDate().Format(FirebirdTimeFormat))
 	defer closeRowsAndTransaction(rows, tx)
 	if err != nil {
@@ -272,7 +271,7 @@ func (importer *UpdatedScoresImporter) pullUpdatedScores(queue []dekanatevents.S
 			&part.UpdatedAt, &part.IsDeleted,
 		)
 		if err != nil {
-			fmt.Fprintf(importer.out, "[%s] Error with fetching score: %s \n", t(), err)
+			importer.log.Error("score scan failed", "error", err)
 			continue
 		}
 		recordsCount++
@@ -306,10 +305,10 @@ func (importer *UpdatedScoresImporter) pullUpdatedScores(queue []dekanatevents.S
 		endHold(key, held)
 	}
 	err = nil
-	fmt.Fprintf(
-		importer.out, "[%s] Finished importing updated scores since %s to %s - get %d updated records in %d score events, %d held \n", t(),
-		importer.getLastRegDate().Format(FirebirdTimeFormat), nextLastRegDate.Format(FirebirdTimeFormat), recordsCount, len(messages),
-		len(importer.heldGroups),
+	importer.log.Info(
+		"import finished",
+		"since", importer.getLastRegDate().Format(FirebirdTimeFormat), "to", nextLastRegDate.Format(FirebirdTimeFormat),
+		"records", recordsCount, "events", len(messages), "held_groups", len(importer.heldGroups),
 	)
 
 	// The watermark and the lesson timestamps follow every row read, held or not: a poll that holds all its groups
@@ -419,12 +418,13 @@ func (importer *UpdatedScoresImporter) getLastRegDate() time.Time {
 	if importer.lastRegDate.IsZero() {
 		bytesValue, err := importer.storage.Get()
 
-		if err == nil {
+		// no value before the first write: the date is set below, with no error
+		if err == nil && len(bytesValue) != 0 {
 			err = importer.lastRegDate.UnmarshalBinary(bytesValue)
 		}
 
 		if err != nil {
-			fmt.Fprintf(importer.out, "[%s] Failed to get score Last Rag Date from file %v \n", t(), err)
+			importer.log.Error("last reg date read failed", "error", err)
 		}
 
 		if importer.lastRegDate.IsZero() {
@@ -433,7 +433,7 @@ func (importer *UpdatedScoresImporter) getLastRegDate() time.Time {
 		}
 
 		if time.Now().Add(-time.Hour * 6).After(importer.lastRegDate) {
-			fmt.Fprintf(importer.out, "[%s] Last Reg Date is too old, set to 6 hours ago \n", t())
+			importer.log.Warn("last reg date older than 6 hours, set to 6 hours ago", "last_reg_date", importer.lastRegDate.Format(FirebirdTimeFormat))
 			importer.lastRegDate = time.Now().Add(-time.Hour * 6)
 		}
 	}
@@ -449,7 +449,7 @@ func (importer *UpdatedScoresImporter) setLastRegDate(newLastRegDate time.Time) 
 		err = importer.storage.Set(value)
 
 		if err != nil {
-			fmt.Fprintf(importer.out, "[%s] Failed to write setLastRegDate %v \n", t(), err)
+			importer.log.Error("last reg date write failed", "error", err)
 		}
 	}
 	return

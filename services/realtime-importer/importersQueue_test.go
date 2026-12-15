@@ -7,6 +7,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/VictoriaMetrics/fastcache"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -28,33 +29,33 @@ func TestImportersPollEventAddedWhileRunning(t *testing.T) {
 
 	t.Run("DeletedScoresImporter", func(t *testing.T) {
 		out := &syncBuffer{}
-		importer := &DeletedScoresImporter{out: out, db: newFailingDb(t), cache: fastcache.New(1)}
+		importer := &DeletedScoresImporter{log: logging.NewWithoutTime(out), db: newFailingDb(t), cache: fastcache.New(1)}
 		importer.AddEvent(dekanatevents.LessonDeletedEvent{CommonEventData: commonEventData("101")})
 
 		confirmed := runExecute(importer.Execute, importer.GetConfirmed(), func() {
-			assert.True(t, out.waitFor("Failed to fetch deleted scores", 1, nil), out.String())
+			assert.True(t, out.waitFor(`"msg":"fetch failed"`, 1, nil), out.String())
 			importer.AddEvent(dekanatevents.LessonDeletedEvent{CommonEventData: commonEventData("102")})
-			assert.True(t, out.waitFor("Failed to fetch deleted scores", 2, nil), out.String())
+			assert.True(t, out.waitFor(`"msg":"fetch failed"`, 2, nil), out.String())
 		})
 
 		assert.Empty(t, confirmed)
-		assert.Contains(t, out.String(), "Check deleted scores in regular group [101]")
-		assert.Contains(t, out.String(), "Check deleted scores in regular group [102]")
+		assert.Contains(t, out.String(), `"msg":"checking deleted scores","group":"regular","lesson_ids":[101]`)
+		assert.Contains(t, out.String(), `"msg":"checking deleted scores","group":"regular","lesson_ids":[102]`)
 	})
 
 	t.Run("EditedLessonsImporter", func(t *testing.T) {
 		out := &syncBuffer{}
-		importer := &EditedLessonsImporter{out: out, db: newFailingDb(t), cache: fastcache.New(1)}
+		importer := &EditedLessonsImporter{log: logging.NewWithoutTime(out), db: newFailingDb(t), cache: fastcache.New(1)}
 		importer.AddEvent(dekanatevents.LessonEditEvent{CommonEventData: commonEventData("101")})
 
 		confirmed := runExecute(importer.Execute, importer.GetConfirmed(), func() {
-			assert.True(t, out.waitFor("Failed to fetch edited lessons", 1, nil), out.String())
+			assert.True(t, out.waitFor(`"msg":"fetch failed"`, 1, nil), out.String())
 			importer.AddEvent(dekanatevents.LessonEditEvent{CommonEventData: commonEventData("102")})
-			assert.True(t, out.waitFor("Failed to fetch edited lessons", 2, nil), out.String())
+			assert.True(t, out.waitFor(`"msg":"fetch failed"`, 2, nil), out.String())
 		})
 
 		assert.Empty(t, confirmed)
-		assert.Contains(t, out.String(), "Check edited lessons ids in regular groups: [101]")
-		assert.Contains(t, out.String(), "Check edited lessons ids in regular groups: [102]")
+		assert.Contains(t, out.String(), `"msg":"checking edited lessons","group":"regular","lesson_ids":[101]`)
+		assert.Contains(t, out.String(), `"msg":"checking edited lessons","group":"regular","lesson_ids":[102]`)
 	})
 }

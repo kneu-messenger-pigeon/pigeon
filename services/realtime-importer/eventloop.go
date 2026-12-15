@@ -6,11 +6,12 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/supervisor"
 	"io"
+	"log/slog"
 	"sync"
 )
 
 type EventLoop struct {
-	out                    io.Writer
+	log                    *slog.Logger
 	fetcher                EventFetcherInterface
 	deleter                EventDeleterInterface
 	createdLessonsImporter CreatedLessonsImporterInterface
@@ -41,7 +42,7 @@ func (eventLoop *EventLoop) execute(ctx context.Context) error {
 		}
 	}
 
-	return supervisor.Run(ctx, eventLoop.out, []supervisor.Component{
+	return supervisor.Run(ctx, eventLoop.log, []supervisor.Component{
 		{Name: "current year watcher", Run: func(ctx context.Context) error {
 			eventLoop.currentYearWatcher.Execute(ctx)
 			return nil
@@ -94,7 +95,7 @@ func (eventLoop *EventLoop) dispatchIncomingEvent(ctx context.Context) {
 	for ctx.Err() == nil {
 		event := eventLoop.fetcher.Fetch(ctx)
 		if event != nil {
-			fmt.Fprintf(eventLoop.out, "[%s] Receive event %T \n", t(), event)
+			eventLoop.log.Debug("event received", "component", "fetcher", "event", fmt.Sprintf("%T", event))
 		}
 
 		switch event.(type) {

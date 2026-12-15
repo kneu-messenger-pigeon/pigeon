@@ -11,6 +11,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -108,7 +109,7 @@ func TestExecuteImportEditedLesson(t *testing.T) {
 		).Return(nil)
 
 		editedLessonsImporter := &EditedLessonsImporter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			db:          db,
 			cache:       fastcache.New(1),
 			writer:      writerMock,
@@ -183,7 +184,7 @@ func TestExecuteImportEditedLesson(t *testing.T) {
 		).Return(nil)
 
 		editedLessonsImporter := &EditedLessonsImporter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			db:          db,
 			cache:       fastcache.New(1),
 			writer:      writerMock,
@@ -256,7 +257,7 @@ func TestExecuteImportEditedLesson(t *testing.T) {
 		).Return(expectedError)
 
 		editedLessonsImporter := &EditedLessonsImporter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			db:          db,
 			cache:       fastcache.New(1),
 			writer:      writerMock,
@@ -273,7 +274,7 @@ func TestExecuteImportEditedLesson(t *testing.T) {
 
 		writerMock.AssertExpectations(t)
 
-		assert.Contains(t, out.String(), "Error with fetching new lesson: sql")
+		assert.Contains(t, out.String(), `{"level":"ERROR","msg":"lesson scan failed","error":"sql: Scan error`)
 		assert.Contains(t, out.String(), expectedError.Error())
 	})
 }
@@ -291,7 +292,7 @@ func TestImportEditedLesson(t *testing.T) {
 		writerMock := mocks.NewWriterInterface(t)
 
 		editedLessonsImporter := &EditedLessonsImporter{
-			out:    &out,
+			log:    logging.NewWithoutTime(&out),
 			db:     db,
 			cache:  fastcache.New(1),
 			writer: writerMock,

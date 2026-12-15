@@ -18,6 +18,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	eventsMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/events/mocks"
 	fileStorageMocks "github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage/mocks"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/segmentio/kafka-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -181,7 +182,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 			Return(nil)
 
 		updatedLessonsImporter := &UpdatedScoresImporter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			db:          db,
 			cache:       NewTimeCache(1),
 			writer:      writerMock,
@@ -201,7 +202,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 		confirmed := runExecute(updatedLessonsImporter.Execute, updatedLessonsImporter.GetConfirmed(), func() {
 			// the first poll confirms the event; keep running until the forced poll after defaultForcePollInterval
 			assert.True(
-				t, out.waitFor("Check new scores changes after", 2, nil),
+				t, out.waitFor(`"msg":"checking score changes"`, 2, nil),
 				"Expect forced poll after defaultForcePollInterval",
 			)
 		})
@@ -223,6 +224,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 
 	t.Run("Score not created in DB", func(t *testing.T) {
 		TestScoreNotCreated := func(t *testing.T, hasChanges bool) {
+			out.Reset()
 			expectedEvent = events.ScoreEvent{
 				ScoreHeader: events.ScoreHeader{
 					LessonId:     130,
@@ -271,7 +273,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 			maxLessonIdSetter.On("Set", expectedEvent.LessonId).Once().Return(nil)
 
 			updatedLessonsImporter := &UpdatedScoresImporter{
-				out:         &out,
+				log:         logging.NewWithoutTime(&out),
 				db:          db,
 				cache:       NewTimeCache(1),
 				writer:      writerMock,
@@ -292,7 +294,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 
 			err := dbMock.ExpectationsWereMet()
 			assert.NoErrorf(t, err, "there were unfulfilled expectations: %s", err)
-			assert.NotContains(t, out.String(), "error", "output should not contain error message")
+			assert.NotContains(t, out.String(), `"level":"ERROR"`)
 
 			writerMock.AssertExpectations(t)
 			writerMock.AssertNotCalled(t, "WriteMessages")
@@ -371,7 +373,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 		maxLessonIdSetter.On("Set", expectedEvent.LessonId).Times(2).Return(nil)
 
 		updatedLessonsImporter := &UpdatedScoresImporter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			db:          db,
 			cache:       NewTimeCache(1),
 			writer:      writerMock,
@@ -393,7 +395,7 @@ func TestExecuteImportUpdatedScores(t *testing.T) {
 		fileStorageMock.AssertNotCalled(t, "Set", mock.Anything)
 		assert.True(t, lastRegDate.Equal(updatedLessonsImporter.getLastRegDate()), "the watermark has moved")
 
-		assert.Contains(t, out.String(), "Error with fetching score: sql")
+		assert.Contains(t, out.String(), `{"level":"ERROR","msg":"score scan failed","error":"sql: Scan error`)
 		assert.Contains(t, out.String(), expectedError.Error())
 	})
 }
@@ -511,7 +513,7 @@ func TestPullUpdatedScoresFoldsHalves(t *testing.T) {
 			}
 
 			updatedScoresImporter := &UpdatedScoresImporter{
-				out:         &out,
+				log:         logging.NewWithoutTime(&out),
 				db:          db,
 				cache:       NewTimeCache(1),
 				writer:      writerMock,
@@ -534,7 +536,7 @@ func TestPullUpdatedScoresFoldsHalves(t *testing.T) {
 			}
 			assert.Contains(
 				t, out.String(),
-				fmt.Sprintf("get %d updated records in %d score events", records, len(testCase.expected)),
+				fmt.Sprintf(`"records":%d,"events":%d,`, records, len(testCase.expected)),
 			)
 		})
 	}
@@ -928,7 +930,7 @@ func TestPullUpdatedScoresHoldsCutGroups(t *testing.T) {
 			}
 
 			updatedScoresImporter := &UpdatedScoresImporter{
-				out:         &out,
+				log:         logging.NewWithoutTime(&out),
 				db:          db,
 				cache:       NewTimeCache(1),
 				writer:      writer,
@@ -1019,7 +1021,7 @@ func newHoldingImporter(t *testing.T, lastRegDate time.Time) (*UpdatedScoresImpo
 	writer := &scoreEventsWriter{t: t}
 
 	return &UpdatedScoresImporter{
-		out:         &bytes.Buffer{},
+		log:         logging.NewWithoutTime(&bytes.Buffer{}),
 		db:          db,
 		cache:       NewTimeCache(1),
 		writer:      writer,
@@ -1184,7 +1186,7 @@ func TestExecuteImportUpdatedScoresPollsWhileGroupHeld(t *testing.T) {
 
 	writer := &scoreEventsWriter{t: t}
 	updatedScoresImporter := &UpdatedScoresImporter{
-		out:         &out,
+		log:         logging.NewWithoutTime(&out),
 		db:          db,
 		cache:       NewTimeCache(1),
 		writer:      writer,
@@ -1200,10 +1202,10 @@ func TestExecuteImportUpdatedScoresPollsWhileGroupHeld(t *testing.T) {
 	defer time.AfterFunc(defaultForcePollInterval, func() { close(forcedPollDue) }).Stop()
 	confirmed := runExecute(updatedScoresImporter.Execute, updatedScoresImporter.GetConfirmed(), func() {
 		assert.True(
-			t, out.waitFor("Check new scores changes after", 2, forcedPollDue),
+			t, out.waitFor(`"msg":"checking score changes"`, 2, forcedPollDue),
 			"Expect the poll after the hold on the next tick, before the forced poll",
 		)
-		assert.True(t, out.waitFor("Finished importing updated scores", 2, nil))
+		assert.True(t, out.waitFor(`"msg":"import finished"`, 2, nil))
 	})
 
 	assert.Equal(t, []dekanatevents.ScoreEditEvent{scoreEditEvent}, confirmed, "Expect the event confirmed by the held row")
@@ -1212,7 +1214,7 @@ func TestExecuteImportUpdatedScoresPollsWhileGroupHeld(t *testing.T) {
 		"Expect one message with both halves",
 	)
 	assert.NoError(t, dbMock.ExpectationsWereMet())
-	assert.Contains(t, out.String(), "get 1 updated records in 0 score events, 1 held")
+	assert.Contains(t, out.String(), `"records":1,"events":0,"held_groups":1}`)
 }
 
 func TestImportUpdatedScoresLesson(t *testing.T) {
@@ -1264,7 +1266,7 @@ func TestImportUpdatedScoresLesson(t *testing.T) {
 		maxLessonIdSetter.On("Set", expectedEvent.LessonId).Once().Return(nil)
 
 		updatedLessonsImporter := &UpdatedScoresImporter{
-			out:         &out,
+			log:         logging.NewWithoutTime(&out),
 			db:          db,
 			cache:       NewTimeCache(1),
 			writer:      writerMock,
@@ -1298,7 +1300,7 @@ func TestGetLastRegDate(t *testing.T) {
 		fileStorageMock.On("Get").Once().Return(nil, expectedError)
 
 		updatedLessonsImporter := &UpdatedScoresImporter{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: fileStorageMock,
 		}
 
@@ -1306,7 +1308,7 @@ func TestGetLastRegDate(t *testing.T) {
 		actualLastRegDate := updatedLessonsImporter.getLastRegDate()
 
 		assert.True(t, actualLastRegDate.After(mixExpectedLastRegDate))
-		assert.Contains(t, out.String(), "Failed to get score Last Rag Date from file "+expectedError.Error())
+		assert.Contains(t, out.String(), `{"level":"ERROR","msg":"last reg date read failed","error":"`+expectedError.Error()+`"}`)
 	})
 
 	t.Run("Get last reg date - too old datetime", func(t *testing.T) {
@@ -1316,7 +1318,7 @@ func TestGetLastRegDate(t *testing.T) {
 		fileStorageMock.On("Get").Once().Return(timeToBytes(time.Now().Add(-time.Hour*7)), nil)
 
 		updatedLessonsImporter := &UpdatedScoresImporter{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: fileStorageMock,
 		}
 
@@ -1324,7 +1326,7 @@ func TestGetLastRegDate(t *testing.T) {
 		actualLastRegDate := updatedLessonsImporter.getLastRegDate()
 
 		assert.True(t, actualLastRegDate.After(mixExpectedLastRegDate))
-		assert.Contains(t, out.String(), "Last Reg Date is too old, set to 6 hours ago")
+		assert.Contains(t, out.String(), `{"level":"WARN","msg":"last reg date older than 6 hours, set to 6 hours ago","last_reg_date":"`)
 	})
 }
 
@@ -1352,7 +1354,7 @@ func TestSetLastRegDate(t *testing.T) {
 		fileStorageMock.On("Set", matchDatetimeContext).Once().Return(expectedError)
 
 		updatedLessonsImporter := &UpdatedScoresImporter{
-			out:     &out,
+			log:     logging.NewWithoutTime(&out),
 			storage: fileStorageMock,
 		}
 
@@ -1361,6 +1363,6 @@ func TestSetLastRegDate(t *testing.T) {
 		assert.Error(t, actualError)
 		assert.Equal(t, expectedError, actualError)
 
-		assert.Contains(t, out.String(), "Failed to write setLastRegDate "+expectedError.Error())
+		assert.Contains(t, out.String(), `{"level":"ERROR","msg":"last reg date write failed","error":"`+expectedError.Error()+`"}`)
 	})
 }

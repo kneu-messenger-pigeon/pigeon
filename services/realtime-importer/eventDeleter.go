@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
-	"io"
+	"log/slog"
 	"sync"
 )
 
@@ -15,7 +15,7 @@ type EventDeleterInterface interface {
 }
 
 type EventDeleter struct {
-	out         io.Writer
+	log         *slog.Logger
 	client      SqsApiClientInterface
 	sqsQueueUrl *string
 	queue       chan *string
@@ -33,7 +33,7 @@ func (deleter *EventDeleter) Execute(ctx context.Context) {
 			return
 
 		case receiptHandle = <-queue:
-			fmt.Fprintf(deleter.out, "[%s] Deleting message with receipt: %s... \n", t(), (*receiptHandle)[0:10])
+			deleter.log.Debug("deleting message", "receipt", (*receiptHandle)[0:10])
 			dMInput := &sqs.DeleteMessageInput{
 				QueueUrl:      deleter.sqsQueueUrl,
 				ReceiptHandle: receiptHandle,
@@ -41,7 +41,7 @@ func (deleter *EventDeleter) Execute(ctx context.Context) {
 
 			_, err := deleter.client.DeleteMessage(context.Background(), dMInput)
 			if err != nil {
-				fmt.Fprintf(deleter.out, "[%s] Failed to remove message %s: %v \n", t(), *receiptHandle, err)
+				deleter.log.Error("delete failed", "receipt", (*receiptHandle)[0:10], "error", err)
 			}
 		}
 	}
@@ -65,7 +65,7 @@ func (deleter *EventDeleter) Delete(event any) {
 		receiptHandle = event.(dekanatevents.LessonDeletedEvent).ReceiptHandle
 
 	default:
-		fmt.Fprintf(deleter.out, "Wrong input event type: %T \n", event)
+		deleter.log.Error("unexpected event type", "event", fmt.Sprintf("%T", event))
 		return
 	}
 

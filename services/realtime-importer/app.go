@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"github.com/VictoriaMetrics/fastcache"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsConfig "github.com/aws/aws-sdk-go-v2/config"
@@ -11,10 +10,12 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/kafkaconsumer"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/victoriametricsinit"
 	_ "github.com/nakagami/firebirdsql"
 	"github.com/segmentio/kafka-go"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -26,7 +27,7 @@ var defaultPollInterval = time.Second * 3
 var defaultForcePollInterval = time.Minute * 30
 
 // runApp runs the event loop until ctx is done or one of its loops stops, then closes the Kafka clients
-// and the connections to the DB.
+// and the connections to the DB. It logs to out, from the level of LOG_LEVEL.
 func runApp(ctx context.Context, out io.Writer) error {
 	var awsCfg aws.Config
 	var primaryDekanatDbPool [ConnectionPoolSize]*sql.DB
@@ -39,40 +40,43 @@ func runApp(ctx context.Context, out io.Writer) error {
 
 	victoriametricsinit.InitMetrics("realtime-importer")
 
-	if err == nil {
-		awsCfg, err = awsConfig.LoadDefaultConfig(context.Background())
-	}
-
-	if err == nil {
-		fmt.Fprintf(out, "[%s] Open connections to primary dekanat DB...", t())
-		startTime := time.Now()
-		primaryDekanatDbPool, err = createConnectionPool(&appConfig)
-		defer closeConnectionPool(primaryDekanatDbPool)
-		if err == nil {
-			fmt.Fprintf(out, "done in %d ms \n", time.Since(startTime).Milliseconds())
-		} else {
-			fmt.Fprintf(out, "error after %d ms: %v \n", time.Since(startTime).Milliseconds(), err)
-		}
-	}
-
 	if err != nil {
 		return err
 	}
-	eventLoop := MakeEventLoop(out, &primaryDekanatDbPool, &appConfig, awsCfg)
+	log := logging.New(out, appConfig.logLevel)
+
+	awsCfg, err = awsConfig.LoadDefaultConfig(context.Background())
+	if err != nil {
+		return err
+	}
+
+	startTime := time.Now()
+	primaryDekanatDbPool, err = createConnectionPool(&appConfig)
+	defer closeConnectionPool(primaryDekanatDbPool)
+	took := time.Since(startTime).Round(time.Millisecond).String()
+	if err != nil {
+		log.Error("connection to the primary Dekanat DB failed", "took", took, "error", err)
+		return err
+	}
+	log.Info("connected to the primary Dekanat DB", "took", took)
+
+	eventLoop := MakeEventLoop(log, &primaryDekanatDbPool, &appConfig, awsCfg)
 	defer eventLoop.close()
 	return eventLoop.execute(ctx)
 }
 
-func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig *Config, awsCfg aws.Config) *EventLoop {
+// MakeEventLoop makes the event loop and its components; each logs to log, as the component that the
+// supervisor runs it as.
+func MakeEventLoop(log *slog.Logger, dbPool *[ConnectionPoolSize]*sql.DB, appConfig *Config, awsCfg aws.Config) *EventLoop {
 	client := sqs.NewFromConfig(awsCfg)
 	deleter := &EventDeleter{
-		out:         out,
+		log:         log.With("component", "deleter"),
 		client:      client,
 		sqsQueueUrl: &appConfig.sqsQueueUrl,
 	}
 
 	fetcher := &eventFetcher{
-		out:         out,
+		log:         log.With("component", "fetcher"),
 		client:      client,
 		sqsQueueUrl: &appConfig.sqsQueueUrl,
 		deleter:     deleter,
@@ -94,7 +98,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 	}
 
 	currentYearWatcher := &CurrentYearWatcher{
-		out: out,
+		log: log.With("component", "current year watcher"),
 		reader: kafkaconsumer.NewReader(
 			kafkaconsumer.Connection{
 				Host:     appConfig.kafkaHost,
@@ -111,7 +115,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 	editScoresLessonId := &MaxLessonId{}
 
 	createdLessonsImporter := &CreatedLessonsImporter{
-		out:   out,
+		log:   log.With("component", "created lessons importer"),
 		db:    dbPool[0],
 		cache: NewTimeCache(1),
 		storage: &filestorage.Storage{
@@ -123,7 +127,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 	}
 
 	editedLessonsImporter := &EditedLessonsImporter{
-		out:         out,
+		log:         log.With("component", "edited lessons importer"),
 		db:          dbPool[1],
 		cache:       fastcache.New(1),
 		writer:      lessonsWriter,
@@ -131,7 +135,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 	}
 
 	updatedScoresImporter := &UpdatedScoresImporter{
-		out:   out,
+		log:   log.With("component", "updated scores importer"),
 		db:    dbPool[2],
 		cache: NewTimeCache(1),
 		storage: &filestorage.Storage{
@@ -143,7 +147,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 	}
 
 	deletedScoresImporter := &DeletedScoresImporter{
-		out:         out,
+		log:         log.With("component", "deleted scores importer"),
 		db:          dbPool[3],
 		cache:       fastcache.New(1),
 		writer:      scoresWriter,
@@ -151,7 +155,7 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 	}
 
 	eventLoop := EventLoop{
-		out:                    out,
+		log:                    log,
 		fetcher:                fetcher,
 		deleter:                deleter,
 		editedLessonsImporter:  editedLessonsImporter,
@@ -166,18 +170,12 @@ func MakeEventLoop(out io.Writer, dbPool *[ConnectionPoolSize]*sql.DB, appConfig
 	return &eventLoop
 }
 
+// handleExitError logs the error that runApp returned, as a record of its own, and returns the exit code.
 func handleExitError(errStream io.Writer, err error) int {
 	if err != nil {
-		_, _ = fmt.Fprintln(errStream, err)
-	}
-
-	if err != nil {
+		logging.New(errStream, slog.LevelDebug).Error("service failed", "error", err)
 		return ExitCodeMainError
 	}
 
 	return 0
-}
-
-func t() string {
-	return time.Now().Format("2006-01-02 15:04:05")
 }

@@ -9,7 +9,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/dekanatevents"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -24,7 +24,7 @@ type DeletedScoresImporterInterface interface {
 }
 
 type DeletedScoresImporter struct {
-	out           io.Writer
+	log           *slog.Logger
 	db            *sql.DB
 	cache         *fastcache.Cache
 	writer        events.WriterInterface
@@ -43,7 +43,7 @@ func (importer *DeletedScoresImporter) Execute(context context.Context) {
 		if len(queue) != 0 {
 			err = importer.pullDeletedScores(queue)
 			if err != nil {
-				fmt.Fprintf(importer.out, "[%s] Failed to fetch deleted scores: %s \n", t(), err)
+				importer.log.Error("fetch failed", "error", err)
 			}
 			importer.determineConfirmedEvents(queue)
 		}
@@ -95,10 +95,7 @@ func (importer *DeletedScoresImporter) putIntoConfirmedIfSatisfy(event *dekanate
 
 	if exist && isDeletedFlag[0] == 1 {
 		importer.confirmedChan() <- *event
-		fmt.Fprintf(
-			importer.out, "[%s] %T confirmed: %d \n",
-			t(), event, event.GetLessonId(),
-		)
+		importer.log.Debug("event confirmed", "event", fmt.Sprintf("%T", event), "lesson_id", event.GetLessonId())
 		return true
 	}
 	return false
@@ -119,12 +116,12 @@ func (importer *DeletedScoresImporter) pullDeletedScores(queue []dekanatevents.L
 	var err error
 
 	if len(regularGroupLessonIds) != 0 {
-		fmt.Fprintf(importer.out, "[%s] Check deleted scores in regular group %v \n", t(), regularGroupLessonIds)
+		importer.log.Debug("checking deleted scores", "group", "regular", "lesson_ids", regularGroupLessonIds)
 		err = importer.doPullDeletedScores(DeletedScoreQuery, regularGroupLessonIds)
 	}
 
 	if len(customGroupLessonIds) != 0 && err == nil {
-		fmt.Fprintf(importer.out, "[%s] Check deleted scores in custom group %v \n", t(), customGroupLessonIds)
+		importer.log.Debug("checking deleted scores", "group", "custom", "lesson_ids", customGroupLessonIds)
 		err = importer.doPullDeletedScores(CustomGroupDeletedScoreQuery, customGroupLessonIds)
 	}
 
@@ -173,7 +170,7 @@ func (importer *DeletedScoresImporter) doPullDeletedScores(query string, lessonI
 			&part.UpdatedAt, &part.IsDeleted,
 		)
 		if err != nil {
-			fmt.Fprintf(importer.out, "[%s] Error with fetching score: %s \n", t(), err)
+			importer.log.Error("score scan failed", "error", err)
 			continue
 		}
 		recordsCount++
@@ -189,10 +186,7 @@ func (importer *DeletedScoresImporter) doPullDeletedScores(query string, lessonI
 	// the last group has no next row to finish it
 	addMessage(folder.Flush())
 	err = nil
-	fmt.Fprintf(
-		importer.out, "[%s] Finished importing deleted scores for %d lessons - get %d records in %d score events \n", t(),
-		len(lessonIds), recordsCount, len(messages),
-	)
+	importer.log.Info("import finished", "lessons", len(lessonIds), "records", recordsCount, "events", len(messages))
 
 	if len(messages) != 0 {
 		err = importer.writer.WriteMessages(context.Background(), messages...)

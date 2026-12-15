@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/joho/godotenv"
+	"github.com/kneu-messenger-pigeon/pigeon/pkg/logging"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -21,6 +23,8 @@ type Config struct {
 	kafkaAttempts                int
 	sqsQueueUrl                  string
 	storageDir                   string
+	// logLevel is the lowest level of the records the service writes: LOG_LEVEL, all of them by default.
+	logLevel slog.Level
 }
 
 func loadConfig(envFilename string) (Config, error) {
@@ -46,6 +50,11 @@ func loadConfig(envFilename string) (Config, error) {
 		primaryDekanatPingAttempts = 10
 	}
 
+	logLevel, err := logging.ParseLevel(os.Getenv("LOG_LEVEL"))
+	if err != nil {
+		return Config{}, err
+	}
+
 	config := Config{
 		dekanatDbDriverName:          os.Getenv("DEKANAT_DB_DRIVER_NAME"),
 		primaryDekanatDbDSN:          os.Getenv("PRIMARY_DEKANAT_DB_DSN"),
@@ -57,6 +66,7 @@ func loadConfig(envFilename string) (Config, error) {
 		storageDir:                   os.Getenv("STORAGE_DIR"),
 		primaryDekanatPingDelay:      time.Millisecond * 100,
 		primaryDekanatReconnectDelay: time.Second,
+		logLevel:                     logLevel,
 	}
 
 	if config.dekanatDbDriverName == "" {

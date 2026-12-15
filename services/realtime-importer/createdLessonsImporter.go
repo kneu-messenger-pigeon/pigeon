@@ -10,7 +10,7 @@ import (
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/events"
 	"github.com/kneu-messenger-pigeon/pigeon/pkg/filestorage"
 	"github.com/segmentio/kafka-go"
-	"io"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -28,7 +28,7 @@ type CreatedLessonsImporterInterface interface {
 }
 
 type CreatedLessonsImporter struct {
-	out                   io.Writer
+	log                   *slog.Logger
 	db                    *sql.DB
 	cache                 *timeCache
 	writer                events.WriterInterface
@@ -56,7 +56,7 @@ func (importer *CreatedLessonsImporter) Execute(context context.Context) {
 
 			err = importer.pullCreatedLessons()
 			if err != nil {
-				fmt.Fprintf(importer.out, "[%s] Failed to fetch created lessons: %s \n", t(), err)
+				importer.log.Error("fetch failed", "error", err)
 			}
 			importer.determineConfirmedEvents(queue)
 		}
@@ -76,10 +76,7 @@ func (importer *CreatedLessonsImporter) AddEvent(event dekanatevents.LessonCreat
 	if !importer.putIntoConfirmedIfSatisfy(&event) {
 		importer.eventQueue.add(event)
 
-		fmt.Fprintf(
-			importer.out, "[%s] receive %T - discipline: %d; added to processing queue \n",
-			t(), event, event.GetDisciplineId(),
-		)
+		importer.log.Debug("event queued", "event", fmt.Sprintf("%T", event), "discipline_id", event.GetDisciplineId())
 	}
 }
 
@@ -109,10 +106,7 @@ func (importer *CreatedLessonsImporter) determineConfirmedEvents(queue []dekanat
 
 func (importer *CreatedLessonsImporter) putIntoConfirmedIfSatisfy(event *dekanatevents.LessonCreateEvent) bool {
 	if event.Timestamp <= importer.cache.Get(event.GetDisciplineId(), event.IsCustomGroup()) {
-		fmt.Fprintf(
-			importer.out, "[%s] %T confirmed, discipline: %d \n",
-			t(), event, event.GetDisciplineId(),
-		)
+		importer.log.Debug("event confirmed", "event", fmt.Sprintf("%T", event), "discipline_id", event.GetDisciplineId())
 		importer.confirmedChan() <- *event
 		return true
 	}
@@ -120,7 +114,7 @@ func (importer *CreatedLessonsImporter) putIntoConfirmedIfSatisfy(event *dekanat
 }
 
 func (importer *CreatedLessonsImporter) pullCreatedLessons() error {
-	fmt.Fprintf(importer.out, "[%s] Check new lessons created after the lesson #%d \n", t(), importer.getLessonMaxId())
+	importer.log.Debug("checking created lessons", "after_lesson_id", importer.getLessonMaxId())
 	tx, rows, err := queryRowsInTransaction(importer.db, LessonsCreatedQuery, importer.getLessonMaxId())
 	defer closeRowsAndTransaction(rows, tx)
 	if err != nil {
@@ -146,7 +140,7 @@ func (importer *CreatedLessonsImporter) pullCreatedLessons() error {
 			&event.TypeId, &event.Semester, &event.IsDeleted,
 		)
 		if err != nil {
-			fmt.Fprintf(importer.out, "[%s] Error with fetching new lesson: %s \n", t(), err)
+			importer.log.Error("lesson scan failed", "error", err)
 			continue
 		}
 		event.Year = importer.currentYear.GetYear()
@@ -160,9 +154,9 @@ func (importer *CreatedLessonsImporter) pullCreatedLessons() error {
 		}
 	}
 	err = nil
-	fmt.Fprintf(
-		importer.out, "[%s] Finished importing created lessons from id %d to %d - get %d new lessons \n",
-		t(), importer.getLessonMaxId(), newLastId, len(messages),
+	importer.log.Info(
+		"import finished",
+		"from_lesson_id", importer.getLessonMaxId(), "to_lesson_id", newLastId, "lessons", len(messages),
 	)
 
 	if len(messages) != 0 {
@@ -201,14 +195,13 @@ func (importer *CreatedLessonsImporter) getLessonMaxId() uint {
 			if err == nil {
 				err = row.Scan(&importer.lessonMaxId)
 			}
-			// Loki takes the level from the text: only a failure, logged below, may say "error".
 			if err == nil {
-				fmt.Fprintf(importer.out, "[%s] Loaded default max lesson id: %d \n", t(), importer.lessonMaxId)
+				importer.log.Info("max lesson id taken from the DB", "lesson_id", importer.lessonMaxId)
 			}
 		}
 
 		if err != nil {
-			fmt.Fprintf(importer.out, "[%s] Failed to get LessonMax: %v \n", t(), err)
+			importer.log.Error("max lesson id read failed", "error", err)
 			// set non zero for prevent repeat error
 			importer.lessonMaxId = 1
 		}
@@ -225,7 +218,7 @@ func (importer *CreatedLessonsImporter) setLessonMaxId(newLastId uint) (err erro
 		binary.LittleEndian.PutUint64(storageValue, uint64(newLastId))
 		err = importer.storage.Set(storageValue)
 		if err != nil {
-			fmt.Fprintf(importer.out, "[%s] Failed to write LessonMaxId %v \n", t(), err)
+			importer.log.Error("max lesson id write failed", "error", err)
 		}
 		if importer.lessonMaxIdChan != nil {
 			importer.lessonMaxIdChan <- newLastId
